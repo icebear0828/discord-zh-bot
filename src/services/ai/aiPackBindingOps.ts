@@ -467,9 +467,7 @@ export function resolveEffectiveBindingOp(
   const rawFallback =
     chOverride?.fallbackModel !== undefined
       ? chOverride.fallbackModel
-      : aiCfg.fallbackModel !== undefined
-        ? aiCfg.fallbackModel
-        : deps.llmClient.getFallbackModel() || null;
+      : aiCfg.fallbackModel?.trim() || deps.llmClient.getFallbackModel() || null;
   const normalizedFallback = rawFallback?.trim() || null;
   const effectiveFallbackModel =
     normalizedFallback && normalizedFallback !== effectiveModel ? normalizedFallback : null;

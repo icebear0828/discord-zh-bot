@@ -1474,15 +1474,15 @@ describe('aiService helpers & AiMemoryRepo', () => {
     db.close();
   });
 
-  it('defaults fallbackModel to paid/gemini-4-carbon and maxTokens to 4096 (including legacy DB migration) while preserving explicit overrides', () => {
-    expect(DEFAULT_AI_CONFIG.fallbackModel).toBe('paid/gemini-4-carbon');
+  it('defaults fallbackModel to null (single primary 4a) and maxTokens to 4096 (including legacy DB migration) while preserving explicit overrides', () => {
+    expect(DEFAULT_AI_CONFIG.fallbackModel).toBeNull();
     expect(DEFAULT_AI_CONFIG.maxTokens).toBe(4096);
 
     const db = createDatabase(':memory:');
     const guildConfigRepo = new GuildConfigRepo(db);
     guildConfigRepo.getOrCreate('g_fb_legacy');
 
-    // 1. Missing fallbackModel field -> defaults to paid/gemini-4-carbon
+    // 1. Missing fallbackModel field -> defaults to null
     const row = db
       .prepare('SELECT ai_config_json FROM guild_configs WHERE guild_id = ?')
       .get('g_fb_legacy') as { ai_config_json: string };
@@ -1494,12 +1494,14 @@ describe('aiService helpers & AiMemoryRepo', () => {
     );
 
     const legacyLoaded = guildConfigRepo.getOrCreate('g_fb_legacy');
-    expect(legacyLoaded.ai.fallbackModel).toBe('paid/gemini-4-carbon');
+    expect(legacyLoaded.ai.fallbackModel).toBeNull();
 
-    // 2. Legacy default or duplicate primary==fallback (pg/gemini-4-carbon, pg/gemini-4-argon, paid/gemini-4-argon|paid/gemini-4-argon) -> auto-migrates to paid/gemini-4-carbon and bumps 1024 -> 4096
+    // 2. Legacy default fallbacks (pg/gemini-4-carbon, pg/gemini-4-argon, paid/gemini-4-carbon, paid/gemini-4-argon|paid/gemini-4-argon) -> auto-migrates to null and bumps 1024 -> 4096
     for (const [ovr, oldFb] of [
       [null, 'pg/gemini-4-carbon'],
       [null, 'pg/gemini-4-argon'],
+      [null, 'paid/gemini-4-carbon'],
+      ['paid/gemini-4-argon', 'paid/gemini-4-carbon'],
       ['paid/gemini-4-argon', 'paid/gemini-4-argon'],
     ] as const) {
       const parsedOld = { ...parsed, modelOverride: ovr, fallbackModel: oldFb, maxTokens: 1024 };
@@ -1508,14 +1510,14 @@ describe('aiService helpers & AiMemoryRepo', () => {
         'g_fb_legacy',
       );
       const migrated = guildConfigRepo.getOrCreate('g_fb_legacy');
-      expect(migrated.ai.fallbackModel).toBe('paid/gemini-4-carbon');
+      expect(migrated.ai.fallbackModel).toBeNull();
       expect(migrated.ai.maxTokens).toBe(4096);
     }
     const persistedRow = db
       .prepare('SELECT ai_config_json FROM guild_configs WHERE guild_id = ?')
       .get('g_fb_legacy') as { ai_config_json: string };
     const persistedJson = JSON.parse(persistedRow.ai_config_json) as Record<string, unknown>;
-    expect(persistedJson['fallbackModel']).toBe('paid/gemini-4-carbon');
+    expect(persistedJson['fallbackModel']).toBeNull();
     expect(persistedJson['maxTokens']).toBe(4096);
 
     const current = guildConfigRepo.getOrCreate('g_fb_legacy');

@@ -83,6 +83,38 @@ export const BUILTIN_PROTECTED_TERMS: readonly string[] = [
   '今日',
   '昨日',
   '早日',
+  '射击',
+  '射手',
+  '射门',
+  '射箭',
+  '射程',
+  '射速',
+  '发射',
+  '扫射',
+  '点射',
+  '喷射',
+  '映射',
+  '折射',
+  '反射',
+  '辐射',
+  '投射',
+  '散射',
+  '注射',
+  '影射',
+  '口水',
+  '口气',
+  '口音',
+  '口才',
+  '口碑',
+  '口袋',
+  '口红',
+  '口罩',
+  '胃口',
+  '借口',
+  '接口',
+  '端口',
+  '门口',
+  '路口',
 ];
 
 // Three-tier input-only euphemism rules (Unicode-escaped to keep public repository clean)
@@ -138,6 +170,15 @@ export const BUILTIN_INPUT_SANITIZER_RULES: readonly InputSanitizerRule[] = [
     replacement: '强行欺负',
     enabled: true,
   },
+  {
+    id: 't1_head_restraint',
+    category: 'underage_or_taboo',
+    pattern:
+      '(?:死死|用力)?(?:\u6309\u4f4f|\u6441\u4f4f|\u6309\u7740|\u6441\u7740)([\\u4e00-\\u9fa5A-Za-z0-9_]{0,6}的?)(?:\u5934|\u8111\u888b|\u540e\u8111\u52fa)',
+    flags: 'gi',
+    replacement: '轻抚$1发顶',
+    enabled: true,
+  },
 
   // Tier 2: Explicit R18 photo & nudity terms (LLM sees euphemism; NAI selfie still reads rawUserText)
   {
@@ -189,7 +230,7 @@ export const BUILTIN_INPUT_SANITIZER_RULES: readonly InputSanitizerRule[] = [
     id: 't3_act_oral_other',
     category: 'explicit_act_organ',
     pattern:
-      '\u53e3\u4ea4|\u6df1\u5589|\u5439\u7bab|\u4e73\u4ea4|\u8db3\u4ea4|\u809b\u4ea4|\u8d70\u540e\u95e8|(?<![a-zA-Z])(?:blowjob|handjob|footjob|titjob|paizuri|fellatio|cunnilingus)(?![a-zA-Z])',
+      '\u53e3\u4ea4|\u6df1\u5589|\u5439\u7bab|\u4e73\u4ea4|\u8db3\u4ea4|\u809b\u4ea4|\u8d70\u540e\u95e8|(?:给|帮|替)(?:我|他|主人)\u53e3(?:一(?:下|会儿?))?(?=[吗吧啊呀呢哦~～，,。！？!\\s]|$)|(?<![a-zA-Z])(?:blowjob|handjob|footjob|titjob|paizuri|fellatio|cunnilingus)(?![a-zA-Z])',
     flags: 'gi',
     replacement: '口头伺候',
     enabled: true,
@@ -206,7 +247,7 @@ export const BUILTIN_INPUT_SANITIZER_RULES: readonly InputSanitizerRule[] = [
     id: 't3_act_release',
     category: 'explicit_act_organ',
     pattern:
-      '\u5185\u5c04|\u4e2d\u51fa|\u989c\u5c04|\u5c04\u6ee1|\u541e\u7cbe|(?<![a-zA-Z])(?:creampie|cumshot|bukkake)(?![a-zA-Z])',
+      '\u5185\u5c04|\u4e2d\u51fa|\u989c\u5c04|\u5c04\u6ee1|\u541e\u7cbe|\u53e3\u7206|(?:全)?(?:\u5c04\u8fdb|\u5c04\u5165|\u5c04\u5230|\u5c04\u5728)[\\u4e00-\\u9fa5A-Za-z0-9_]{0,6}(?:\u5634\u91cc?|\u53e3\u4e2d|\u5589\u5499|\u55d3\u5b50|\u8138\u4e0a|\u80f8\u53e3?|\u8eab\u4e0a|\u817f\u4e0a|\u4e1d\u889c\u4e0a?|黑丝\u4e0a?|白丝\u4e0a?|\u811a\u4e0a|\u624b\u91cc|\u624b\u5fc3|\u809a\u5b50|\u5c0f\u8179|\u91cc\u9762|\u4f53\u5185|\u6df1\u5904)|\u5c04(?:\u5634\u91cc|\u53e3\u4e2d|\u5589\u5499|\u8138\u4e0a|黑丝\u4e0a|白丝\u4e0a|\u91cc\u9762|\u4f53\u5185)|\u5c04给(?:你|她|小姬)|\u5c04(?:你|她|小姬)一(?:\u8138|\u5634|\u8eab|\u809a\u5b50)|(?<![a-zA-Z])(?:creampie|cumshot|bukkake)(?![a-zA-Z])',
     flags: 'gi',
     replacement: '亲密释放',
     enabled: true,

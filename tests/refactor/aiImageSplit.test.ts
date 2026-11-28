@@ -286,7 +286,7 @@ describe('ai-image split: handler facades, gotchas & /ai schema compatibility', 
     const aiParams = buildAiParamsModal(
       DEFAULT_AI_CONFIG,
       'paid/gemini-4-argon',
-      'paid/gemini-4-carbon',
+      '',
     ).toJSON() as APIModalInteractionResponseCallbackData;
     const aiPersona = buildAiPersonaModal(DEFAULT_AI_CONFIG).toJSON() as APIModalInteractionResponseCallbackData;
     const createImg = buildCreateImageModal({
@@ -336,8 +336,9 @@ describe('ai-image split: handler facades, gotchas & /ai schema compatibility', 
 
     const modelInput = aiParams.components[0]?.components[0];
     expect(modelInput && 'placeholder' in modelInput ? modelInput.placeholder : '').toContain(
-      '默认: paid/gemini-4-argon | 兜底: paid/gemini-4-carbon',
+      '默认: paid/gemini-4-argon | 兜底: 无',
     );
+    expect(modelInput && 'value' in modelInput ? modelInput.value : undefined).toBeUndefined();
   });
 
   it('runs precheckRequest synchronously before deferReply on img:reroll cooldown failure', async () => {

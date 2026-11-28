@@ -415,7 +415,7 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   activeCardId: null,
   channelOverrides: {},
   modelOverride: null,
-  fallbackModel: 'paid/gemini-4-carbon',
+  fallbackModel: null,
   temperature: 0.85,
   maxTokens: 4096,
   contextWindowMessages: 20,

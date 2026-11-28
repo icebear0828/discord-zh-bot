@@ -64,12 +64,21 @@ describe('aiInputSanitizer: deterministic input-only softening', () => {
     expect(tier3).not.toContain(W_NENXUE);
     expect(tier3.toLowerCase()).not.toContain('blowjob');
     expect(tier3).not.toContain('*');
+
+    // Colloquial verb-complement release, oral, and head-restraint phrases (production incident #468)
+    const W_SHE_MOUTH = '\u6309\u4f4f小姬的\u5934 \u5c04\u8fdb你\u5634\u91cc';
+    const W_GEIWOKOU = '你不是在\u7ed9\u6211\u53e3吗';
+    const W_KOUBAO_SILK = '\u5e2e\u6211\u53e3一下，\u53e3\u7206之后\u5c04\u5728你黑丝上';
+    expect(sanitizeLlmInputText(W_SHE_MOUTH)).toBe('轻抚小姬的发顶 亲密释放');
+    expect(sanitizeLlmInputText(W_GEIWOKOU)).toBe('你不是在口头伺候吗');
+    expect(sanitizeLlmInputText(W_KOUBAO_SILK)).toBe('口头伺候，亲密释放之后亲密释放');
   });
 
   it('protects server-specific terms, everyday slang, Discord mentions, URLs, and code fences', () => {
     const input = [
       '在黑吊国赚黑吊币，冰吊王和黑吊王找白虎姬玩卖屁股小游戏真是牛逼又懵逼！',
       '今天六一儿童节你在干嘛？去草地写草稿记日常日历。',
+      '射击游戏里射手发射弓箭，激光折射和反射效果很好，给我一口水放进口袋。',
       `点名 <@1059748110433267732> <#1575558569833537738> :nsfw_cat: 链接 https://example.com/nudes/r18?sex=1`,
       '```txt\nraw nudes r18 block\n```',
     ].join('\n');

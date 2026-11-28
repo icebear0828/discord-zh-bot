@@ -62,8 +62,7 @@ export function buildAiParamsModal(
   defaultModel: string,
   defaultFallbackModel = '',
 ): ModalBuilder {
-  const fallbackValue =
-    ai.fallbackModel !== undefined ? ai.fallbackModel : (defaultFallbackModel || null);
+  const fallbackValue = ai.fallbackModel?.trim() || defaultFallbackModel.trim() || null;
   const modelField = new TextInputBuilder()
     .setCustomId('modelOverride')
     .setLabel(truncateText('主模型 | 兜底模型（留空默认，none关兜底）', 45))
@@ -72,19 +71,16 @@ export function buildAiParamsModal(
     .setPlaceholder(
       defaultModel
         ? `默认: ${truncateText(defaultModel, 40)} | 兜底: ${truncateText(fallbackValue || '无', 30)}`
-        : '例如：paid/gemini-4-argon | paid/gemini-4-carbon',
+        : '例如：paid/gemini-4-argon（可选 | 兜底模型）',
     )
     .setRequired(false);
   const leftPrefill = ai.modelOverride?.trim() ?? '';
-  const rightPrefill = fallbackValue === null ? 'none' : fallbackValue.trim();
-  if (leftPrefill || ai.fallbackModel !== undefined) {
-    const combinedPrefill =
-      ai.fallbackModel !== undefined
-        ? `${leftPrefill} | ${rightPrefill}`.trim()
-        : leftPrefill;
-    if (combinedPrefill && combinedPrefill !== '|') {
-      modelField.setValue(truncateText(combinedPrefill, 150));
-    }
+  const explicitFallback = ai.fallbackModel?.trim() ?? '';
+  if (leftPrefill || explicitFallback) {
+    const combinedPrefill = explicitFallback
+      ? `${leftPrefill} | ${explicitFallback}`.trim()
+      : leftPrefill;
+    modelField.setValue(truncateText(combinedPrefill, 150));
   }
 
   return new ModalBuilder()

@@ -76,6 +76,7 @@ const LEGACY_DEFAULT_LLM_FALLBACK_MODELS = new Set([
   'pg/gemini-4-carbon',
   'pg/gemini-4-argon',
   'paid/gemini-4-argon',
+  'paid/gemini-4-carbon',
 ]);
 const LEGACY_DEFAULT_MAX_TOKENS = 1024;
 
@@ -94,7 +95,9 @@ function normalizeFallbackModelValue(
     const normalizedOverride = typeof modelOverride === 'string' ? modelOverride.trim() : '';
     if (
       LEGACY_DEFAULT_LLM_FALLBACK_MODELS.has(trimmed) &&
-      (!normalizedOverride || normalizedOverride === trimmed)
+      (!normalizedOverride ||
+        normalizedOverride === trimmed ||
+        normalizedOverride === 'paid/gemini-4-argon')
     ) {
       return { value: DEFAULT_AI_CONFIG.fallbackModel, migrated: true };
     }
