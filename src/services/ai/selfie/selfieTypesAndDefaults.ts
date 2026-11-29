@@ -53,6 +53,7 @@ export interface AiSelfieConfig {
   ootdOffset?: number;
   cooldownSec: number;
   allowNsfw: boolean;
+  autoChannelIds?: string[];
   customOc: AiCustomOcConfig;
 }
 
@@ -132,14 +133,14 @@ export const ANTI_CENSOR_UC_TAGS =
 export const ANTI_CENSOR_NEG15_TERMS = 'censored, mosaic censoring, bar censor';
 
 export const NSFW_UNDRESS_NEG15_TERMS =
-  'bra, bikini, lingerie covering breasts, camisole, shirt, halter top, qipao, dress, skirt, panties, shorts, underwear, pubic hair';
+  'bra, bikini, lingerie covering breasts, camisole, shirt, halter top, qipao, dress, skirt, panties, shorts, underwear, pubic hair, covering crotch, hands covering crotch, convenient censoring, detached sleeves';
 
 export const R18_POSITIVE_PREFIX = 'nsfw';
 
 export const DEFAULT_NSFW_BODY_ANCHORS = 'smooth dewy skin, slender waist, curvy,';
 
 export const DEFAULT_COSTUME_NSFW =
-  'completely nude, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, cleft of venus, no bra, no panties,';
+  'completely nude, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, no bra, no panties,';
 
 export const EXPLICIT_NUDITY_OUTFIT_TAG_RE =
   /\b(?:nude|naked|topless|bare\s+breasts?|nipples?)\b/i;
@@ -209,6 +210,7 @@ export const DEFAULT_AI_SELFIE_CONFIG: AiSelfieConfig = {
   ootdOffset: 0,
   cooldownSec: 20,
   allowNsfw: true,
+  autoChannelIds: [],
   customOc: { ...DEFAULT_CUSTOM_OC_CONFIG },
 };
 

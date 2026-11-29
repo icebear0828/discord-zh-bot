@@ -20,6 +20,7 @@ import {
   applyDeterministicBodyPartFocus,
   BODY_PART_TRIGGER_NOUN_SOURCE,
 } from './selfieBodyFocus.js';
+import { inferRoleplayAutoSceneTraits } from './selfieRoleplayAuto.js';
 import { hasExplicitDuoIntent, hasExplicitUserNsfwIntent } from './selfieTagParser.js';
 
 const GARMENT_TRIGGER_NOUN_SOURCE =
@@ -50,7 +51,7 @@ const DIRECT_SELFIE_SEND_RE =
 const DIRECT_SELFIE_DRAW_RE = /画一?[张幅个][\p{L}\p{N}\s，,、的]{0,10}(?:你|照片|写真|立绘|(?<!截|地|蓝|草)图)/u;
 
 const RESHOOT_OR_MISSING_PART_RE = new RegExp(
-  `(?:重拍|补拍|图呢|照片呢|怎么没图|没发图|没看到(?:${BODY_PART_TRIGGER_NOUN_SOURCE}|图|照片|脚|腿|脸|批|逼|穴|下半身)|没(?:有)?(?:批|逼|穴|下半身)|没拍到|只拍了(?:上半身|脸|头)|镜头拉远|(?:把|把你的)?${BODY_PART_TRIGGER_NOUN_SOURCE}(?:拍|露|伸|放|对准)|换(?:成|成拍)?${BODY_PART_TRIGGER_NOUN_SOURCE})`,
+  `(?:重拍|补拍|图呢|照片呢|怎么没图|没发图|没看到(?:${BODY_PART_TRIGGER_NOUN_SOURCE}|图|照片|脚|腿|脸|批|逼|穴|下半身)|没(?:有)?(?:批|逼|穴|下半身)|(?:${BODY_PART_TRIGGER_NOUN_SOURCE}|下半身|下面|腿|脚|全身|批|逼|小?穴)呢|没拍到|只拍了(?:上半身|脸|头)|镜头拉远|(?:把|把你的)?${BODY_PART_TRIGGER_NOUN_SOURCE}(?:拍|露|伸|放|对准)|换(?:成|成拍)?${BODY_PART_TRIGGER_NOUN_SOURCE})`,
   'u',
 );
 
@@ -259,6 +260,11 @@ export function hasExplicitNonFullFramingRequest(userContent: string): boolean {
   return EXPLICIT_NON_FULL_FRAMING_RE.test(userContent);
 }
 
+export function isSelfieNegated(userContent: string): boolean {
+  const trimmed = userContent.trim();
+  return Boolean(trimmed && SELFIE_NEGATION_RE.test(trimmed));
+}
+
 export function inferOcSelfieSpecFromTurn(params: {
   oc: AiOcProfile;
   activeOutfit?: OcOutfitPreset;
@@ -268,6 +274,7 @@ export function inferOcSelfieSpecFromTurn(params: {
   recentContextTurns?: readonly string[];
   assistantReply: string;
   allowNsfw: boolean;
+  autoChannelMode?: boolean;
 }): SelfieSkillSpec | null {
   const {
     oc,
@@ -278,11 +285,20 @@ export function inferOcSelfieSpecFromTurn(params: {
     recentContextTurns = [],
     assistantReply,
     allowNsfw,
+    autoChannelMode = false,
   } = params;
-  if (!hasExplicitSelfieRequest(userContent, previousSameUserTurn, recentContextTurns)) {
+  if (isSelfieNegated(userContent)) {
     return null;
   }
-  if (didAssistantRefuseAllPhoto(assistantReply)) {
+  const explicitRequest = hasExplicitSelfieRequest(
+    userContent,
+    previousSameUserTurn,
+    recentContextTurns,
+  );
+  if (!autoChannelMode && !explicitRequest) {
+    return null;
+  }
+  if (explicitRequest && didAssistantRefuseAllPhoto(assistantReply)) {
     return null;
   }
 
@@ -322,11 +338,20 @@ export function inferOcSelfieSpecFromTurn(params: {
   else if (/正脸|正面/.test(userContent)) angle = 'front';
 
   const isChibiOrSticker = framing === 'chibi' || framing === 'sticker_pack';
-  const nsfw = Boolean(allowNsfw && !isChibiOrSticker && hasExplicitUserNsfwIntent(intentText));
+  const rpTraits =
+    autoChannelMode && !isChibiOrSticker
+      ? inferRoleplayAutoSceneTraits({ userContent, assistantReply, allowNsfw })
+      : undefined;
+
+  const nsfw = Boolean(
+    allowNsfw &&
+      !isChibiOrSticker &&
+      (hasExplicitUserNsfwIntent(intentText) || Boolean(rpTraits?.nsfw)),
+  );
   const duo = Boolean(
     !isChibiOrSticker &&
-      hasExplicitDuoIntent(intentText) &&
-      !didAssistantRefuseDuo(assistantReply),
+      !didAssistantRefuseDuo(assistantReply) &&
+      (hasExplicitDuoIntent(intentText) || Boolean(rpTraits?.duo)),
   );
 
   // Resolve full outfit + partial legwear/footwear overrides across current turn, previous turn, Bot confirmation, and recent context
@@ -385,16 +410,18 @@ export function inferOcSelfieSpecFromTurn(params: {
     aspect = '2:3';
   }
 
-  const pose: string | undefined = duo
-    ? nsfw
-      ? 'duo_intimate'
-      : 'duo_cuddle'
-    : nsfw
-      ? 'nsfw_open'
-      : undefined;
+  const pose: string | undefined = rpTraits?.pose
+    ? rpTraits.pose
+    : duo
+      ? nsfw
+        ? 'duo_intimate'
+        : 'duo_cuddle'
+      : nsfw
+        ? 'nsfw_open'
+        : undefined;
 
   const animal = inferAnimalCompanion(userContent);
-  const scene = inferSceneTags(userContent, nsfw);
+  const scene = rpTraits?.sceneOverride ?? inferSceneTags(userContent, nsfw);
 
   const baseSpec: SelfieSkillSpec = {
     ...(framing ? { framing } : {}),
@@ -428,8 +455,9 @@ export function buildOcChatStatusPrompt(params: {
   oc: AiOcProfile;
   activeOutfit?: OcOutfitPreset;
   photoRequested?: boolean;
+  autoChannelMode?: boolean;
 }): string {
-  const { oc, activeOutfit, photoRequested = false } = params;
+  const { oc, activeOutfit, photoRequested = false, autoChannelMode = false } = params;
   const outfits = listOcOutfits(oc);
   const currentOutfit = activeOutfit ?? outfits[0]!;
   const coreAppearanceText = oc.baseAppearanceZh ?? oc.visualSummaryZh;
@@ -442,7 +470,7 @@ export function buildOcChatStatusPrompt(params: {
     lines.push(
       '- 当前群友正在向你索要照片或表情包（你的相机与独立生图模块当前已完全就绪，并会自动同步群友点名或上下文刚换好的服装/丝袜出图）：请按你的人设与对该群友的态度自然回复 1~3 句中文（愿意配合就自然答应，拒绝发照或只肯发单人照不肯拍双人照就直接口头表明；无需输出任何英文提示词或生图标签，照片由独立生图模块自动生成附上）。',
     );
-  } else {
+  } else if (!autoChannelMode) {
     lines.push(
       '- 当前这条消息未触发相机快门（本轮不会自动附带图片附件）：请正常按人设自然接话，不要在回复中声称“照片已经发出来了/拿去看吧”；若你想提议拍照可先口头询问对方。',
     );

@@ -150,7 +150,7 @@ describe('OC selfie Slice 1: specific-shot triggers, multi-turn promises, anti-a
     expect(barefootCompiled.prompt).toContain('soles');
     expect(barefootCompiled.prompt).toContain('toes');
     expect(barefootCompiled.prompt).toContain('foreshortening');
-    expect(barefootCompiled.prompt).toMatch(/-1\.2::[^:]*cropped feet[^:]*::/);
+    expect(barefootCompiled.prompt).toMatch(/-1\.[25]::[^:]*cropped feet[^:]*::/);
 
     const bareCaption = barefootCompiled.charCaptions[0]?.char_caption ?? '';
     expect(bareCaption).not.toContain('burgundy thighhigh socks');
@@ -722,7 +722,7 @@ describe('OC selfie Slice 3: full-body default framing & deterministic hairless 
       expect(compiled.prompt).toContain('full body,');
       expect(compiled.prompt).not.toContain('cowboy shot');
       expect(compiled.prompt).not.toContain('upper body');
-      expect(compiled.prompt).toMatch(/-1\.2::[^:]*cropped feet[^:]*::/);
+      expect(compiled.prompt).toMatch(/-1\.[25]::[^:]*cropped feet[^:]*::/);
       expect(compiled.charCaptions[0]?.char_caption).toContain('ankle boots');
       expect(compiled.poseId?.startsWith('full_std_')).toBe(true);
       if (compiled.poseId) sfwPoseIds.add(compiled.poseId);

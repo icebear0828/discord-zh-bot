@@ -388,11 +388,14 @@ export async function runGenerateOcSelfie(
   }
 
   const nowMs = Date.now();
+  const isAutoSelfieChannel = Boolean(
+    cfg.ai.selfie.autoChannelIds?.includes(input.channelId),
+  );
   const cooldownKey = `${input.guildId}:${input.userId}`;
   const cooldownCheck = deps.scheduler.checkSelfieCooldown(
     cooldownKey,
     cfg.ai.selfie.cooldownSec,
-    Boolean(input.isAdmin),
+    Boolean(input.isAdmin || isAutoSelfieChannel),
     nowMs,
   );
   if (!cooldownCheck.ok) {
@@ -406,8 +409,10 @@ export async function runGenerateOcSelfie(
     return queueCheck;
   }
 
-  const cooldownMs = Math.max(0, cfg.ai.selfie.cooldownSec * 1000);
-  deps.scheduler.recordSelfieRun(cooldownKey, nowMs, Math.max(60_000, cooldownMs));
+  if (!isAutoSelfieChannel) {
+    const cooldownMs = Math.max(0, cfg.ai.selfie.cooldownSec * 1000);
+    deps.scheduler.recordSelfieRun(cooldownKey, nowMs, Math.max(60_000, cooldownMs));
+  }
 
   const aspectRatio = isValidImageAspectRatio(input.aspectRatio) ? input.aspectRatio : '1:1';
   const steps = Math.max(1, Math.min(MAX_IMAGE_STEPS, Math.round(input.steps ?? 28)));
@@ -467,7 +472,9 @@ export async function runGenerateOcSelfie(
         resolve({ ok: true, buffer: genRes.buffer, record, attempts: genRes.attempts });
       } catch (err) {
         const latencyMs = Math.max(0, Date.now() - startedAt);
-        deps.scheduler.rollbackSelfieCooldown(cooldownKey, nowMs, prevTimestamp);
+        if (!isAutoSelfieChannel) {
+          deps.scheduler.rollbackSelfieCooldown(cooldownKey, nowMs, prevTimestamp);
+        }
 
         const apiErr =
           err instanceof ImageApiError

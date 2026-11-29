@@ -1,53 +1,15 @@
 import type { ImageAspectRatio } from '../../../config/defaults.js';
 import type { NaiCharCaption } from '../../imageClient.js';
+import { BUILTIN_OC_POSES, OC_CAMERA_ANGLE_TAGS, type OcCameraAngle, type OcPosePreset } from '../../ocPoseCatalog.js';
 import {
-  BUILTIN_OC_POSES,
-  OC_CAMERA_ANGLE_TAGS,
-  type OcCameraAngle,
-  type OcPosePreset,
-} from '../../ocPoseCatalog.js';
-import {
-  ANTI_CENSOR_NEG15_TERMS,
-  ANTI_CENSOR_UC_TAGS,
-  DEFAULT_COSTUME_NSFW,
-  DEFAULT_NSFW_BODY_ANCHORS,
-  ensureTrailingComma,
-  EXPLICIT_NUDITY_OUTFIT_TAG_RE,
-  EXPLICIT_TAG_FILTER_RE,
-  normalizeOcAppearance,
-  normalizeOcCostumeTier,
-  NSFW_UNDRESS_NEG15_TERMS,
-  R18_POSITIVE_PREFIX,
-  SPICY_POSE_HINT_RE,
-  USER_UNDRESS_INTENT_RE,
-  V5_GRAPHIC_UC,
-  V5_SOLO_UC,
-  V5_STICKER_UC,
-  V5_WATERCOLOR_UC,
-  YURI_DUO_RE,
-  type AiOcProfile,
-  type CompiledOcSelfiePrompt,
-  type OcOutfitPreset,
-  type OcSelfieFraming,
-  type OcSelfieStyle,
-  type SelfieSkillSpec,
+  ANTI_CENSOR_NEG15_TERMS, ANTI_CENSOR_UC_TAGS, DEFAULT_COSTUME_NSFW, DEFAULT_NSFW_BODY_ANCHORS,
+  ensureTrailingComma, EXPLICIT_NUDITY_OUTFIT_TAG_RE, EXPLICIT_TAG_FILTER_RE, normalizeOcAppearance,
+  normalizeOcCostumeTier, NSFW_UNDRESS_NEG15_TERMS, R18_POSITIVE_PREFIX, SPICY_POSE_HINT_RE,
+  USER_UNDRESS_INTENT_RE, V5_GRAPHIC_UC, V5_SOLO_UC, V5_STICKER_UC, V5_WATERCOLOR_UC, YURI_DUO_RE,
+  type AiOcProfile, type CompiledOcSelfiePrompt, type OcOutfitPreset, type OcSelfieFraming, type OcSelfieStyle, type SelfieSkillSpec,
 } from './selfieTypesAndDefaults.js';
-import {
-  applyGarmentModsToCostume,
-  composeOcAppearanceForOutfit,
-  filterConflictingGarmentGuardTerms,
-  findShotOutfitPreset,
-  inferGarmentModsFromText,
-} from './selfieOutfitsAndOotd.js';
-import {
-  extractAnimalSpeciesWord,
-  extractGuardInnerTerms,
-  hasExplicitDuoIntent,
-  hasExplicitUserNsfwIntent,
-  inferGenderSubject,
-  removeExtraCharactersFromUc,
-  sanitizeFieldTags,
-} from './selfieTagParser.js';
+import { applyGarmentModsToCostume, composeOcAppearanceForOutfit, filterConflictingGarmentGuardTerms, findShotOutfitPreset, inferGarmentModsFromText } from './selfieOutfitsAndOotd.js';
+import { extractAnimalSpeciesWord, extractGuardInnerTerms, hasExplicitDuoIntent, hasExplicitUserNsfwIntent, inferGenderSubject, removeExtraCharactersFromUc, sanitizeFieldTags } from './selfieTagParser.js';
 import { selectCatalogPose } from './selfiePoseSelector.js';
 
 /**
@@ -62,6 +24,7 @@ export function compileOcSelfiePrompt(params: {
   userContent: string;
   intentText?: string;
   allowNsfw: boolean;
+  allowTrustedSpecIntent?: boolean;
   forceSpoiler?: boolean;
   rotationScopeKey?: string;
 }): CompiledOcSelfiePrompt {
@@ -73,6 +36,7 @@ export function compileOcSelfiePrompt(params: {
     userContent,
     intentText,
     allowNsfw,
+    allowTrustedSpecIntent = false,
     forceSpoiler = false,
     rotationScopeKey = 'default',
   } = params;
@@ -80,13 +44,13 @@ export function compileOcSelfiePrompt(params: {
   const hasExplicitFraming = spec.framing !== undefined;
   const requestedFraming: OcSelfieFraming = spec.framing ?? 'full';
 
-  // Dual-gate NSFW check: requires config allowNsfw + LLM nsfw:true + explicit user NSFW intent
+  // Dual-gate NSFW check: requires config allowNsfw + spec.nsfw + explicit user NSFW intent (or auto-RP channel intent)
   const effectiveNsfw = Boolean(
     allowNsfw &&
       spec.nsfw === true &&
       requestedFraming !== 'chibi' &&
       requestedFraming !== 'sticker_pack' &&
-      hasExplicitUserNsfwIntent(effectiveIntentText),
+      (allowTrustedSpecIntent || hasExplicitUserNsfwIntent(effectiveIntentText)),
   );
   const stripExplicit = !effectiveNsfw;
 
@@ -118,7 +82,7 @@ export function compileOcSelfiePrompt(params: {
     requestedFraming !== 'chibi' &&
       requestedFraming !== 'sticker_pack' &&
       llmAgreedDuo &&
-      hasExplicitDuoIntent(effectiveIntentText),
+      (allowTrustedSpecIntent || hasExplicitDuoIntent(effectiveIntentText)),
   );
   const allowSpicy = Boolean(
     effectiveNsfw ||
@@ -208,7 +172,7 @@ export function compileOcSelfiePrompt(params: {
         : framing === 'full' || framing === 'chibi'
           ? selectedPresetOutfit.costumeFull
           : selectedPresetOutfit.costumeUpper;
-  const effectiveGarmentMods =
+  const rawGarmentMods =
     spec.legwear || spec.footwear || spec.barefoot || spec.stripShoes
       ? {
           ...(spec.legwear ? { legwear: sanitizeFieldTags(spec.legwear, true) } : {}),
@@ -217,6 +181,13 @@ export function compileOcSelfiePrompt(params: {
           ...(spec.stripShoes ? { stripShoes: true } : {}),
         }
       : inferGarmentModsFromText(userContent);
+  const effectiveGarmentMods =
+    effectiveNsfw &&
+    rawGarmentMods.legwear &&
+    /\b(?:pantyhose|tights)\b/i.test(rawGarmentMods.legwear) &&
+    !/\b(?:torn|ripped|crotchless|open\s+crotch)\b/i.test(rawGarmentMods.legwear)
+      ? { ...rawGarmentMods, legwear: `open crotch, torn ${rawGarmentMods.legwear}` }
+      : rawGarmentMods;
   const selectedCostumeLine = applyGarmentModsToCostume(baseCostumeLine, effectiveGarmentMods);
   const hasExplicitToplessCue =
     effectiveNsfw && /\b(?:topless|bare\s+breasts?)\b/i.test(selectedCostumeLine);
@@ -295,7 +266,7 @@ export function compileOcSelfiePrompt(params: {
   const framingTagsMap: Record<OcSelfieFraming, string> = {
     portrait: `portrait, close-up, upper body, ${angleTag ?? 'three-quarter view'}`,
     upper: `cowboy shot, upper body, ${angleTag ?? 'three-quarter view'}`,
-    full: `full body, ${angleTag ?? 'straight on'}`,
+    full: `1.3::full body, head to toe::, wide shot, legs, feet, ${angleTag ?? 'straight on'}`,
     chibi:
       'full body chibi, straight on, clean crisp lineart, vibrant warm lighting, sharp focus, sticker style',
     sticker_pack:
@@ -322,7 +293,9 @@ export function compileOcSelfiePrompt(params: {
           sanitizedAction,
         )
         ? 'topless, bare breasts, nipples, bottomless, bare ass, pussy from behind, hairless, uncensored'
-        : 'topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, cleft of venus, uncensored'
+        : isDuo
+          ? 'topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, uncensored'
+          : 'topless, bare breasts, nipples, bottomless, spread legs, 1.2::open pussy, pink pussy::, hairless, uncensored'
       : 'topless, bare breasts, nipples'
     : '';
   const soloEffectiveAction = nudityActionPrefix
@@ -402,7 +375,7 @@ export function compileOcSelfiePrompt(params: {
     neg15Terms.push('comic panels, speech bubble');
   }
   if (framing === 'full') {
-    neg12Terms.push('cropped feet');
+    neg15Terms.push('cropped legs, cropped feet, out of frame');
   }
   if (hasAnimal) {
     const species = extractAnimalSpeciesWord(sanitizedAnimal);
@@ -471,7 +444,13 @@ export function compileOcSelfiePrompt(params: {
           ? V5_WATERCOLOR_UC
           : V5_SOLO_UC;
   const baseUc = isDuo ? removeExtraCharactersFromUc(rawBaseUc) : rawBaseUc;
-  const finalNegativePrompt = effectiveNsfw ? `${baseUc}, ${ANTI_CENSOR_UC_TAGS}` : baseUc;
+  const ucWithAntiCrop =
+    framing === 'full'
+      ? `${baseUc}, 1.5::cowboy shot, upper body, close-up, cropped legs, cropped feet::`
+      : baseUc;
+  const finalNegativePrompt = effectiveNsfw
+    ? `${ucWithAntiCrop}, ${ANTI_CENSOR_UC_TAGS}`
+    : ucWithAntiCrop;
 
   return {
     prompt: finalPrompt,

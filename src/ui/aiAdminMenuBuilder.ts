@@ -86,8 +86,9 @@ export function buildAdminAiView(
       `🎭 **当前生效自设（OC）**：**${activeOc.name}**（\`${activeOc.id}\`）`,
       `👗 **今日生效穿搭**：**${activeOutfit.name}**（\`${activeOutfit.id}\` · ${isLockedOutfit ? '📌 后台手动锁定' : '📅 每日 OOTD 自动轮换'}）`,
       `🧥 **角色衣柜与姿势库**：共 **${wardrobeOutfits.length}** 套穿搭（日常轮换 ${ootdCount} 套${hiddenCount > 0 ? ` / 🔒隐藏点名款 ${hiddenCount} 套` : ''}） ｜ **${poseCatalogCount}** 组 4 档分级姿势 × 5 视角`,
-      `⏱️ **单人拍照冷却**：**${selfie.cooldownSec}s**（管理员免冷却，与 \`/画图\` 频道白名单解耦）`,
-      `🔞 **分级与遮罩策略**：${selfie.allowNsfw ? '日常默认 SFW；群友明确索要 R18/涩图时启用无码词并**自动打模糊遮罩**' : '🔒 严格 SFW（始终拦截裸露色情标签）'}`,
+      `⏱️ **单人拍照冷却**：**${selfie.cooldownSec}s**（管理员与自动跟图频道免冷却，与 \`/画图\` 频道白名单解耦）`,
+      `✨ **每轮自动跟图频道**：${(selfie.autoChannelIds?.length ?? 0) > 0 ? `${selfie.autoChannelIds!.map((id) => `<#${id}>`).join('、')}（按对话剧情每轮自动配图）` : '未开启（可在下方频道框选择如 `#文爱区`）'}`,
+      `🔞 **分级与遮罩策略**：${selfie.allowNsfw ? '日常默认 SFW；索要涩图或自动跟图频道进入亲密剧情时启用 R18 无码词并**自动打模糊遮罩**' : '🔒 严格 SFW（始终拦截裸露色情标签）'}`,
       ...(externalOcProfiles.length > 0
         ? [`📦 **本地私有自设库**：已加载 **${externalOcProfiles.length}** 套私有 OC 预设`]
         : ['📦 **本地私有自设库**：未检测到 `data/ai-packs/oc-presets.json`，当前使用自定义自设']),
@@ -163,9 +164,23 @@ export function buildAdminAiView(
         .addOptions(outfitOptions),
     );
 
+    const autoSelfieChanSelect = new ChannelSelectMenuBuilder()
+      .setCustomId('menu:chan:admin_ai_selfie_auto')
+      .setPlaceholder('✨ 选择每轮自动跟图频道（如 #文爱区，留空关闭）...')
+      .setChannelTypes(ChannelType.GuildText)
+      .setMinValues(0)
+      .setMaxValues(10);
+    if ((selfie.autoChannelIds?.length ?? 0) > 0) {
+      autoSelfieChanSelect.setDefaultChannels(selfie.autoChannelIds!.slice(0, 10));
+    }
+    const autoSelfieChanRow = new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
+      autoSelfieChanSelect,
+    );
+
     const components: MenuComponentRow[] = [
       ocSelect,
       outfitSelect,
+      autoSelfieChanRow,
       buttonRow(
         makeButton(
           'menu:admin:ai_toggle_selfie',

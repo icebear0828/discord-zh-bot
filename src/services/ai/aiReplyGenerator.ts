@@ -15,6 +15,7 @@ import {
   buildOcChatStatusPrompt,
   extractRecentSelfieContextTurns,
   hasExplicitSelfieRequest,
+  isSelfieNegated,
 } from './selfie/selfieTurnInference.js';
 import { prepareReplyTurnContext } from './aiHistoryAndVision.js';
 import { resolveEffectiveBindingOp } from './aiPackBindingOps.js';
@@ -137,6 +138,9 @@ export async function generateAiReplyOp(
           channelWindow: input.channelWindow,
         })
       : [];
+  const isAutoSelfieChannel = Boolean(
+    selfieSkillEnabled && aiCfg.selfie.autoChannelIds?.includes(input.channelId),
+  );
   const photoRequested =
     selfieSkillEnabled &&
     !hasPromptInjectionTag &&
@@ -154,6 +158,7 @@ export async function generateAiReplyOp(
         oc: activeOc,
         activeOutfit,
         photoRequested,
+        autoChannelMode: isAutoSelfieChannel && !isSelfieNegated(rawUserText),
       })
     : null;
 
@@ -309,6 +314,7 @@ export async function generateAiReplyOp(
             recentContextTurns: recentSelfieTurns,
             assistantReply: cleanedText,
             allowNsfw: aiCfg.selfie.allowNsfw,
+            autoChannelMode: isAutoSelfieChannel,
             forceSpoiler: cfg.imageGen.forceSpoiler,
             rotationScopeKey: `${input.guildId}:${input.channelId}`,
             sanitizePlannerText: (raw) =>

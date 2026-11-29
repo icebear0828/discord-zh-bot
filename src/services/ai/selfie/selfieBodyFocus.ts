@@ -18,7 +18,7 @@ export const SPREAD_PUSSY_FOCUS_RE =
   /(?:掰开|拨开|扒开|(?:分开|张开)[\p{L}\s，,]{0,6}(?:双?腿|小?穴|嫩穴|私处|批|逼|露)|(?:把|双|两)?腿[\p{L}]{0,2}(?:张开|分开|掰开)|M字(?:开腿|腿)|露(?:出)?(?:小?穴|嫩穴|白虎穴?|私处|阴部|批|逼))/iu;
 
 export const GENITAL_FOCUS_RE =
-  /(?:白虎(?!姬)|白虎穴|嫩穴|小穴|蜜穴|骚穴|私处|阴部|下体|(?<!审|报|受)批(?!评|判|准|改|发|量|次|注|示|复|阅|文|件|条)|(?:看|拍|露)[\p{L}]{0,4}逼|没看到(?:批|逼|穴|下面)|没有(?:批|逼|穴)|没(?:批|逼))/iu;
+  /(?:白虎(?!姬)|白虎穴|嫩穴|小穴|蜜穴|骚穴|私处|阴部|下体|(?<!审|报|受)批(?!评|判|准|改|发|量|次|注|示|复|阅|文|件|条)|(?:看|拍|露)[\p{L}]{0,4}逼|没看到(?:批|逼|穴|下面|下半身)|没有(?:批|逼|穴|下半身)|没(?:批|逼)|(?:下半身|下面|批|逼|小?穴)呢)/iu;
 
 export const HIP_ASS_FOCUS_RE = /(?:翘臀|臀部|屁股|美臀|后庭)/u;
 
@@ -130,9 +130,9 @@ export function enforceGenitalFocusGuardrail(
       'Reclining back on soft sheets with both legs parted wide toward the camera, the blushing girl gently uses her fingers to part and present her smooth hairless pink pussy clearly in full view,';
   } else {
     next.action =
-      'sitting on soft bed, leaning back on hands, m legs, legs spread apart, bottomless, pussy, pink pussy, hairless, cleft of venus, pussy focus, uncensored, heavy blush, shy alluring gaze, looking at viewer';
+      'sitting on soft bed, leaning back on hands, m legs, legs spread apart, bottomless, open pussy, pink pussy, hairless, pussy focus, uncensored, heavy blush, shy alluring gaze, looking at viewer';
     next.sentence =
-      'Seated leaning back on soft bedding with her knees parted open toward the camera, the blushing girl clearly reveals her smooth hairless pink pussy and slender legs in full view,';
+      'Seated leaning back on soft bedding with her knees parted open toward the camera, the blushing girl clearly reveals her smooth hairless pink pussy and slender legs from head to toe,';
   }
 
   return next;

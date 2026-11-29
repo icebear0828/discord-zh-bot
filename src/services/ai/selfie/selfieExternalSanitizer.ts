@@ -20,6 +20,7 @@ export function sanitizeStoredAiSelfieConfig(raw: unknown): AiSelfieConfig {
   if (!isRecord(raw)) {
     return {
       ...DEFAULT_AI_SELFIE_CONFIG,
+      autoChannelIds: [],
       customOc: { ...DEFAULT_CUSTOM_OC_CONFIG },
     };
   }
@@ -46,6 +47,15 @@ export function sanitizeStoredAiSelfieConfig(raw: unknown): AiSelfieConfig {
       : DEFAULT_AI_SELFIE_CONFIG.cooldownSec;
   const allowNsfw =
     typeof raw['allowNsfw'] === 'boolean' ? raw['allowNsfw'] : DEFAULT_AI_SELFIE_CONFIG.allowNsfw;
+  const autoChannelIds = Array.isArray(raw['autoChannelIds'])
+    ? [
+        ...new Set(
+          raw['autoChannelIds']
+            .filter((x): x is string => typeof x === 'string' && Boolean(x.trim()))
+            .map((x) => x.trim().slice(0, 32)),
+        ),
+      ].slice(0, 10)
+    : [];
 
   const rawCustom = isRecord(raw['customOc']) ? raw['customOc'] : {};
   const name =
@@ -80,6 +90,7 @@ export function sanitizeStoredAiSelfieConfig(raw: unknown): AiSelfieConfig {
     ootdOffset,
     cooldownSec,
     allowNsfw,
+    autoChannelIds,
     customOc: {
       name,
       appearance,

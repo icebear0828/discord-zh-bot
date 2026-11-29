@@ -428,7 +428,11 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   inputSanitizerEnabled: true,
   regexRules: cloneDefaultAiRegexRules(),
   userProfiles: [],
-  selfie: { ...DEFAULT_AI_SELFIE_CONFIG, customOc: { ...DEFAULT_CUSTOM_OC_CONFIG } },
+  selfie: {
+    ...DEFAULT_AI_SELFIE_CONFIG,
+    autoChannelIds: [],
+    customOc: { ...DEFAULT_CUSTOM_OC_CONFIG },
+  },
   freeChatChannelIds: [],
   allowedChannelIds: [],
   ignoredChannelIds: [],
@@ -479,6 +483,7 @@ export function createDefaultGuildConfig(guildId: string, nowMs = Date.now()): G
       userProfiles: [],
       selfie: {
         ...DEFAULT_AI_SELFIE_CONFIG,
+        autoChannelIds: [],
         customOc: { ...DEFAULT_CUSTOM_OC_CONFIG },
       },
       freeChatChannelIds: [],

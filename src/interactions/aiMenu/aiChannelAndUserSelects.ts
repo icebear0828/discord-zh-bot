@@ -22,7 +22,8 @@ export async function tryHandleAiMenuChannelSelect(
   if (
     target !== 'admin_ai_free' &&
     target !== 'admin_ai_allowed' &&
-    target !== 'admin_ai_ignore'
+    target !== 'admin_ai_ignore' &&
+    target !== 'admin_ai_selfie_auto'
   ) {
     return false;
   }
@@ -71,6 +72,29 @@ export async function tryHandleAiMenuChannelSelect(
             channelIds.length > 0
               ? `已更新 AI 白名单限定频道：${channelIds.map((id) => `<#${id}>`).join('、')}`
               : '已清空 AI 频道白名单限制（全频道可用，除屏蔽频道）。',
+        },
+      ),
+    );
+    return true;
+  }
+
+  if (target === 'admin_ai_selfie_auto') {
+    ctx.repos.guildConfig.updateAi(guildId, {
+      ...cfg.ai,
+      selfie: { ...cfg.ai.selfie, autoChannelIds: channelIds },
+    });
+    await interaction.update(
+      buildMenuMessage(
+        ctx,
+        guildId,
+        actor,
+        { page: 'admin_ai', tab: 'selfie' },
+        {
+          type: 'success',
+          text:
+            channelIds.length > 0
+              ? `已更新每轮自动跟图频道：${channelIds.map((id) => `<#${id}>`).join('、')}（频道内免拍照冷却，按剧情自动配图）`
+              : '已清空每轮自动跟图频道（恢复为仅索要照片时出图）。',
         },
       ),
     );

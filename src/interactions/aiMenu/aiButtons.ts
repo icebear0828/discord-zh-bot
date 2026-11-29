@@ -311,6 +311,7 @@ export async function tryHandleAiMenuButton(
         userProfiles: cfg.ai.userProfiles,
         selfie: {
           ...DEFAULT_AI_SELFIE_CONFIG,
+          autoChannelIds: [],
           customOc: { ...DEFAULT_CUSTOM_OC_CONFIG },
         },
         freeChatChannelIds: [],
