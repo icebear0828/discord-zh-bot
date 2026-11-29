@@ -19,7 +19,7 @@ import {
 import {
   applyDeterministicBodyPartFocus,
   BODY_PART_TRIGGER_NOUN_SOURCE,
-} from './selfieShotPlanner.js';
+} from './selfieBodyFocus.js';
 import { hasExplicitDuoIntent, hasExplicitUserNsfwIntent } from './selfieTagParser.js';
 
 const GARMENT_TRIGGER_NOUN_SOURCE =

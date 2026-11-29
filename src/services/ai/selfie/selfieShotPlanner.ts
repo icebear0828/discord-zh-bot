@@ -1,195 +1,408 @@
-import type { OcPosePreset } from '../../ocPoseCatalog.js';
-import type { SelfieSkillSpec } from './selfieTypesAndDefaults.js';
+import type { ImageAspectRatio } from '../../../config/defaults.js';
+import { BUILTIN_OC_POSES, type OcPosePreset } from '../../ocPoseCatalog.js';
+import { LlmError, type LlmClient, type LlmUsage } from '../../llmClient.js';
+import { isSafetyRefusalReply } from '../aiSafetyAndTokens.js';
+import {
+  BACK_FOCUS_RE,
+  buildBodyFocusCorpus,
+  enforceFootFocusGuardrail,
+  FOOT_FOCUS_RE,
+  hasMatchedCatalogPoseKeyword,
+  LEG_FOCUS_RE,
+  WAIST_FOCUS_RE,
+} from './selfieBodyFocus.js';
+import { listOcOutfits } from './selfieOutfitsAndOotd.js';
+import { compileOcSelfiePrompt } from './selfiePromptCompiler.js';
+import { sanitizeFieldTags } from './selfieTagParser.js';
+import {
+  inferOcSelfieSpecFromTurn,
+  isFollowupOrGenericRetryTurn,
+} from './selfieTurnInference.js';
+import {
+  isRecord,
+  normalizeCameraAngle,
+  VALID_ASPECTS,
+  type AiOcProfile,
+  type CompiledOcSelfiePrompt,
+  type OcOutfitPreset,
+  type OcSelfieFraming,
+  type SelfieSkillSpec,
+} from './selfieTypesAndDefaults.js';
 
-export const BODY_PART_TRIGGER_NOUN_SOURCE =
-  '(?:小?脚丫?子?|玉足|足底|脚心|脚背|脚趾(?:头)?|脚踝|美腿|大长腿|长腿|细腿|白腿|腿照|腿部|大腿(?:根|内侧)|小腿|(?:你的|这双)腿|锁骨|香肩|美背|后背|腰线|小蛮腰|细腰|小肚子|小腹|肚脐(?:眼)?|马甲线|腋下|翘臀|臀部)';
+const EXTRA_CUSTOM_PROP_CUE_RE =
+  /(?:吃|喝|拿|端|啃|咬|舔|弹|玩|写|画|撑|骑|戴着|手里|口中|拿着|抱着(?!你|我|自己|双膝|单膝|头|胸))/u;
 
-export const FOOT_FOCUS_RE =
-  /(?:小?脚丫?子?|玉足|足底|脚心|脚趾(?:头)?|脚背|足部|踩镜头|足交|没看到脚|脚呢)/u;
+const GENERIC_FILLER_STRIP_RE =
+  /(?:小姬|白虎姬|帮我|给我|让我|请|麻烦|再|重新|重拍|补拍|再来|换个|换一?[套双条身]|换上?|穿上?|套上?|脱掉?|扒下?|褪下?|露出?|伸出?|发来|发我|来看看|看一眼|看看|看下|瞅瞅|瞧瞧|欣赏下?|想看|要看|求看|自拍|合照|情侣照|双人照|单人照|私房照|福利照|福利图|床照|全身照|半身照|特写照|大头照|穿搭照|生活照|近照|美照|靓照|果照|裸照|涩图|色图|黄图|无码图|无码大图|内衣照|泳装照|女仆照|兔女郎照|照片|写真|立绘|表情包|四格|漫画|图片|图呢|照片呢|图|照|全裸|半裸|裸体|脱光|脱衣|一丝不挂|光着|不穿|露奶|露点|露胸|露乳|露逼|露穴|白虎穴|私处|做爱|自慰|内射|口交|乳交|情趣内衣|透视装|真空上阵|掀裙|走光|擦边|色一点|涩一点|更色|更涩|来点刺激|陪睡|抱着睡|黑丝|白丝|肉丝|灰丝|网袜|渔网袜|丝袜|吊带袜|过膝袜|连裤袜|长筒袜|光脚|赤足|裸足|高跟鞋?|袜子|鞋袜|水手服|jk|校服|学院制服|女仆装?|兔女郎|泳装|泳衣|比基尼|死库水|旗袍|护士服?|ol装?|职业装|包臀裙|体操服|运动服|瑜伽裤|巫女服?|修女服?|晚礼服|礼服裙|睡衣|睡裙|居家服|洋装|夏装|和服|振袖|毛衣|皮裙|百褶裙|吊带裙|衬衫|男友衬衫|猫娘装?|新衣服|别的衣服|衣服|穿搭|造型|风格|角度|姿势|动作|全身|半身|俯拍|仰拍|侧拍|正脸|正面|侧面|从上往下|从下往上|水彩|厚涂|油画|岩彩|金箔|海报|平面|q版|二头身|双人|单人|r18|nsfw|大尺度|无码|尺度大|发|拍|生|出|画|来|赏|给|晒|求|整|看|卧室|床上|被窝|浴室|教室|海边|咖啡厅?|阳台|一?[张套幅份组个点次些下]|好不好|行不行|别急|快点|你|我|的|了|吧|呀|啊|呢|嘛|哦|么|吗|就|行|在|用|把|和|跟|配|成|上|下|这|那|套|双|条|件|身|\p{P}|\s)+/giu;
 
-const EXPLICIT_BAREFOOT_FOR_FEET_RE =
-  /(?:光着?脚|赤足|裸足|不穿袜|没穿袜|光溜溜的小脚|脱掉?[\p{L}]{0,4}袜)/u;
+const PLANNER_SYSTEM_PROMPT = [
+  'You are a technical NovelAI V5 shot-composition compiler. Convert the requested photo/pose/focus into a single raw JSON object (no markdown, no explanation).',
+  'Schema:',
+  '{"framing":"portrait|upper|full|chibi","aspect":"2:3|3:2|1:1|9:16|16:9","angle":"front|three_quarter|high|low|side","action":"english danbooru tags","partnerAction":"optional duo tags","scene":"english background and lighting tags","sentence":"one concise natural English sentence ending with a comma","barefoot":false,"stripShoes":false}',
+  'Rules:',
+  '1. CRITICAL: Use "full" framing and "2:3" aspect whenever legs, feet, soles, toes, stockings, shoes, or full-body sitting/kneeling/lying poses must be visible. Never pick "upper" or "portrait" if lower body or feet are requested.',
+  '2. For feet focus requests, include Danbooru tags such as "feet focus, soles, toes, presenting feet, foreshortening" in "action", set "barefoot": true unless stockings are active, and set "stripShoes": true if stockings should stay on without shoes.',
+  '3. Put ONLY pose, gesture, expression, gaze, held objects, and camera interaction in "action" and "sentence". NEVER repeat hair color, eye color, or clothing descriptions (character appearance and outfit are injected separately).',
+  '4. "sentence" MUST contain zero double-quote characters inside and MUST end with a trailing comma.',
+].join('\n');
 
-const KEEP_SOCKS_FOR_FEET_RE =
-  /(?:穿着|留着|保留)(?:这双|那双)?(?:袜子|过膝袜|长筒袜|丝袜)/u;
-
-const LEG_FOCUS_RE =
-  /(?:美腿|大长腿|长腿|细腿|白腿|腿部|腿照|大腿(?:根|内侧)?|小腿|看腿|拍腿)/u;
-
-const BACK_FOCUS_RE = /(?:美背|后背|背影|脊背)/u;
-
-const WAIST_FOCUS_RE = /(?:马甲线|小蛮腰|细腰|腰线|小肚子|小腹|肚脐(?:眼)?)/u;
-
-const ASSISTANT_EXPLICIT_FOOT_PROMISE_RE =
-  /(?:专门|特意|对准|特写|怼到镜头|摆在镜头)[\p{L}\s]{0,12}(?:小?脚丫?子?|玉足|足底|脚心|脚趾)/u;
-
-export function hasMatchedCatalogPoseKeyword(
-  ocPoses: readonly OcPosePreset[],
-  userContent: string,
-): boolean {
-  const text = userContent.trim();
-  if (!text) return false;
-  return ocPoses.some((pose) =>
-    pose.keywordsZh.some((kw) => kw.length >= 2 && text.includes(kw)),
-  );
+function extractRemainingSpecificCue(text: string, oc?: AiOcProfile): string {
+  let stripped = text.trim();
+  if (!stripped) return '';
+  if (oc) {
+    const kws = listOcOutfits(oc)
+      .flatMap((o) => o.keywordsZh ?? [])
+      .filter((k) => k.trim().length >= 2)
+      .sort((a, b) => b.length - a.length);
+    for (const kw of kws) {
+      stripped = stripped.replaceAll(kw, ' ');
+      stripped = stripped.replaceAll(kw.toLowerCase(), ' ');
+    }
+  }
+  return stripped.replace(GENERIC_FILLER_STRIP_RE, '').trim();
 }
 
-export function enforceFootFocusGuardrail(
-  spec: SelfieSkillSpec,
-  focusCorpus: string,
-  options?: { hasCatalogPoseKeyword?: boolean; overwriteActionIfMissing?: boolean },
-): SelfieSkillSpec {
-  const next: SelfieSkillSpec = {
-    ...spec,
-    framing: 'full',
-    aspect: spec.aspect && spec.aspect !== '1:1' ? spec.aspect : '2:3',
-  };
-
-  const hasExplicitBarefoot = EXPLICIT_BAREFOOT_FOR_FEET_RE.test(focusCorpus);
-  const hasActiveStockings = Boolean(next.legwear && !next.barefoot);
-  const hasKeepSocksHint = KEEP_SOCKS_FOR_FEET_RE.test(focusCorpus);
-  const wearingStockings = !hasExplicitBarefoot && (hasActiveStockings || hasKeepSocksHint);
-
-  if (wearingStockings) {
-    delete next.barefoot;
-    next.stripShoes = true;
-  } else {
-    next.barefoot = true;
-    next.legwear = 'bare legs, barefoot, no socks, no shoes';
-    delete next.stripShoes;
-  }
-
-  if (next.duo) {
-    return next;
-  }
-
-  const overwriteAction = options?.overwriteActionIfMissing ?? true;
-  if (overwriteAction && !options?.hasCatalogPoseKeyword) {
-    delete next.pose;
-    if (!next.angle) {
-      next.angle = /仰拍|倒过来|踩|脚底|脚心|足底/u.test(focusCorpus) ? 'low' : 'front';
-    }
-    if (!next.action) {
-      const footTerm = wearingStockings ? 'stockinged feet' : 'barefoot';
-      next.action = next.nsfw
-        ? `sitting on bed, legs extended forward toward viewer, ${footTerm}, soles, toes, feet focus, presenting feet, foreshortening, heavy blush, parted lips, sultry gaze at viewer`
-        : `sitting on floor, leaning back slightly, legs extended forward toward viewer, ${footTerm}, soles, toes, feet focus, presenting feet, foreshortening, shy blush, looking at viewer`;
-    }
-    if (!next.sentence) {
-      next.sentence = wearingStockings
-        ? 'Sitting comfortably and extending both legs straight toward the camera, the girl presents her stocking-clad feet, soles, and toes clearly in the foreground with a shy blush,'
-        : 'Sitting comfortably and extending both legs straight toward the camera, the girl presents her bare soles and toes clearly in the foreground with a shy blush,';
-    }
-  }
-
-  return next;
-}
-
-export function applyDeterministicBodyPartFocus(params: {
-  spec: SelfieSkillSpec;
-  ocPoses: readonly OcPosePreset[];
+export function shouldRunSidecarShotPlanner(params: {
+  baseSpec: SelfieSkillSpec;
+  oc?: AiOcProfile;
+  ocPoses?: readonly OcPosePreset[];
   userContent: string;
   previousSameUserTurn?: string;
   recentContextTurns?: readonly string[];
   assistantReply: string;
-  isFollowupTurn: boolean;
-}): SelfieSkillSpec {
+  isFollowupTurn?: boolean;
+}): boolean {
   const {
-    spec,
-    ocPoses,
+    baseSpec,
+    oc,
+    ocPoses = BUILTIN_OC_POSES,
     userContent,
     previousSameUserTurn,
     recentContextTurns = [],
     assistantReply,
-    isFollowupTurn,
+    isFollowupTurn = false,
   } = params;
 
-  const hasCatalogPoseKeyword = hasMatchedCatalogPoseKeyword(ocPoses, userContent);
-  const hasExplicitFramingOrStyle =
-    spec.framing === 'chibi' || spec.framing === 'sticker_pack' || spec.framing === 'portrait';
+  if (baseSpec.framing === 'sticker_pack') {
+    return false;
+  }
 
-  const canInheritFromContext =
-    isFollowupTurn && !hasCatalogPoseKeyword && !hasExplicitFramingOrStyle;
-  const focusCorpus = canInheritFromContext
-    ? [
-        userContent,
-        previousSameUserTurn ?? '',
-        ...recentContextTurns.slice(0, 4),
-        assistantReply,
-      ]
-        .filter(Boolean)
-        .join('\n')
-    : ASSISTANT_EXPLICIT_FOOT_PROMISE_RE.test(assistantReply) &&
-        !hasCatalogPoseKeyword &&
-        !hasExplicitFramingOrStyle
-      ? `${userContent}\n${assistantReply}`
-      : userContent;
+  const { focusCorpus, hasCatalogPoseKeyword, isChibiOrSticker } = buildBodyFocusCorpus({
+    spec: baseSpec,
+    ocPoses,
+    userContent,
+    previousSameUserTurn,
+    recentContextTurns,
+    assistantReply,
+    isFollowupTurn,
+  });
+
+  if (
+    !isChibiOrSticker &&
+    (FOOT_FOCUS_RE.test(focusCorpus) ||
+      LEG_FOCUS_RE.test(focusCorpus) ||
+      BACK_FOCUS_RE.test(focusCorpus) ||
+      WAIST_FOCUS_RE.test(focusCorpus))
+  ) {
+    return true;
+  }
+
+  if (hasCatalogPoseKeyword && !EXTRA_CUSTOM_PROP_CUE_RE.test(userContent)) {
+    return false;
+  }
+
+  if (extractRemainingSpecificCue(userContent, oc).length >= 2) {
+    return true;
+  }
+
+  if (
+    isFollowupTurn &&
+    previousSameUserTurn?.trim() &&
+    !hasMatchedCatalogPoseKeyword(ocPoses, previousSameUserTurn) &&
+    extractRemainingSpecificCue(previousSameUserTurn, oc).length >= 2
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+function parsePlannedShotJson(raw: string): Record<string, unknown> | null {
+  const cleaned = raw
+    .replace(/<(?:think|thought)>[\s\S]*?<\/(?:think|thought)>/gi, '')
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    const parsed: unknown = JSON.parse(cleaned.slice(start, end + 1));
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function parsePlannerFraming(raw: unknown): OcSelfieFraming | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const v = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (v === 'portrait' || v === 'close_up' || v === 'closeup') return 'portrait';
+  if (v === 'upper' || v === 'upper_body' || v === 'cowboy_shot') return 'upper';
+  if (v === 'full' || v === 'full_body' || v === 'fullbody') return 'full';
+  if (v === 'chibi') return 'chibi';
+  return undefined;
+}
+
+export async function planSpecificSelfieShot(params: {
+  llmClient: LlmClient;
+  model: string;
+  oc: AiOcProfile;
+  activeOutfit?: OcOutfitPreset;
+  ocPoses?: readonly OcPosePreset[];
+  baseSpec: SelfieSkillSpec;
+  userContent: string;
+  previousSameUserTurn?: string;
+  recentContextTurns?: readonly string[];
+  assistantReply: string;
+  isFollowupTurn?: boolean;
+  sanitizePlannerText?: (raw: string) => string;
+}): Promise<{ spec: SelfieSkillSpec; usage?: LlmUsage }> {
+  const {
+    llmClient,
+    model,
+    oc,
+    activeOutfit,
+    ocPoses = BUILTIN_OC_POSES,
+    baseSpec,
+    userContent,
+    previousSameUserTurn,
+    recentContextTurns = [],
+    assistantReply,
+    isFollowupTurn = false,
+    sanitizePlannerText = (raw: string) => raw,
+  } = params;
+
+  const { focusCorpus, hasCatalogPoseKeyword } = buildBodyFocusCorpus({
+    spec: baseSpec,
+    ocPoses,
+    userContent,
+    previousSameUserTurn,
+    recentContextTurns,
+    assistantReply,
+    isFollowupTurn,
+  });
+
+  const recentLines = recentContextTurns
+    .slice(0, 3)
+    .reverse()
+    .map((line, i) => `Turn-${i + 1}: ${sanitizePlannerText(line).replace(/\s+/g, ' ').slice(0, 160)}`);
+  const userPrompt = [
+    `Outfit summary: ${activeOutfit?.summaryZh ?? oc.visualSummaryZh}`,
+    `Active legwear override: ${baseSpec.legwear ?? 'outfit default'}`,
+    `Mode: duo=${Boolean(baseSpec.duo)}, nsfw=${Boolean(baseSpec.nsfw)}`,
+    ...(recentLines.length > 0 ? [`Recent context:\n${recentLines.join('\n')}`] : []),
+    `User request: ${sanitizePlannerText(userContent).trim()}`,
+    `Character reply: ${sanitizePlannerText(assistantReply).trim().slice(0, 260)}`,
+  ].join('\n');
+
+  let rawContent = '';
+  let usage: LlmUsage | undefined;
+  try {
+    const res = await llmClient.chat({
+      model,
+      messages: [
+        { role: 'system', content: PLANNER_SYSTEM_PROMPT },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature: 0.2,
+      maxTokens: 320,
+      timeoutMs: 18_000,
+      maxRetries: 1,
+      maxRefusalRetries: 0,
+      isRefusalContent: (raw) => isSafetyRefusalReply(raw),
+    });
+    rawContent = res.content;
+    usage = res.usage;
+  } catch (err) {
+    const errUsage = err instanceof LlmError ? err.usage : undefined;
+    const msg = err instanceof Error ? err.message.slice(0, 160) : String(err);
+    console.info(`[ai:selfie_planner_fallback] reason=llm_error msg=${msg}`);
+    return { spec: baseSpec, ...(errUsage ? { usage: errUsage } : {}) };
+  }
+
+  const parsed = parsePlannedShotJson(rawContent);
+  if (!parsed) {
+    console.info('[ai:selfie_planner_fallback] reason=invalid_json');
+    return { spec: baseSpec, ...(usage ? { usage } : {}) };
+  }
+
+  const stripExplicit = !baseSpec.nsfw;
+  const plannedFraming = parsePlannerFraming(parsed['framing']);
+  const rawAspect = typeof parsed['aspect'] === 'string' ? parsed['aspect'].trim() : '';
+  const plannedAspect = VALID_ASPECTS.has(rawAspect) ? (rawAspect as ImageAspectRatio) : undefined;
+  const plannedAngle = normalizeCameraAngle(parsed['angle']);
+  const plannedAction =
+    typeof parsed['action'] === 'string'
+      ? sanitizeFieldTags(parsed['action'].slice(0, 420), stripExplicit)
+      : '';
+  const plannedPartnerAction =
+    baseSpec.duo && typeof parsed['partnerAction'] === 'string'
+      ? sanitizeFieldTags(parsed['partnerAction'].slice(0, 420), stripExplicit)
+      : '';
+  const plannedScene =
+    typeof parsed['scene'] === 'string'
+      ? sanitizeFieldTags(parsed['scene'].slice(0, 320), stripExplicit)
+      : '';
+  const rawSentence =
+    typeof parsed['sentence'] === 'string'
+      ? parsed['sentence'].replace(/"/g, '').replace(/\s+/g, ' ').trim().slice(0, 360)
+      : '';
+  const plannedSentence = rawSentence ? `${rawSentence.replace(/[,。.]$/, '').trim()},` : '';
+
+  const merged: SelfieSkillSpec = {
+    ...baseSpec,
+    ...(plannedFraming && baseSpec.framing !== 'full' ? { framing: plannedFraming } : {}),
+    ...(plannedAspect ? { aspect: plannedAspect } : {}),
+    ...(plannedAngle ? { angle: plannedAngle } : {}),
+    ...(plannedAction ? { action: plannedAction } : {}),
+    ...(plannedPartnerAction ? { partnerAction: plannedPartnerAction } : {}),
+    ...(plannedScene ? { scene: plannedScene } : {}),
+    ...(plannedSentence ? { sentence: plannedSentence } : {}),
+  };
+  if (merged.action && !merged.duo) {
+    delete merged.pose;
+  }
+  if (parsed['stripShoes'] === true && !merged.barefoot) {
+    merged.stripShoes = true;
+  }
+  if (parsed['barefoot'] === true && !baseSpec.legwear) {
+    merged.barefoot = true;
+    merged.legwear = 'bare legs, barefoot, no socks, no shoes';
+  }
+  if (merged.framing === 'full' && (!plannedAspect || merged.aspect === '1:1')) {
+    merged.aspect = '2:3';
+  }
 
   if (FOOT_FOCUS_RE.test(focusCorpus)) {
-    return enforceFootFocusGuardrail(spec, focusCorpus, {
-      hasCatalogPoseKeyword,
-      overwriteActionIfMissing: true,
+    return {
+      spec: enforceFootFocusGuardrail(merged, focusCorpus, {
+        hasCatalogPoseKeyword,
+        overwriteActionIfMissing: true,
+      }),
+      ...(usage ? { usage } : {}),
+    };
+  }
+  if (LEG_FOCUS_RE.test(focusCorpus) || BACK_FOCUS_RE.test(focusCorpus)) {
+    merged.framing = 'full';
+    if (!merged.aspect || merged.aspect === '1:1') merged.aspect = '2:3';
+  }
+
+  return { spec: merged, ...(usage ? { usage } : {}) };
+}
+
+export async function resolveTurnSelfiePromptOp(params: {
+  llmClient: LlmClient;
+  model: string;
+  oc: AiOcProfile;
+  activeOutfit?: OcOutfitPreset;
+  poses: readonly OcPosePreset[];
+  extractedTagSpec: SelfieSkillSpec | null;
+  userContent: string;
+  previousSameUserTurn?: string;
+  recentContextTurns?: readonly string[];
+  assistantReply: string;
+  allowNsfw: boolean;
+  forceSpoiler: boolean;
+  rotationScopeKey: string;
+  sanitizePlannerText?: (raw: string) => string;
+}): Promise<{ compiledSelfiePrompt?: CompiledOcSelfiePrompt; plannerUsage?: LlmUsage }> {
+  const {
+    llmClient,
+    model,
+    oc,
+    activeOutfit,
+    poses,
+    extractedTagSpec,
+    userContent,
+    previousSameUserTurn,
+    recentContextTurns = [],
+    assistantReply,
+    allowNsfw,
+    forceSpoiler,
+    rotationScopeKey,
+    sanitizePlannerText,
+  } = params;
+
+  const baseSpec =
+    extractedTagSpec ??
+    inferOcSelfieSpecFromTurn({
+      oc,
+      activeOutfit,
+      poses,
+      userContent,
+      previousSameUserTurn,
+      recentContextTurns,
+      assistantReply,
+      allowNsfw,
     });
+  if (!baseSpec) {
+    return {};
   }
 
-  if (spec.duo || hasCatalogPoseKeyword || hasExplicitFramingOrStyle) {
-    return spec;
+  const isFollowupTurn = isFollowupOrGenericRetryTurn(userContent);
+  let finalSpec = baseSpec;
+  let plannerUsage: LlmUsage | undefined;
+
+  if (
+    extractedTagSpec === null &&
+    shouldRunSidecarShotPlanner({
+      baseSpec,
+      oc,
+      ocPoses: poses,
+      userContent,
+      previousSameUserTurn,
+      recentContextTurns,
+      assistantReply,
+      isFollowupTurn,
+    })
+  ) {
+    const planned = await planSpecificSelfieShot({
+      llmClient,
+      model,
+      oc,
+      activeOutfit,
+      ocPoses: poses,
+      baseSpec,
+      userContent,
+      previousSameUserTurn,
+      recentContextTurns,
+      assistantReply,
+      isFollowupTurn,
+      sanitizePlannerText,
+    });
+    finalSpec = planned.spec;
+    plannerUsage = planned.usage;
   }
 
-  if (LEG_FOCUS_RE.test(focusCorpus)) {
-    const next: SelfieSkillSpec = {
-      ...spec,
-      framing: 'full',
-      aspect: spec.aspect && spec.aspect !== '1:1' ? spec.aspect : '2:3',
-    };
-    delete next.pose;
-    if (!next.action) {
-      next.action =
-        'sitting gracefully, legs extended to showcase long slender legs, thighs, legs focus, gentle smile, looking at viewer';
-    }
-    if (!next.sentence) {
-      next.sentence =
-        'Seated gracefully with her legs stretched out cleanly in full view, the girl gazes warmly at the camera,';
-    }
-    return next;
-  }
+  const intentText = previousSameUserTurn?.trim()
+    ? `${previousSameUserTurn.trim()}\n${userContent}`
+    : userContent;
 
-  if (BACK_FOCUS_RE.test(focusCorpus)) {
-    const next: SelfieSkillSpec = {
-      ...spec,
-      framing: 'full',
-      aspect: spec.aspect && spec.aspect !== '1:1' ? spec.aspect : '2:3',
-      angle: spec.angle ?? 'three_quarter',
-    };
-    delete next.pose;
-    if (!next.action) {
-      next.action =
-        'from behind, turned away showing smooth back, looking back over shoulder at viewer, hair swept aside, gentle blush';
-    }
-    if (!next.sentence) {
-      next.sentence =
-        'Seen from behind with her hair swept softly to one side, the girl turns her head back over her shoulder toward the camera,';
-    }
-    return next;
-  }
+  const compiledSelfiePrompt = compileOcSelfiePrompt({
+    oc,
+    activeOutfit,
+    poses,
+    spec: finalSpec,
+    userContent,
+    intentText,
+    allowNsfw,
+    forceSpoiler,
+    rotationScopeKey,
+  });
 
-  if (WAIST_FOCUS_RE.test(focusCorpus)) {
-    const next: SelfieSkillSpec = {
-      ...spec,
-      framing: 'full',
-      aspect: spec.aspect && spec.aspect !== '1:1' ? spec.aspect : '2:3',
-    };
-    delete next.pose;
-    if (!next.action) {
-      next.action =
-        'standing, slight hip tilt, midriff focus, navel, slender waist, one hand raised brushing hair, confident blush, looking at viewer';
-    }
-    if (!next.sentence) {
-      next.sentence =
-        'Standing with a subtle curve to highlight her slender waist, the girl glances playfully toward the viewer,';
-    }
-    return next;
-  }
-
-  return spec;
+  return {
+    compiledSelfiePrompt,
+    ...(plannerUsage ? { plannerUsage } : {}),
+  };
 }

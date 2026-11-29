@@ -9,13 +9,12 @@ import {
 } from '../llmClient.js';
 import { resolveActiveOcOutfit, resolveActiveOcProfile } from './selfie/selfieOutfitsAndOotd.js';
 import { listBuiltinOcPoses } from './selfie/selfiePresetStore.js';
-import { compileOcSelfiePrompt } from './selfie/selfiePromptCompiler.js';
+import { resolveTurnSelfiePromptOp } from './selfie/selfieShotPlanner.js';
 import { extractSelfieSkillTag } from './selfie/selfieTagParser.js';
 import {
   buildOcChatStatusPrompt,
   extractRecentSelfieContextTurns,
   hasExplicitSelfieRequest,
-  inferOcSelfieSpecFromTurn,
 } from './selfie/selfieTurnInference.js';
 import { prepareReplyTurnContext } from './aiHistoryAndVision.js';
 import { resolveEffectiveBindingOp } from './aiPackBindingOps.js';
@@ -128,10 +127,20 @@ export async function generateAiReplyOp(
           channelWindow: input.channelWindow,
         })
       : '';
+  const recentSelfieTurns =
+    selfieSkillEnabled && !hasPromptInjectionTag
+      ? extractRecentSelfieContextTurns({
+          currentMessageId: input.messageId,
+          botId,
+          resetAt,
+          replyChain: input.replyChain,
+          channelWindow: input.channelWindow,
+        })
+      : [];
   const photoRequested =
     selfieSkillEnabled &&
     !hasPromptInjectionTag &&
-    hasExplicitSelfieRequest(rawUserText, prevSameUserTurn);
+    hasExplicitSelfieRequest(rawUserText, prevSameUserTurn, recentSelfieTurns);
   const turnNowMs = input.messageTimestamp ?? Date.now();
   const activeOc = resolveActiveOcProfile(aiCfg.selfie, deps.ocPresetStore?.listProfiles() ?? []);
   const activeOutfit = resolveActiveOcOutfit({
@@ -286,44 +295,35 @@ export async function generateAiReplyOp(
       response.content,
     );
     const activePoses = deps.ocPresetStore?.listPoses() ?? listBuiltinOcPoses();
-    const recentSelfieTurns =
+    const { compiledSelfiePrompt, plannerUsage } =
       selfieSkillEnabled && !hasPromptInjectionTag
-        ? extractRecentSelfieContextTurns({
-            currentMessageId: input.messageId,
-            botId,
-            resetAt,
-            replyChain: input.replyChain,
-            channelWindow: input.channelWindow,
-          })
-        : [];
-    const effectiveSelfieSpec =
-      selfieSpec ??
-      (selfieSkillEnabled && !hasPromptInjectionTag
-        ? inferOcSelfieSpecFromTurn({
+        ? await resolveTurnSelfiePromptOp({
+            llmClient: deps.llmClient,
+            model: response.model,
             oc: activeOc,
             activeOutfit,
             poses: activePoses,
+            extractedTagSpec: selfieSpec,
             userContent: rawUserText,
             previousSameUserTurn: prevSameUserTurn,
             recentContextTurns: recentSelfieTurns,
             assistantReply: cleanedText,
             allowNsfw: aiCfg.selfie.allowNsfw,
+            forceSpoiler: cfg.imageGen.forceSpoiler,
+            rotationScopeKey: `${input.guildId}:${input.channelId}`,
+            sanitizePlannerText: (raw) =>
+              normalizeChatInputSegment({
+                text: raw,
+                inputSanitizerEnabled,
+                sanitizerStore: deps.inputSanitizerStore,
+                regexRules: effectiveRegexRules,
+              }),
           })
-        : null);
-    const selfieIntentText = prevSameUserTurn ? `${prevSameUserTurn}\n${rawUserText}` : rawUserText;
-    const compiledSelfiePrompt = effectiveSelfieSpec
-      ? compileOcSelfiePrompt({
-          oc: activeOc,
-          activeOutfit,
-          poses: activePoses,
-          spec: effectiveSelfieSpec,
-          userContent: rawUserText,
-          intentText: selfieIntentText,
-          allowNsfw: aiCfg.selfie.allowNsfw,
-          forceSpoiler: cfg.imageGen.forceSpoiler,
-          rotationScopeKey: `${input.guildId}:${input.channelId}`,
-        })
-      : undefined;
+        : { compiledSelfiePrompt: undefined, plannerUsage: undefined };
+    const totalUsage = mergeLlmUsage(response.usage, plannerUsage);
+    const responseWithPlanner: LlmChatResponse = totalUsage
+      ? { ...response, usage: totalUsage }
+      : response;
 
     saveChannelDebugTrace(deps.debugTraces, {
       guildId: input.guildId,
@@ -390,7 +390,7 @@ export async function generateAiReplyOp(
     const chunks = splitDiscordMessage(finalReplyText);
 
     const usageCalc = computeReplyUsage({
-      response,
+      response: responseWithPlanner,
       messages,
       inputPricePer1MUsd: aiCfg.inputPricePer1MUsd,
       outputPricePer1MUsd: aiCfg.outputPricePer1MUsd,

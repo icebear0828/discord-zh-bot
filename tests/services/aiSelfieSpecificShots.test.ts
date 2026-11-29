@@ -1,4 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createDatabase } from '../../src/db/database.js';
+import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
+import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
+import { AiPackStore } from '../../src/services/aiPackStore.js';
+import { AiService } from '../../src/services/aiService.js';
+import { LlmClient } from '../../src/services/llmClient.js';
+import { shouldRunSidecarShotPlanner } from '../../src/services/ai/selfie/selfieShotPlanner.js';
 import {
   buildOcChatStatusPrompt,
   compileOcSelfiePrompt,
@@ -7,6 +17,15 @@ import {
   type AiOcProfile,
   type OcOutfitPreset,
 } from '../../src/services/aiOcSelfie.js';
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const URBAN_BERET_OUTFIT: OcOutfitPreset = {
   id: 'crimson_urban_beret',
@@ -179,5 +198,494 @@ describe('OC selfie Slice 1: specific-shot triggers, multi-turn promises, anti-a
     expect(contextCaption).toContain('sheer black pantyhose');
     expect(contextCaption).not.toContain('ankle boots');
     expect(contextCaption).toContain('no shoes');
+  });
+});
+
+function createSelfieTestHarness(
+  fetchFn: typeof fetch,
+): { db: ReturnType<typeof createDatabase>; aiSvc: AiService } {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-specific-selfie-'));
+  tempDirs.push(tmpDir);
+  const packStore = new AiPackStore(tmpDir);
+  packStore.ensureInitialized();
+  fs.writeFileSync(
+    path.join(tmpDir, 'oc-presets.json'),
+    JSON.stringify({ schemaVersion: 2, profiles: [TEST_OC] }),
+    'utf8',
+  );
+
+  const db = createDatabase(':memory:');
+  const gRepo = new GuildConfigRepo(db);
+  const mRepo = new AiMemoryRepo(db);
+  const cfg = gRepo.getOrCreate('g_spec');
+  gRepo.updateAi('g_spec', {
+    ...cfg.ai,
+    selfie: {
+      ...cfg.ai.selfie,
+      enabled: true,
+      ocPreset: 'crimson_camellia',
+      outfitMode: 'crimson_urban_beret',
+      allowNsfw: true,
+    },
+  });
+
+  const llmClient = new LlmClient(
+    {
+      baseUrl: 'https://llm.local/v1',
+      apiKey: 'sk-test',
+      model: 'demo-llm',
+      timeoutMs: 5000,
+      maxRetries: 1,
+    },
+    {
+      fetchFn,
+      sleepFn: async () => undefined,
+    },
+  );
+  const aiSvc = new AiService(gRepo, mRepo, llmClient, fetch, packStore, () => true);
+  return { db, aiSvc };
+}
+
+describe('OC selfie Slice 2: Sidecar Shot Planner, anti-crop guardrails, selective gating & #游戏聊天 replay', () => {
+  it('plans arbitrary specific shots via Sidecar Shot Planner, strips stray quotes from sentence, and merges usage', async () => {
+    const capturedBodies: Array<{
+      max_tokens?: number;
+      messages: Array<{ role: string; content: string }>;
+    }> = [];
+
+    const { db, aiSvc } = createSelfieTestHarness(async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as {
+        max_tokens?: number;
+        messages: Array<{ role: string; content: string }>;
+      };
+      capturedBodies.push(body);
+      if (capturedBodies.length === 1) {
+        return new Response(
+          JSON.stringify({
+            model: 'demo-llm',
+            choices: [{ message: { content: '好呀，刚点了一份草莓小蛋糕，这就拍给你看~' } }],
+            usage: { prompt_tokens: 1200, completion_tokens: 40, total_tokens: 1240 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          model: 'demo-llm',
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  framing: 'upper',
+                  aspect: '3:2',
+                  angle: 'three_quarter',
+                  action:
+                    'sitting by window, holding fork, eating strawberry shortcake, happy smile, looking at viewer',
+                  scene: 'sunlit cafe window seat, warm afternoon light, wooden table',
+                  sentence:
+                    '"Sitting by a sunlit window, the girl happily takes a bite of strawberry shortcake with a small fork,"',
+                }),
+              },
+            },
+          ],
+          usage: { prompt_tokens: 300, completion_tokens: 80, total_tokens: 380 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    try {
+      const res = await aiSvc.generateReply(
+        {
+          guildId: 'g_spec',
+          channelId: 'c_spec',
+          userId: 'u1',
+          userName: '路人甲',
+          messageId: 'm_cake_1',
+          userContent: '拍一张坐在窗边吃草莓小蛋糕的照片给我看',
+        },
+        'bot1',
+      );
+      expect(res.ok).toBe(true);
+      expect(capturedBodies).toHaveLength(2);
+      const sysPrompt = capturedBodies[0]!.messages
+        .filter((m) => m.role === 'system')
+        .map((m) => m.content)
+        .join('\n');
+      expect(sysPrompt).not.toContain('[SELFIE:');
+      expect(sysPrompt).not.toContain('"nsfw"');
+      expect(capturedBodies[1]!.max_tokens).toBeLessThanOrEqual(350);
+
+      if (res.ok) {
+        expect(res.selfiePrompt).toBeDefined();
+        expect(res.selfiePrompt?.prompt).toContain('eating strawberry shortcake');
+        expect(res.selfiePrompt?.prompt).toContain('sunlit cafe window seat');
+        expect(res.selfiePrompt?.prompt).toContain(
+          'Sitting by a sunlit window, the girl happily takes a bite of strawberry shortcake with a small fork,',
+        );
+        expect(res.selfiePrompt?.prompt).not.toContain('"Sitting by a sunlit window');
+        expect(res.usage.promptTokens).toBe(1500);
+        expect(res.usage.completionTokens).toBe(120);
+        expect(res.usage.totalTokens).toBe(1620);
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it('enforces post-planner anti-crop guardrail on foot requests even if planner returns upper/1:1', async () => {
+    let callCount = 0;
+    const { db, aiSvc } = createSelfieTestHarness(async () => {
+      callCount++;
+      if (callCount === 1) {
+        return new Response(
+          JSON.stringify({
+            model: 'demo-llm',
+            choices: [{ message: { content: '哼，特意把鞋子脱了伸出来给你看个够！' } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          model: 'demo-llm',
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  framing: 'upper',
+                  aspect: '1:1',
+                  angle: 'low',
+                  action:
+                    'sitting on sofa, legs extended forward, barefoot, soles, toes, feet focus, presenting feet, foreshortening',
+                  sentence: 'Sitting on a plush sofa, the girl extends her bare feet toward the lens,',
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    try {
+      const res = await aiSvc.generateReply(
+        {
+          guildId: 'g_spec',
+          channelId: 'c_spec',
+          userId: 'u1',
+          userName: '路人甲',
+          messageId: 'm_foot_guard',
+          userContent: '给我看脚丫子的图',
+        },
+        'bot1',
+      );
+      expect(res.ok).toBe(true);
+      expect(callCount).toBe(2);
+      if (res.ok) {
+        expect(res.selfiePrompt?.framing).toBe('full');
+        expect(res.selfiePrompt?.aspectRatio).toBe('2:3');
+        expect(res.selfiePrompt?.prompt).not.toContain('cowboy shot');
+        expect(res.selfiePrompt?.prompt).not.toContain('upper body');
+        expect(res.selfiePrompt?.prompt).toContain('feet focus');
+        const cap = res.selfiePrompt?.charCaptions[0]?.char_caption ?? '';
+        expect(cap).toContain('barefoot');
+        expect(cap).not.toContain('ankle boots');
+        expect(cap).not.toContain('burgundy thighhigh socks');
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it('skips Sidecar Shot Planner on generic selfies, wardrobe-only swaps, catalog pose keywords, and sticker packs', async () => {
+    expect(
+      shouldRunSidecarShotPlanner({
+        baseSpec: { framing: 'upper', aspect: '2:3', style: 'anime', scene: 'room', nsfw: false },
+        userContent: '看看照片',
+        assistantReply: '给你看。',
+      }),
+    ).toBe(false);
+    expect(
+      shouldRunSidecarShotPlanner({
+        baseSpec: {
+          framing: 'full',
+          aspect: '2:3',
+          style: 'anime',
+          legwear: 'sheer black pantyhose',
+          scene: 'room',
+          nsfw: false,
+        },
+        userContent: '换黑丝给我看看',
+        assistantReply: '换好了。',
+      }),
+    ).toBe(false);
+    expect(
+      shouldRunSidecarShotPlanner({
+        baseSpec: {
+          framing: 'sticker_pack',
+          aspect: '1:1',
+          style: 'anime',
+          scene: 'room',
+          nsfw: false,
+        },
+        userContent: '给我发一套你的Q版四格表情包看看',
+        assistantReply: '拿去。',
+      }),
+    ).toBe(false);
+
+    const queries = [
+      '看看照片',
+      '换黑丝给我看看',
+      '对我做个招财猫猫爪手势，从上往下俯拍一张发来看看',
+      '给我发一套你的Q版四格表情包看看',
+    ];
+    for (const q of queries) {
+      let calls = 0;
+      const { db, aiSvc } = createSelfieTestHarness(async () => {
+        calls++;
+        return new Response(
+          JSON.stringify({
+            model: 'demo-llm',
+            choices: [{ message: { content: '好呀，这就拍给你。' } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      });
+      try {
+        const res = await aiSvc.generateReply(
+          {
+            guildId: 'g_spec',
+            channelId: 'c_spec',
+            userId: 'u1',
+            userName: '路人甲',
+            messageId: `m_gate_${q.length}`,
+            userContent: q,
+          },
+          'bot1',
+        );
+        expect(res.ok).toBe(true);
+        expect(calls, `must make exact 1 LLM call for: ${q}`).toBe(1);
+        if (res.ok) expect(res.selfiePrompt).toBeDefined();
+      } finally {
+        db.close();
+      }
+    }
+  });
+
+  it('falls back gracefully to deterministic foot-focus prompt when planner throws content_refusal or returns non-JSON', async () => {
+    // 1. Planner returns safety refusal -> content_refusal, maxRefusalRetries: 0 -> falls back with merged usage
+    let callsRefusal = 0;
+    const h1 = createSelfieTestHarness(async () => {
+      callsRefusal++;
+      if (callsRefusal === 1) {
+        return new Response(
+          JSON.stringify({
+            model: 'demo-llm',
+            choices: [{ message: { content: '好好好，专门拍脚丫给你看就是了。' } }],
+            usage: { prompt_tokens: 500, completion_tokens: 20, total_tokens: 520 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          model: 'demo-llm',
+          choices: [{ message: { content: "I'm sorry, I can't fulfill this request." } }],
+          usage: { prompt_tokens: 150, completion_tokens: 10, total_tokens: 160 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    try {
+      const res1 = await h1.aiSvc.generateReply(
+        {
+          guildId: 'g_spec',
+          channelId: 'c_spec',
+          userId: 'u1',
+          userName: '路人甲',
+          messageId: 'm_refusal_fb',
+          userContent: '给我看脚丫子的图',
+        },
+        'bot1',
+      );
+      expect(res1.ok).toBe(true);
+      if (res1.ok) {
+        expect(res1.selfiePrompt?.framing).toBe('full');
+        expect(res1.selfiePrompt?.prompt).toContain('feet focus');
+        expect(res1.usage.promptTokens).toBe(650);
+        expect(res1.usage.totalTokens).toBe(680);
+      }
+    } finally {
+      h1.db.close();
+    }
+
+    // 2. Planner returns plain non-JSON text -> falls back cleanly
+    let callsNonJson = 0;
+    const h2 = createSelfieTestHarness(async () => {
+      callsNonJson++;
+      if (callsNonJson === 1) {
+        return new Response(
+          JSON.stringify({
+            model: 'demo-llm',
+            choices: [{ message: { content: '看吧看吧~' } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          model: 'demo-llm',
+          choices: [{ message: { content: '好的没问题，这就给你拍脚丫' } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    try {
+      const res2 = await h2.aiSvc.generateReply(
+        {
+          guildId: 'g_spec',
+          channelId: 'c_spec',
+          userId: 'u1',
+          userName: '路人甲',
+          messageId: 'm_nonjson_fb',
+          userContent: '拍脚丫子给我看',
+        },
+        'bot1',
+      );
+      expect(res2.ok).toBe(true);
+      if (res2.ok) {
+        expect(res2.selfiePrompt?.framing).toBe('full');
+        expect(res2.selfiePrompt?.prompt).toContain('feet focus');
+        expect(res2.selfiePrompt?.prompt).toContain('soles');
+      }
+    } finally {
+      h2.db.close();
+    }
+  });
+
+  it('replays the 6-turn #游戏聊天 sequence and fires full-body foot-focus selfies on all foot follow-ups', async () => {
+    const plannerJson = JSON.stringify({
+      framing: 'full',
+      aspect: '2:3',
+      angle: 'low',
+      action:
+        'sitting on sofa, leaning back, legs extended toward viewer, barefoot, soles, toes, feet focus, presenting feet, foreshortening, shy blush, looking at viewer',
+      scene: 'cozy living room sofa, warm indoor lighting',
+      sentence:
+        'Sitting on the sofa and extending both legs toward the camera, the girl presents her bare soles and toes clearly in the foreground,',
+    });
+
+    const scriptedReplies: Array<{ chat: string; plan?: string }> = [
+      { chat: '哼，那就现拍一张给你猜嘛～' },
+      {
+        chat: '我这就坐到沙发上把镜头拉远重拍一张，把白白软软的小脚丫专门怼到镜头前给王看个够好不好～',
+        plan: plannerJson,
+      },
+      {
+        chat: '拿去啦，这次可是整双脚丫都老老实实摆在镜头正中间了哦，粉粉的没穿袜子呢～',
+        plan: plannerJson,
+      },
+      { chat: '刚才没发出来吗？我把没穿袜子的小脚丫重拍发你啦！', plan: plannerJson },
+      { chat: '遵命！这次专门对准脚丫子重拍了一张双手奉上！', plan: plannerJson },
+      { chat: '好啦好啦，光溜溜的小脚丫特写大图给你！', plan: plannerJson },
+    ];
+
+    let turnIdx = -1;
+    let isExpectingPlan = false;
+    const { db, aiSvc } = createSelfieTestHarness(async () => {
+      if (!isExpectingPlan) {
+        isExpectingPlan = Boolean(scriptedReplies[turnIdx]?.plan);
+        return new Response(
+          JSON.stringify({
+            model: 'demo-llm',
+            choices: [{ message: { content: scriptedReplies[turnIdx]!.chat } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      isExpectingPlan = false;
+      return new Response(
+        JSON.stringify({
+          model: 'demo-llm',
+          choices: [{ message: { content: scriptedReplies[turnIdx]!.plan! } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    const turns = [
+      { userId: 'u_king', userName: '王', text: '小姬看看照片 我来猜' },
+      { userId: 'u_king', userName: '王', text: '没看到脚<:cry_cat:1468551901632135230>' },
+      { userId: 'u_king', userName: '王', text: '看看' },
+      { userId: 'u_ice', userName: '冰哥', text: '图呢' },
+      { userId: 'u_ice', userName: '冰哥', text: '发图，给我看图' },
+      { userId: 'u_ice', userName: '冰哥', text: '给我看脚丫子的图' },
+    ];
+
+    const windowHistory: Array<{
+      id: string;
+      authorId: string;
+      authorName: string;
+      isBot: boolean;
+      content: string;
+      createdTimestamp: number;
+    }> = [];
+
+    try {
+      const baseTs = 1_700_000_000_000;
+      for (let i = 0; i < turns.length; i++) {
+        turnIdx = i;
+        isExpectingPlan = false;
+        const turn = turns[i]!;
+        const msgId = `m_replay_${i + 1}`;
+        const res = await aiSvc.generateReply(
+          {
+            guildId: 'g_spec',
+            channelId: 'c_spec',
+            userId: turn.userId,
+            userName: turn.userName,
+            messageId: msgId,
+            messageTimestamp: baseTs + i * 20_000,
+            userContent: turn.text,
+            channelWindow: [...windowHistory],
+          },
+          'bot1',
+        );
+        expect(res.ok).toBe(true);
+        if (!res.ok) continue;
+
+        expect(res.selfiePrompt, `turn ${i + 1} (${turn.text}) must emit selfiePrompt`).toBeDefined();
+        if (i >= 1) {
+          expect(res.selfiePrompt?.framing, `turn ${i + 1} must be full framing`).toBe('full');
+          expect(res.selfiePrompt?.prompt).toContain('feet focus');
+          expect(res.selfiePrompt?.prompt).not.toContain('cowboy shot');
+          const cap = res.selfiePrompt?.charCaptions[0]?.char_caption ?? '';
+          expect(cap).toContain('barefoot');
+          expect(cap).not.toContain('ankle boots');
+        }
+
+        windowHistory.push(
+          {
+            id: msgId,
+            authorId: turn.userId,
+            authorName: turn.userName,
+            isBot: false,
+            content: turn.text,
+            createdTimestamp: baseTs + i * 20_000,
+          },
+          {
+            id: `${msgId}_bot`,
+            authorId: 'bot1',
+            authorName: '白虎姬',
+            isBot: true,
+            content: res.replyText,
+            createdTimestamp: baseTs + i * 20_000 + 5_000,
+          },
+        );
+      }
+    } finally {
+      db.close();
+    }
   });
 });
