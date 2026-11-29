@@ -6,6 +6,7 @@ import {
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
 } from 'discord.js';
+import { getBuildInfo } from '../config/buildInfo.js';
 import { MonitorRepo, type InteractionLogEntry } from '../db/repositories/monitorRepo.js';
 import { COLORS, formatDurationZh, type AppContext } from './embeds.js';
 import {
@@ -730,7 +731,12 @@ export function buildAdminMonitorView(
             : '暂无交互日志记录。',
         ];
 
+  const buildInfo = getBuildInfo();
+  const ocTagPart = buildInfo.ocPresetsHash
+    ? ` ｜ OC预设 \`#${buildInfo.ocPresetsHash}\``
+    : '';
   const description = [
+    `🏷️ **运行版本**：\`${buildInfo.commitShort}\`（构建于 ${buildInfo.builtAt}${ocTagPart}）`,
     `🖥️ **进程状态**：已连续运行 **${formatDurationZh(uptimeMs)}** ｜ 内存 RSS **${rssMb} MB**（Heap **${heapMb} MB**）`,
     `📈 **近 24h 交互统计**：总计 **${summary.totalCount}** 次 ｜ ✅ 正常 **${summary.okCount}** ｜ 🐢 慢响应(≥1.5s) **${summary.slowCount}** ｜ ⚠️ 未响应 **${summary.unhandledCount}** ｜ ❌ 报错 **${summary.errorCount}**（异常率 **${issueRate}%**）`,
     `⏱️ **延迟指标**：平均耗时 **${summary.avgDurationMs}ms** ｜ 峰值耗时 **${summary.maxDurationMs}ms**`,

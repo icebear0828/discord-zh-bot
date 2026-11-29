@@ -8,6 +8,7 @@ import {
   StringSelectMenuOptionBuilder,
   UserSelectMenuBuilder,
 } from 'discord.js';
+import { getBuildInfo } from '../../config/buildInfo.js';
 import type { ModuleKey } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
 import { COLORS } from '../embeds.js';
@@ -128,12 +129,16 @@ export function buildAdminOverviewView(
     `⚔️ **西幻 RPG**：每日体力 **${cfg.rpg.dailyStamina}** ｜ 体力药 **${cfg.rpg.staminaPotionPrice}**（日限 ${cfg.rpg.staminaPotionDailyLimit}）｜ 转职费 **${cfg.rpg.classSwitchCost}** ｜ 背包上限 **${cfg.rpg.bagCapacity}**`,
   ].join('\n');
 
+  const buildInfo = getBuildInfo();
+  const ocFooterPart = buildInfo.ocPresetsHash ? ` · OC包 ${buildInfo.ocPresetsHash}` : '';
   const embed = new EmbedBuilder()
     .setColor(resolveColor(COLORS.ERROR, feedback))
     .setAuthor({ name: `${actor.displayName} · 管理员控制中心`, iconURL: actor.avatarUrl })
     .setTitle('⚙️ 管理后台总览')
     .setDescription(withFeedback(description, feedback))
-    .setFooter({ text: '🔒 仅管理员可见；点击下方按钮即可可视化调参、开关模块、发币或授权管理员' })
+    .setFooter({
+      text: `🔒 仅管理员可见 ｜ 线上版本 ${buildInfo.commitShort}（构建 ${buildInfo.builtAt}${ocFooterPart}）`,
+    })
     .setTimestamp();
 
   return {

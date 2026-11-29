@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REMOTE_NAME="${1:-origin}"
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+cd "$ROOT_DIR"
+
+# Block accidental tracking of private .env or oc-presets.json in the public GitHub repo
+if git ls-files --error-unmatch data/ai-packs/oc-presets.json >/dev/null 2>&1 || git ls-files --error-unmatch .env >/dev/null 2>&1; then
+  echo "❌ [pre-push] Blocked: private file (.env or data/ai-packs/oc-presets.json) is tracked by git!" >&2
+  exit 1
+fi
+
+if [[ "${SKIP_POST_PUSH_HOOK:-0}" == "1" ]]; then
+  exit 0
+fi
+
+ZERO_SHA="0000000000000000000000000000000000000000"
+while read -r local_ref local_sha remote_ref _remote_sha; do
+  if [[ "$remote_ref" == "refs/heads/main" && "$local_sha" != "$ZERO_SHA" ]]; then
+    LOG_FILE="$ROOT_DIR/.git/auto-deploy.log"
+    nohup bash "$ROOT_DIR/scripts/auto-deploy-after-push.sh" "$local_sha" "$REMOTE_NAME" >"$LOG_FILE" 2>&1 &
+    echo "🚀 [pre-push] Armed auto-deploy to server for main (${local_sha:0:7}) -> log: .git/auto-deploy.log"
+  fi
+done

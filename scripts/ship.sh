@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+DEPLOY_SSH_HOST="${DEPLOY_SSH_HOST:-$(git config --get deploy.sshHost || true)}"
+DEPLOY_REMOTE_USER="${DEPLOY_REMOTE_USER:-$(git config --get deploy.remoteUser || echo c)}"
+DEPLOY_REMOTE_DIR="${DEPLOY_REMOTE_DIR:-/opt/zh-discord-bot}"
+DEPLOY_SERVICE="${DEPLOY_SERVICE:-zh-discord-bot.service}"
+
+if [[ -z "$DEPLOY_SSH_HOST" ]]; then
+  echo "❌ [ship] DEPLOY_SSH_HOST is not configured. Run once locally: git config deploy.sshHost <your-ssh-alias>" >&2
+  exit 1
+fi
+
+BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+if [[ "$BRANCH" != "main" ]]; then
+  echo "❌ [ship] Current branch is '$BRANCH' (expected 'main'). Aborting." >&2
+  exit 1
+fi
+
+if [[ "${DEPLOY_ALLOW_DIRTY:-0}" != "1" ]] && [[ -n "$(git status --porcelain)" ]]; then
+  echo "❌ [ship] Working tree has uncommitted changes. Commit your changes before shipping:" >&2
+  git status -sb >&2
+  exit 1
+fi
+
+# Security redline: ensure private files are never tracked in the public repository
+if git ls-files --error-unmatch data/ai-packs/oc-presets.json >/dev/null 2>&1 || git ls-files --error-unmatch .env >/dev/null 2>&1; then
+  echo "❌ [ship] Forbidden private file (.env or oc-presets.json) is tracked by git! Aborting." >&2
+  exit 1
+fi
+
+LOCAL_SHA="$(git rev-parse HEAD)"
+LOCAL_SHORT="$(git rev-parse --short HEAD)"
+echo "🚀 [ship] Deploying commit ${LOCAL_SHORT} (${LOCAL_SHA}) -> ${DEPLOY_REMOTE_DIR}"
+
+if [[ "${DEPLOY_SKIP_TESTS:-0}" != "1" ]]; then
+  echo "🔍 [ship] Running typecheck, lint, unit tests, and local build..."
+  pnpm run typecheck
+  pnpm run lint
+  pnpm test
+  pnpm run build
+fi
+
+if [[ "${DEPLOY_SKIP_PUSH:-0}" != "1" ]]; then
+  echo "📤 [ship] Pushing main (${LOCAL_SHORT}) to GitHub..."
+  if ! SKIP_POST_PUSH_HOOK=1 git push origin main; then
+    echo "⚠️ [ship] HTTPS push failed; retrying over GitHub SSH..."
+    SKIP_POST_PUSH_HOOK=1 git push git@github.com:icebear0828/discord-zh-bot.git main
+    git update-ref refs/remotes/origin/main "$LOCAL_SHA"
+  fi
+fi
+
+echo "📦 [ship] Syncing gitignored private AI packs (preserving remote custom cards & DB)..."
+for pack_file in oc-presets.json input-sanitizer.json; do
+  local_pack="data/ai-packs/${pack_file}"
+  if [[ -f "$local_pack" ]]; then
+    scp -q "$local_pack" "${DEPLOY_SSH_HOST}:${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}.tmp"
+    ssh "$DEPLOY_SSH_HOST" "chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}.tmp' && chmod 644 '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}.tmp' && mv '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}.tmp' '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}'"
+    echo "   ✓ synced ${pack_file}"
+  fi
+done
+
+echo "🔧 [ship] Pulling ${LOCAL_SHORT}, building dist + build-info.json, and restarting ${DEPLOY_SERVICE}..."
+ssh "$DEPLOY_SSH_HOST" "su - ${DEPLOY_REMOTE_USER} -c 'cd ${DEPLOY_REMOTE_DIR} && git fetch origin main && git checkout main && git reset --hard ${LOCAL_SHA} && pnpm run build' && systemctl restart ${DEPLOY_SERVICE}"
+
+echo "🩺 [ship] Verifying remote service health, commit SHA, and OC pack hash..."
+LOCAL_OC_HASH=""
+if [[ -f "data/ai-packs/oc-presets.json" ]]; then
+  LOCAL_OC_HASH="$(shasum -a 256 data/ai-packs/oc-presets.json | cut -c1-8)"
+fi
+
+sleep 2
+VERIFY_OUT="$(ssh "$DEPLOY_SSH_HOST" "
+  set -euo pipefail
+  STATUS=\$(systemctl is-active ${DEPLOY_SERVICE})
+  REMOTE_SHA=\$(su - ${DEPLOY_REMOTE_USER} -c 'git -C ${DEPLOY_REMOTE_DIR} rev-parse HEAD')
+  BUILD_JSON=\$(cat ${DEPLOY_REMOTE_DIR}/dist/build-info.json)
+  REMOTE_OC_HASH=''
+  if [[ -f '${DEPLOY_REMOTE_DIR}/data/ai-packs/oc-presets.json' ]]; then
+    REMOTE_OC_HASH=\$(sha256sum '${DEPLOY_REMOTE_DIR}/data/ai-packs/oc-presets.json' | cut -c1-8)
+  fi
+  BOOT_LOG=\$(journalctl -u ${DEPLOY_SERVICE} -n 25 --no-pager | grep -E '\\[boot\\]|\\[bot\\]' | tail -n 2 || true)
+  printf 'STATUS=%s\nREMOTE_SHA=%s\nREMOTE_OC_HASH=%s\nBUILD_JSON=%s\nBOOT_LOG=%s\n' \"\$STATUS\" \"\$REMOTE_SHA\" \"\$REMOTE_OC_HASH\" \"\$(echo \"\$BUILD_JSON\" | tr -d '\n')\" \"\$BOOT_LOG\"
+")"
+
+echo "$VERIFY_OUT"
+
+if ! grep -q "^STATUS=active$" <<<"$VERIFY_OUT"; then
+  echo "❌ [ship] Service ${DEPLOY_SERVICE} is NOT active!" >&2
+  exit 1
+fi
+if ! grep -q "^REMOTE_SHA=${LOCAL_SHA}$" <<<"$VERIFY_OUT"; then
+  echo "❌ [ship] Remote git SHA mismatch (expected ${LOCAL_SHA})!" >&2
+  exit 1
+fi
+if [[ -n "$LOCAL_OC_HASH" ]] && ! grep -q "^REMOTE_OC_HASH=${LOCAL_OC_HASH}$" <<<"$VERIFY_OUT"; then
+  echo "❌ [ship] Remote oc-presets.json hash mismatch (expected ${LOCAL_OC_HASH})!" >&2
+  exit 1
+fi
+
+echo "✅ [ship] Live in production: commit ${LOCAL_SHORT} (OC hash: ${LOCAL_OC_HASH:-none})"

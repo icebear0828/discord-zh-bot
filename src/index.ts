@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { Client, GatewayIntentBits } from 'discord.js';
 import { loadEnv } from './config/env.js';
+import { formatBuildBadge } from './config/buildInfo.js';
 import { createDatabase } from './db/database.js';
 import { GuildConfigRepo } from './db/repositories/guildConfigRepo.js';
 import { ProfileRepo } from './db/repositories/profileRepo.js';
@@ -53,6 +54,7 @@ import { registerInviteEvents } from './events/inviteEvents.js';
 import { registerInteractionCreateEvent } from './events/interactionCreate.js';
 
 function main(): void {
+  console.log(`[boot] ${formatBuildBadge()}`);
   const env = loadEnv();
   const db = createDatabase(env.dbPath);
 

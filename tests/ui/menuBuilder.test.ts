@@ -970,6 +970,14 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
     const imgLobby = buildImageLobbyMessage('黑吊国');
     assertDiscordMessageLimits(imgLobby, 'image_lobby');
 
+    const adminOverview = buildMenuMessage(ctx, 'g1', { ...ACTOR, isAdmin: true }, { page: 'admin' });
+    const adminOverviewJson = adminOverview.embeds[0]?.toJSON();
+    expect(adminOverviewJson?.footer?.text).toMatch(/线上版本\s+[0-9a-f]{7,12}/);
+
+    const adminMonitor = buildMenuMessage(ctx, 'g1', { ...ACTOR, isAdmin: true }, { page: 'admin_monitor' });
+    const adminMonitorJson = adminMonitor.embeds[0]?.toJSON();
+    expect(adminMonitorJson?.description).toMatch(/运行版本.*`[0-9a-f]{7,12}`/);
+
     ctx.db.close();
   });
 });

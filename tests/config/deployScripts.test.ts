@@ -1,0 +1,38 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const ROOT = process.cwd();
+
+describe('deployment automation & git hook guardrails', () => {
+  it('wires build-info, ship, and prepare scripts in package.json', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8')) as {
+      scripts?: Record<string, string>;
+    };
+    expect(pkg.scripts?.build).toContain('scripts/write-build-info.mjs');
+    expect(pkg.scripts?.ship).toBe('bash scripts/ship.sh');
+    expect(pkg.scripts?.prepare).toContain('core.hooksPath .githooks');
+  });
+
+  it('keeps ship scripts and pre-push hook executable, syntax-valid, and free of hardcoded secrets/IPs/SSH aliases', () => {
+    const scripts = [
+      'scripts/ship.sh',
+      'scripts/auto-deploy-after-push.sh',
+      '.githooks/pre-push',
+    ];
+
+    for (const rel of scripts) {
+      const abs = path.join(ROOT, rel);
+      const stat = fs.statSync(abs);
+      expect(stat.mode & 0o111, `${rel} must be executable`).toBeGreaterThan(0);
+
+      execFileSync('bash', ['-n', abs], { stdio: 'pipe' });
+
+      const content = fs.readFileSync(abs, 'utf-8');
+      expect(content).not.toMatch(/\b(?:\d{1,3}\.){3}\d{1,3}\b/);
+      expect(content).not.toMatch(/sk-[A-Za-z0-9]{16,}/);
+      expect(content).not.toMatch(/:-dmit\b/);
+    }
+  });
+});

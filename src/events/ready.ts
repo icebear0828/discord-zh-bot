@@ -1,4 +1,5 @@
 import { ActivityType, Events, type Client } from 'discord.js';
+import { formatBuildBadge } from '../config/buildInfo.js';
 import type { AppContext } from '../core/context.js';
 import { runGamesTick } from './timers/gamesSettlementTimer.js';
 import { runOverdueLoanTick, runRedPacketTick } from './timers/redPacketAndLoanTimers.js';
@@ -41,7 +42,7 @@ export function registerReadyEvent(client: Client, ctx: AppContext): BackgroundS
 
   client.once(Events.ClientReady, async (readyClient) => {
     console.log(
-      `[bot] 已登录为 ${readyClient.user.tag}，正在守护 ${readyClient.guilds.cache.size} 个服务器`,
+      `[bot] 已登录为 ${readyClient.user.tag}，正在守护 ${readyClient.guilds.cache.size} 个服务器 ｜ ${formatBuildBadge()}`,
     );
     readyClient.user.setActivity('输入 /菜单 开始游玩 | /帮助', { type: ActivityType.Watching });
 
