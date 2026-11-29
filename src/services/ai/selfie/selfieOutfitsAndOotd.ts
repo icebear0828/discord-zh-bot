@@ -210,6 +210,7 @@ export interface InferredGarmentMods {
   legwear?: string;
   footwear?: string;
   barefoot?: boolean;
+  stripShoes?: boolean;
 }
 
 interface LegwearPatternRule {
@@ -328,7 +329,7 @@ export function applyGarmentModsToCostume(
   costumeLine: string,
   mods: InferredGarmentMods,
 ): string {
-  if (!mods.legwear && !mods.footwear && !mods.barefoot) {
+  if (!mods.legwear && !mods.footwear && !mods.barefoot && !mods.stripShoes) {
     return costumeLine;
   }
   const tags = splitTopLevelTags(costumeLine);
@@ -342,7 +343,7 @@ export function applyGarmentModsToCostume(
       continue;
     }
     if (EXISTING_FOOTWEAR_TAG_RE.test(tag)) {
-      if (mods.barefoot || mods.footwear) {
+      if (mods.barefoot || mods.footwear || mods.stripShoes) {
         continue;
       }
       if (mods.legwear && BARE_FOOT_ONLY_TAG_RE.test(tag)) {
@@ -359,6 +360,8 @@ export function applyGarmentModsToCostume(
   }
   if (mods.footwear && !mods.barefoot) {
     bodyTags.push(...splitTopLevelTags(mods.footwear));
+  } else if (mods.stripShoes && !mods.barefoot) {
+    bodyTags.push('no shoes');
   }
   bodyTags.push(...keptFootwearTags);
 
@@ -374,7 +377,7 @@ export function filterConflictingGarmentGuardTerms(
   terms: string,
   mods: InferredGarmentMods,
 ): string {
-  if (!mods.legwear && !mods.footwear && !mods.barefoot) {
+  if (!mods.legwear && !mods.footwear && !mods.barefoot && !mods.stripShoes) {
     return terms;
   }
   const kept = terms
@@ -383,8 +386,84 @@ export function filterConflictingGarmentGuardTerms(
     .filter((t) => {
       if (!t) return false;
       if ((mods.legwear || mods.barefoot) && GUARD_LEGWEAR_CONFLICT_RE.test(t)) return false;
-      if ((mods.footwear || mods.barefoot) && GUARD_FOOTWEAR_CONFLICT_RE.test(t)) return false;
+      if ((mods.footwear || mods.barefoot || mods.stripShoes) && GUARD_FOOTWEAR_CONFLICT_RE.test(t)) {
+        return false;
+      }
       return true;
     });
   return kept.join(', ');
+}
+
+export function inferThemeCostumeFallback(userContent: string, nsfw: boolean): string | undefined {
+  if (/兔女郎/.test(userContent)) {
+    return nsfw
+      ? 'playboy bunny, bunny ears headband, bowtie collar, wrist cuffs, fishnet pantyhose, micro bunny leotard pulled down, topless, bare breasts, nipples'
+      : 'playboy bunny, bunny ears headband, strapless velvet bunny leotard, bowtie collar, wrist cuffs, sheer pantyhose';
+  }
+  if (/女仆/.test(userContent)) {
+    return nsfw
+      ? 'french maid, maid headdress, ribbon choker, open frilly apron, topless, bare breasts, nipples, garter stockings'
+      : 'classic maid dress, white frilly apron, maid headdress, ribbon choker, thighhighs';
+  }
+  if (/死库水/.test(userContent)) {
+    return nsfw
+      ? 'school swimsuit pulled aside, topless, bare breasts, nipples, wet skin'
+      : 'navy one-piece school swimsuit, bare shoulders, wet skin';
+  }
+  if (/比基尼|泳装|泳衣/.test(userContent)) {
+    return nsfw
+      ? 'micro bikini untied, topless, bare breasts, nipples'
+      : 'halter bikini swimsuit, bare shoulders, midriff';
+  }
+  if (/旗袍/.test(userContent)) {
+    return nsfw
+      ? 'unbuttoned high-slit qipao, topless, bare breasts, nipples, pelvic curtain'
+      : 'fitted floral brocade qipao, mandarin collar, high side slit';
+  }
+  if (/护士/.test(userContent)) {
+    return nsfw
+      ? 'unbuttoned nurse dress, nurse cap, topless, bare breasts, nipples, white stockings'
+      : 'fitted white nurse uniform, nurse cap, white thighhighs';
+  }
+  if (/(?<![a-zA-Z])ol(?:装|制服)?|职业装|秘书装|包臀裙|西装套裙/i.test(userContent)) {
+    return nsfw
+      ? 'unbuttoned white dress shirt open, black pencil mini skirt pushed up, sheer black pantyhose, topless, bare breasts, nipples'
+      : 'fitted white collared dress shirt, black pencil mini skirt, sheer black pantyhose, black stiletto heels';
+  }
+  if (/体操服|运动服|瑜伽裤|健身服/.test(userContent)) {
+    return nsfw
+      ? 'pulled-up athletic crop top, topless, bare breasts, nipples, tight yoga shorts'
+      : 'sleeveless athletic crop top, high-waisted fitted yoga shorts, toned midriff, sneakers';
+  }
+  if (/巫女/.test(userContent)) {
+    return nsfw
+      ? 'loosened white miko kosode off shoulders, crimson hakama untied, topless, bare breasts, nipples'
+      : 'traditional red and white miko shrine maiden attire, detached white sleeves, crimson hakama skirt, white tabi socks';
+  }
+  if (/修女/.test(userContent)) {
+    return nsfw
+      ? 'open black nun habit, nun veil, topless, bare breasts, nipples, garter thighhigh stockings'
+      : 'black and white gothic nun habit, nun veil, gold cross necklace, high side slit skirt, sheer thighhighs';
+  }
+  if (/晚礼服|礼服裙|抹胸裙/.test(userContent)) {
+    return nsfw
+      ? 'strapless satin evening dress pulled down to waist, topless, bare breasts, nipples'
+      : 'elegant strapless satin evening dress, bare shoulders, high side slit, long gloves';
+  }
+  if (/情趣内衣|蕾丝内衣|黑蕾丝内衣|白蕾丝内衣|内衣秀/.test(userContent)) {
+    return nsfw
+      ? 'unfastened sheer black lace lingerie, open bra, topless, bare breasts, nipples, garter straps, sheer black stockings'
+      : 'delicate black floral lace bralette and matching lace trim shorts, sheer silk robe draped over shoulders, garter stockings';
+  }
+  if (/男友衬衫|大衬衫/.test(userContent)) {
+    return nsfw
+      ? 'unbuttoned oversized white dress shirt completely open, topless, bare breasts, nipples, no bra, no panties'
+      : 'oversized white button-up boyfriend shirt, bare shoulders, shirt hem covering hips, bare legs';
+  }
+  if (/猫娘/.test(userContent)) {
+    return nsfw
+      ? 'black cat ears headband, bell ribbon choker, topless, bare breasts, nipples, cat tail ornament, thighhighs'
+      : 'black cat ears headband, bell ribbon choker, frilly off-shoulder crop top, pleated mini skirt, cat tail ornament, thighhighs';
+  }
+  return undefined;
 }

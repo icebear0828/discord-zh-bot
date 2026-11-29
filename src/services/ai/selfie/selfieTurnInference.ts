@@ -1,5 +1,5 @@
 import type { ImageAspectRatio } from '../../../config/defaults.js';
-import type { OcCameraAngle, OcPosePreset } from '../../ocPoseCatalog.js';
+import { BUILTIN_OC_POSES, type OcCameraAngle, type OcPosePreset } from '../../ocPoseCatalog.js';
 import { stripBotMention } from '../aiTextAndMentions.js';
 import { isSafetyRefusalReply } from '../aiSafetyAndTokens.js';
 import type { RawContextMessage } from '../aiTypes.js';
@@ -12,16 +12,21 @@ import type {
 } from './selfieTypesAndDefaults.js';
 import {
   inferGarmentModsFromText,
+  inferThemeCostumeFallback,
   listOcOutfits,
   matchWardrobeOutfitByKeywords,
 } from './selfieOutfitsAndOotd.js';
+import {
+  applyDeterministicBodyPartFocus,
+  BODY_PART_TRIGGER_NOUN_SOURCE,
+} from './selfieShotPlanner.js';
 import { hasExplicitDuoIntent, hasExplicitUserNsfwIntent } from './selfieTagParser.js';
 
 const GARMENT_TRIGGER_NOUN_SOURCE =
   '(?:黑丝|白丝|肉丝|灰丝|网袜|渔网袜|丝袜|吊带袜|过膝袜|连裤袜|长筒袜|光脚|赤足|裸足|高跟鞋?|水手服|JK|jk|校服|学院制服|女仆装?|兔女郎|泳装|泳衣|比基尼|死库水|旗袍|护士服?|OL装?|职业装|包臀裙|体操服|运动服|瑜伽裤|巫女服?|修女服?|晚礼服|礼服裙|睡衣|睡裙|居家服|洋装|夏装|和服|振袖|毛衣|皮裙|百褶裙|吊带裙|衬衫|男友衬衫|猫娘装?|新衣服|别的衣服)';
 
 const SELFIE_NEGATION_RE =
-  /(?:不用|不要|不必|别|无需|甭|禁止|不准|不能|无法|没法)(?:拍照?|发图|发照|发张|生图|出图|画)|口头说|文字说就行|(?:怎么|咋|如何|为什么|为啥)(?:才能|要|让|叫|不|没)?[\p{L}\p{N}]{0,8}(?:生图|发图|出图|拍照|发照|生成[\p{L}]{0,3}图)|(?:生|发|出|拍|生成)不了[\p{L}]{0,2}(?:图|照)/u;
+  /(?:不用|不要|不必|别|无需|甭|禁止|不准|不能|无法|没法)(?:拍照|拍了|再拍|发图|发照|发张|生图|出图|画|拍(?=$|[，。！!？?\s]))|口头说|文字说就行|(?:怎么|咋|如何|为什么|为啥)(?:才能|要|让|叫|不|没)?[\p{L}\p{N}]{0,8}(?:生图|发图|出图|拍照|发照|生成[\p{L}]{0,3}图)|(?:生|发|出|拍|生成)不了[\p{L}]{0,2}(?:图|照)/u;
 
 const USER_SHARING_OWN_IMAGE_RE =
   /(?:我|刚)?(?:发|拍|截|传)了?一?[张套幅个点]?(?:图|截图|照片|图片)?给你(?:看|瞅|鉴|分析)|这[张幅个](?:图|截图|照片|图片)/u;
@@ -29,11 +34,13 @@ const USER_SHARING_OWN_IMAGE_RE =
 const DIRECT_SELFIE_NOUN_RE =
   /(?:自拍|合照|情侣照|双人照|单人照|私房照|福利照|福利图|床照|全身照|半身照|特写照|大头照|穿搭照|生活照|近照|美照|靓照|果照|裸照|涩图|色图|黄图|无码图|无码大图|内衣照|泳装照|女仆照|兔女郎照|表情包|四格(?:漫画|图|表情)?)/i;
 
-const DIRECT_SELFIE_SHOOT_RE =
-  /(?:俯拍|仰拍|侧拍|合拍|拍)(?:一?[张套组幅个点]|几张|给我|来看看|发来|发我|看看|下|张照|照片)/;
+const DIRECT_SELFIE_SHOOT_RE = new RegExp(
+  `(?:俯拍|仰拍|侧拍|合拍|重拍|补拍|抓拍)(?:一?[张套组幅个点次下]|几张|给我|来看看|发来|发我|看看|张?照|照片)|(?<![球网羽苍蝇节慢快一竞流起拍])拍(?!卖|品|板|马屁|手|巴掌|桌子?|脑门|脑袋|胸脯|拍|死|飞|扁|碎|散|掉|走|醒|大腿(?![\\p{L}]*(?:照|图|给我|看看|内侧|根)))(?:一?下|一?[张套组幅个点份]|几张|你的|个)?[\\p{L}\\p{N}\\s，,、的]{0,16}(?:照片|写真|特写|全身|半身|背影|姿势|动作|样子|(?<!截|地|蓝|草)图|给我|来看看|发来|发我|看看|下|张照|${GARMENT_TRIGGER_NOUN_SOURCE}|${BODY_PART_TRIGGER_NOUN_SOURCE})`,
+  'u',
+);
 
 const DIRECT_SELFIE_VIEW_RE = new RegExp(
-  `(?:看看|看下|看一眼|瞅瞅|瞧瞧|欣赏下?)(?:你的|你今天?的?|今日|这身|那套)?(?:照片|写真|立绘|穿搭|新衣服|${GARMENT_TRIGGER_NOUN_SOURCE})|(?<![多好难偷翻查])看(?:你的)?(?:照片|写真)|(?:换|穿|套|脱)[\\p{L}\\p{N}\\s，,、的]{0,14}${GARMENT_TRIGGER_NOUN_SOURCE}[\\p{L}\\p{N}\\s，,、的]{0,10}(?:给我|让我|帮我|发来|发我)?(?:看看|看下|看一眼|瞅瞅|瞧瞧|欣赏|拍)`,
+  `(?:(?:给我|让我|帮我)?(?:看看|看下|看一眼|瞅瞅|瞧瞧|欣赏下?)|(?:想|要|求)看)(?:你的|你今天?的?|今日|这身|那套)?(?:照片|写真|立绘|穿搭|新衣服|${GARMENT_TRIGGER_NOUN_SOURCE}|${BODY_PART_TRIGGER_NOUN_SOURCE})|(?:给我看|让我看|帮我看|想看|要看|求看|看看|看下|看一眼|瞅瞅|瞧瞧)[\\p{L}\\p{N}\\s，,、的]{0,18}(?:照片|写真|立绘|特写|自拍|(?<!截|地|蓝|草|脑|导|修|改|拼|插|贴|搜|识)图(?!标|鉴|表|层|纸|书|库|床|片软件))|(?<![多好难偷翻查])看(?:你的)?(?:照片|写真)|(?:换|穿|套|脱)[\\p{L}\\p{N}\\s，,、的]{0,14}${GARMENT_TRIGGER_NOUN_SOURCE}[\\p{L}\\p{N}\\s，,、的]{0,10}(?:给我|让我|帮我|发来|发我)?(?:看看|看下|看一眼|瞅瞅|瞧瞧|欣赏|拍)`,
   'u',
 );
 
@@ -42,10 +49,24 @@ const DIRECT_SELFIE_SEND_RE =
 
 const DIRECT_SELFIE_DRAW_RE = /画一?[张幅个][\p{L}\p{N}\s，,、的]{0,10}(?:你|照片|写真|立绘|(?<!截|地|蓝|草)图)/u;
 
-const FOLLOWUP_SELFIE_RE = new RegExp(
-  `(?:再来一?[张套份组个]|再拍一?[张套个]?|再发一?[张套个]?|再生一?[张套个]?|换个(?:角度|姿势|动作|衣服|穿搭|造型|风格)|换一?[套身](?:衣服|再来|拍)?|重新拍|(?:换|穿)(?:成|上|条|双|件|身|套)?${GARMENT_TRIGGER_NOUN_SOURCE}|脱掉?(?:袜子|丝袜|黑丝|白丝|鞋袜)|光脚|赤足)`,
+const RESHOOT_OR_MISSING_PART_RE = new RegExp(
+  `(?:重拍|补拍|图呢|照片呢|怎么没图|没发图|没看到(?:${BODY_PART_TRIGGER_NOUN_SOURCE}|图|照片|脚|腿|脸)|没拍到|只拍了(?:上半身|脸|头)|镜头拉远|(?:把|把你的)?${BODY_PART_TRIGGER_NOUN_SOURCE}(?:拍|露|伸|放|对准)|换(?:成|成拍)?${BODY_PART_TRIGGER_NOUN_SOURCE})`,
   'u',
 );
+
+const FOLLOWUP_SELFIE_RE = new RegExp(
+  `(?:再来一?[张套份组个]|再拍一?[张套个]?|再发一?[张套个]?|再生一?[张套个]?|换个(?:角度|姿势|动作|衣服|穿搭|造型|风格)|换一?[套身](?:衣服|再来|拍)?|重新拍|(?:换|穿)(?:成|上|条|双|件|身|套)?${GARMENT_TRIGGER_NOUN_SOURCE}|脱掉?(?:袜子|丝袜|黑丝|白丝|鞋袜)|光脚|赤足|${RESHOOT_OR_MISSING_PART_RE.source})`,
+  'u',
+);
+
+const SHORT_CONFIRM_VIEW_FOLLOWUP_RE =
+  /^(?:看看|看下|看一眼|给我看|图呢|照片呢|发出来|发图|快发|快拍|好呀?|好的|行啊?|可以|来吧?|整一张|安排)[~～!！。？?\s]*$/u;
+
+const GENERIC_RETRY_NUDGE_RE =
+  /^(?:发图|发张图|发个图|发照片|给我看图|给我看照片|让我看看|看看图|来张图|看图|再发一张|重拍|补拍|图呢|照片呢)(?:[，,、\s]*(?:发图|给我看图|给我看|发出来|快发|看看))*[!！~～。\s]*$/u;
+
+const BOT_PHOTO_PROMISE_RE =
+  /(?:我这就|马上|立刻|重新|现|再给你|特意给你|专门给你|这就去)?(?:重拍|补拍|现拍|拍一?[张套份]|拍给你|发给你|换一?[套双条].{0,8}拍|仰拍|俯拍|特写大图)|(?:镜头|前置摄像头|快门).{0,16}(?:重拍|对焦|拉远|裁出画框|吞我图|发不出来|按冒烟)|(?:整双|那双|这双|把|连)?[\p{L}\p{N}]{0,10}(?:脚丫|脚趾|脚心|脚背|照片|自拍)[\s\S]{0,18}(?:摆在镜头|怼到镜头|拍得清清楚楚|露出来了|奉上)/u;
 
 const SOLO_GRANT_OVERRIDE_RE =
   /(?:单人照|只(?:拍|给|发)[\s\S]{0,6}(?:单人|我自己)|赏你一?[张套]|拍给你|发给你|拿去(?:看|用)|给你看一眼|偷偷看一眼|换给你看)/;
@@ -72,16 +93,63 @@ function matchesDirectSelfieRequest(text: string): boolean {
   );
 }
 
+export function isFollowupOrGenericRetryTurn(userContent: string): boolean {
+  const trimmed = userContent.trim();
+  if (!trimmed) return false;
+  return (
+    SHORT_CONFIRM_VIEW_FOLLOWUP_RE.test(trimmed) ||
+    GENERIC_RETRY_NUDGE_RE.test(trimmed) ||
+    (FOLLOWUP_SELFIE_RE.test(trimmed) && !matchesDirectSelfieRequest(trimmed))
+  );
+}
+
 export function hasExplicitSelfieRequest(
   userContent: string,
   previousSameUserTurn?: string,
+  recentContextTurns?: readonly string[],
 ): boolean {
   const trimmed = userContent.trim();
   if (!trimmed) return false;
   if (SELFIE_NEGATION_RE.test(trimmed)) return false;
   if (matchesDirectSelfieRequest(trimmed)) return true;
-  if (FOLLOWUP_SELFIE_RE.test(trimmed) && previousSameUserTurn?.trim()) {
-    return matchesDirectSelfieRequest(previousSameUserTurn);
+
+  const latestContext = recentContextTurns?.[0]?.trim() ?? '';
+  const hasRecentPhotoPromise =
+    Boolean(latestContext) &&
+    BOT_PHOTO_PROMISE_RE.test(latestContext) &&
+    !didAssistantRefuseAllPhoto(latestContext);
+
+  if (SHORT_CONFIRM_VIEW_FOLLOWUP_RE.test(trimmed) && hasRecentPhotoPromise) {
+    return true;
+  }
+
+  const prevTrimmed = previousSameUserTurn?.trim() ?? '';
+  const hasRecentPhotoOrPromise = Boolean(
+    recentContextTurns
+      ?.slice(0, 4)
+      .some(
+        (t) =>
+          matchesDirectSelfieRequest(t) ||
+          (BOT_PHOTO_PROMISE_RE.test(t) && !didAssistantRefuseAllPhoto(t)),
+      ),
+  );
+
+  if (RESHOOT_OR_MISSING_PART_RE.test(trimmed)) {
+    if (prevTrimmed && (matchesDirectSelfieRequest(prevTrimmed) || FOLLOWUP_SELFIE_RE.test(prevTrimmed))) {
+      return true;
+    }
+    if (hasRecentPhotoOrPromise) {
+      return true;
+    }
+  }
+
+  if (FOLLOWUP_SELFIE_RE.test(trimmed) && prevTrimmed) {
+    if (matchesDirectSelfieRequest(prevTrimmed)) {
+      return true;
+    }
+    if (FOLLOWUP_SELFIE_RE.test(prevTrimmed) && hasRecentPhotoOrPromise) {
+      return true;
+    }
   }
   return false;
 }
@@ -102,80 +170,6 @@ export function didAssistantRefuseDuo(replyText: string): boolean {
   const trimmed = replyText.trim();
   if (!trimmed) return false;
   return DUO_REFUSAL_RE.test(trimmed);
-}
-
-function inferThemeCostumeFallback(userContent: string, nsfw: boolean): string | undefined {
-  if (/兔女郎/.test(userContent)) {
-    return nsfw
-      ? 'playboy bunny, bunny ears headband, bowtie collar, wrist cuffs, fishnet pantyhose, micro bunny leotard pulled down, topless, bare breasts, nipples'
-      : 'playboy bunny, bunny ears headband, strapless velvet bunny leotard, bowtie collar, wrist cuffs, sheer pantyhose';
-  }
-  if (/女仆/.test(userContent)) {
-    return nsfw
-      ? 'french maid, maid headdress, ribbon choker, open frilly apron, topless, bare breasts, nipples, garter stockings'
-      : 'classic maid dress, white frilly apron, maid headdress, ribbon choker, thighhighs';
-  }
-  if (/死库水/.test(userContent)) {
-    return nsfw
-      ? 'school swimsuit pulled aside, topless, bare breasts, nipples, wet skin'
-      : 'navy one-piece school swimsuit, bare shoulders, wet skin';
-  }
-  if (/比基尼|泳装|泳衣/.test(userContent)) {
-    return nsfw
-      ? 'micro bikini untied, topless, bare breasts, nipples'
-      : 'halter bikini swimsuit, bare shoulders, midriff';
-  }
-  if (/旗袍/.test(userContent)) {
-    return nsfw
-      ? 'unbuttoned high-slit qipao, topless, bare breasts, nipples, pelvic curtain'
-      : 'fitted floral brocade qipao, mandarin collar, high side slit';
-  }
-  if (/护士/.test(userContent)) {
-    return nsfw
-      ? 'unbuttoned nurse dress, nurse cap, topless, bare breasts, nipples, white stockings'
-      : 'fitted white nurse uniform, nurse cap, white thighhighs';
-  }
-  if (/(?<![a-zA-Z])ol(?:装|制服)?|职业装|秘书装|包臀裙|西装套裙/i.test(userContent)) {
-    return nsfw
-      ? 'unbuttoned white dress shirt open, black pencil mini skirt pushed up, sheer black pantyhose, topless, bare breasts, nipples'
-      : 'fitted white collared dress shirt, black pencil mini skirt, sheer black pantyhose, black stiletto heels';
-  }
-  if (/体操服|运动服|瑜伽裤|健身服/.test(userContent)) {
-    return nsfw
-      ? 'pulled-up athletic crop top, topless, bare breasts, nipples, tight yoga shorts'
-      : 'sleeveless athletic crop top, high-waisted fitted yoga shorts, toned midriff, sneakers';
-  }
-  if (/巫女/.test(userContent)) {
-    return nsfw
-      ? 'loosened white miko kosode off shoulders, crimson hakama untied, topless, bare breasts, nipples'
-      : 'traditional red and white miko shrine maiden attire, detached white sleeves, crimson hakama skirt, white tabi socks';
-  }
-  if (/修女/.test(userContent)) {
-    return nsfw
-      ? 'open black nun habit, nun veil, topless, bare breasts, nipples, garter thighhigh stockings'
-      : 'black and white gothic nun habit, nun veil, gold cross necklace, high side slit skirt, sheer thighhighs';
-  }
-  if (/晚礼服|礼服裙|抹胸裙/.test(userContent)) {
-    return nsfw
-      ? 'strapless satin evening dress pulled down to waist, topless, bare breasts, nipples'
-      : 'elegant strapless satin evening dress, bare shoulders, high side slit, long gloves';
-  }
-  if (/情趣内衣|蕾丝内衣|黑蕾丝内衣|白蕾丝内衣|内衣秀/.test(userContent)) {
-    return nsfw
-      ? 'unfastened sheer black lace lingerie, open bra, topless, bare breasts, nipples, garter straps, sheer black stockings'
-      : 'delicate black floral lace bralette and matching lace trim shorts, sheer silk robe draped over shoulders, garter stockings';
-  }
-  if (/男友衬衫|大衬衫/.test(userContent)) {
-    return nsfw
-      ? 'unbuttoned oversized white dress shirt completely open, topless, bare breasts, nipples, no bra, no panties'
-      : 'oversized white button-up boyfriend shirt, bare shoulders, shirt hem covering hips, bare legs';
-  }
-  if (/猫娘/.test(userContent)) {
-    return nsfw
-      ? 'black cat ears headband, bell ribbon choker, topless, bare breasts, nipples, cat tail ornament, thighhighs'
-      : 'black cat ears headband, bell ribbon choker, frilly off-shoulder crop top, pleated mini skirt, cat tail ornament, thighhighs';
-  }
-  return undefined;
 }
 
 const RESET_TO_OOTD_RE =
@@ -271,13 +265,14 @@ export function inferOcSelfieSpecFromTurn(params: {
   const {
     oc,
     activeOutfit,
+    poses = BUILTIN_OC_POSES,
     userContent,
     previousSameUserTurn,
     recentContextTurns = [],
     assistantReply,
     allowNsfw,
   } = params;
-  if (!hasExplicitSelfieRequest(userContent, previousSameUserTurn)) {
+  if (!hasExplicitSelfieRequest(userContent, previousSameUserTurn, recentContextTurns)) {
     return null;
   }
   if (didAssistantRefuseAllPhoto(assistantReply)) {
@@ -397,7 +392,7 @@ export function inferOcSelfieSpecFromTurn(params: {
   const animal = inferAnimalCompanion(userContent);
   const scene = inferSceneTags(userContent, nsfw);
 
-  return {
+  const baseSpec: SelfieSkillSpec = {
     ...(framing ? { framing } : {}),
     ...(aspect ? { aspect } : {}),
     style,
@@ -413,6 +408,16 @@ export function inferOcSelfieSpecFromTurn(params: {
     ...(duo ? { duo: true } : {}),
     nsfw,
   };
+
+  return applyDeterministicBodyPartFocus({
+    spec: baseSpec,
+    ocPoses: poses,
+    userContent,
+    previousSameUserTurn,
+    recentContextTurns,
+    assistantReply,
+    isFollowupTurn: isFollowupOrGenericRetryTurn(userContent),
+  });
 }
 
 export function buildOcChatStatusPrompt(params: {
@@ -432,6 +437,10 @@ export function buildOcChatStatusPrompt(params: {
   if (photoRequested) {
     lines.push(
       '- 当前群友正在向你索要照片或表情包（你的相机与独立生图模块当前已完全就绪，并会自动同步群友点名或上下文刚换好的服装/丝袜出图）：请按你的人设与对该群友的态度自然回复 1~3 句中文（愿意配合就自然答应，拒绝发照或只肯发单人照不肯拍双人照就直接口头表明；无需输出任何英文提示词或生图标签，照片由独立生图模块自动生成附上）。',
+    );
+  } else {
+    lines.push(
+      '- 当前这条消息未触发相机快门（本轮不会自动附带图片附件）：请正常按人设自然接话，不要在回复中声称“照片已经发出来了/拿去看吧”；若你想提议拍照可先口头询问对方。',
     );
   }
   return lines.join('\n');

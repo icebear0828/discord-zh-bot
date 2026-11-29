@@ -1,0 +1,195 @@
+import type { OcPosePreset } from '../../ocPoseCatalog.js';
+import type { SelfieSkillSpec } from './selfieTypesAndDefaults.js';
+
+export const BODY_PART_TRIGGER_NOUN_SOURCE =
+  '(?:小?脚丫?子?|玉足|足底|脚心|脚背|脚趾(?:头)?|脚踝|美腿|大长腿|长腿|细腿|白腿|腿照|腿部|大腿(?:根|内侧)|小腿|(?:你的|这双)腿|锁骨|香肩|美背|后背|腰线|小蛮腰|细腰|小肚子|小腹|肚脐(?:眼)?|马甲线|腋下|翘臀|臀部)';
+
+export const FOOT_FOCUS_RE =
+  /(?:小?脚丫?子?|玉足|足底|脚心|脚趾(?:头)?|脚背|足部|踩镜头|足交|没看到脚|脚呢)/u;
+
+const EXPLICIT_BAREFOOT_FOR_FEET_RE =
+  /(?:光着?脚|赤足|裸足|不穿袜|没穿袜|光溜溜的小脚|脱掉?[\p{L}]{0,4}袜)/u;
+
+const KEEP_SOCKS_FOR_FEET_RE =
+  /(?:穿着|留着|保留)(?:这双|那双)?(?:袜子|过膝袜|长筒袜|丝袜)/u;
+
+const LEG_FOCUS_RE =
+  /(?:美腿|大长腿|长腿|细腿|白腿|腿部|腿照|大腿(?:根|内侧)?|小腿|看腿|拍腿)/u;
+
+const BACK_FOCUS_RE = /(?:美背|后背|背影|脊背)/u;
+
+const WAIST_FOCUS_RE = /(?:马甲线|小蛮腰|细腰|腰线|小肚子|小腹|肚脐(?:眼)?)/u;
+
+const ASSISTANT_EXPLICIT_FOOT_PROMISE_RE =
+  /(?:专门|特意|对准|特写|怼到镜头|摆在镜头)[\p{L}\s]{0,12}(?:小?脚丫?子?|玉足|足底|脚心|脚趾)/u;
+
+export function hasMatchedCatalogPoseKeyword(
+  ocPoses: readonly OcPosePreset[],
+  userContent: string,
+): boolean {
+  const text = userContent.trim();
+  if (!text) return false;
+  return ocPoses.some((pose) =>
+    pose.keywordsZh.some((kw) => kw.length >= 2 && text.includes(kw)),
+  );
+}
+
+export function enforceFootFocusGuardrail(
+  spec: SelfieSkillSpec,
+  focusCorpus: string,
+  options?: { hasCatalogPoseKeyword?: boolean; overwriteActionIfMissing?: boolean },
+): SelfieSkillSpec {
+  const next: SelfieSkillSpec = {
+    ...spec,
+    framing: 'full',
+    aspect: spec.aspect && spec.aspect !== '1:1' ? spec.aspect : '2:3',
+  };
+
+  const hasExplicitBarefoot = EXPLICIT_BAREFOOT_FOR_FEET_RE.test(focusCorpus);
+  const hasActiveStockings = Boolean(next.legwear && !next.barefoot);
+  const hasKeepSocksHint = KEEP_SOCKS_FOR_FEET_RE.test(focusCorpus);
+  const wearingStockings = !hasExplicitBarefoot && (hasActiveStockings || hasKeepSocksHint);
+
+  if (wearingStockings) {
+    delete next.barefoot;
+    next.stripShoes = true;
+  } else {
+    next.barefoot = true;
+    next.legwear = 'bare legs, barefoot, no socks, no shoes';
+    delete next.stripShoes;
+  }
+
+  if (next.duo) {
+    return next;
+  }
+
+  const overwriteAction = options?.overwriteActionIfMissing ?? true;
+  if (overwriteAction && !options?.hasCatalogPoseKeyword) {
+    delete next.pose;
+    if (!next.angle) {
+      next.angle = /仰拍|倒过来|踩|脚底|脚心|足底/u.test(focusCorpus) ? 'low' : 'front';
+    }
+    if (!next.action) {
+      const footTerm = wearingStockings ? 'stockinged feet' : 'barefoot';
+      next.action = next.nsfw
+        ? `sitting on bed, legs extended forward toward viewer, ${footTerm}, soles, toes, feet focus, presenting feet, foreshortening, heavy blush, parted lips, sultry gaze at viewer`
+        : `sitting on floor, leaning back slightly, legs extended forward toward viewer, ${footTerm}, soles, toes, feet focus, presenting feet, foreshortening, shy blush, looking at viewer`;
+    }
+    if (!next.sentence) {
+      next.sentence = wearingStockings
+        ? 'Sitting comfortably and extending both legs straight toward the camera, the girl presents her stocking-clad feet, soles, and toes clearly in the foreground with a shy blush,'
+        : 'Sitting comfortably and extending both legs straight toward the camera, the girl presents her bare soles and toes clearly in the foreground with a shy blush,';
+    }
+  }
+
+  return next;
+}
+
+export function applyDeterministicBodyPartFocus(params: {
+  spec: SelfieSkillSpec;
+  ocPoses: readonly OcPosePreset[];
+  userContent: string;
+  previousSameUserTurn?: string;
+  recentContextTurns?: readonly string[];
+  assistantReply: string;
+  isFollowupTurn: boolean;
+}): SelfieSkillSpec {
+  const {
+    spec,
+    ocPoses,
+    userContent,
+    previousSameUserTurn,
+    recentContextTurns = [],
+    assistantReply,
+    isFollowupTurn,
+  } = params;
+
+  const hasCatalogPoseKeyword = hasMatchedCatalogPoseKeyword(ocPoses, userContent);
+  const hasExplicitFramingOrStyle =
+    spec.framing === 'chibi' || spec.framing === 'sticker_pack' || spec.framing === 'portrait';
+
+  const canInheritFromContext =
+    isFollowupTurn && !hasCatalogPoseKeyword && !hasExplicitFramingOrStyle;
+  const focusCorpus = canInheritFromContext
+    ? [
+        userContent,
+        previousSameUserTurn ?? '',
+        ...recentContextTurns.slice(0, 4),
+        assistantReply,
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : ASSISTANT_EXPLICIT_FOOT_PROMISE_RE.test(assistantReply) &&
+        !hasCatalogPoseKeyword &&
+        !hasExplicitFramingOrStyle
+      ? `${userContent}\n${assistantReply}`
+      : userContent;
+
+  if (FOOT_FOCUS_RE.test(focusCorpus)) {
+    return enforceFootFocusGuardrail(spec, focusCorpus, {
+      hasCatalogPoseKeyword,
+      overwriteActionIfMissing: true,
+    });
+  }
+
+  if (spec.duo || hasCatalogPoseKeyword || hasExplicitFramingOrStyle) {
+    return spec;
+  }
+
+  if (LEG_FOCUS_RE.test(focusCorpus)) {
+    const next: SelfieSkillSpec = {
+      ...spec,
+      framing: 'full',
+      aspect: spec.aspect && spec.aspect !== '1:1' ? spec.aspect : '2:3',
+    };
+    delete next.pose;
+    if (!next.action) {
+      next.action =
+        'sitting gracefully, legs extended to showcase long slender legs, thighs, legs focus, gentle smile, looking at viewer';
+    }
+    if (!next.sentence) {
+      next.sentence =
+        'Seated gracefully with her legs stretched out cleanly in full view, the girl gazes warmly at the camera,';
+    }
+    return next;
+  }
+
+  if (BACK_FOCUS_RE.test(focusCorpus)) {
+    const next: SelfieSkillSpec = {
+      ...spec,
+      framing: 'full',
+      aspect: spec.aspect && spec.aspect !== '1:1' ? spec.aspect : '2:3',
+      angle: spec.angle ?? 'three_quarter',
+    };
+    delete next.pose;
+    if (!next.action) {
+      next.action =
+        'from behind, turned away showing smooth back, looking back over shoulder at viewer, hair swept aside, gentle blush';
+    }
+    if (!next.sentence) {
+      next.sentence =
+        'Seen from behind with her hair swept softly to one side, the girl turns her head back over her shoulder toward the camera,';
+    }
+    return next;
+  }
+
+  if (WAIST_FOCUS_RE.test(focusCorpus)) {
+    const next: SelfieSkillSpec = {
+      ...spec,
+      framing: 'full',
+      aspect: spec.aspect && spec.aspect !== '1:1' ? spec.aspect : '2:3',
+    };
+    delete next.pose;
+    if (!next.action) {
+      next.action =
+        'standing, slight hip tilt, midriff focus, navel, slender waist, one hand raised brushing hair, confident blush, looking at viewer';
+    }
+    if (!next.sentence) {
+      next.sentence =
+        'Standing with a subtle curve to highlight her slender waist, the girl glances playfully toward the viewer,';
+    }
+    return next;
+  }
+
+  return spec;
+}

@@ -90,6 +90,7 @@ export interface SelfieSkillSpec {
   legwear?: string;
   footwear?: string;
   barefoot?: boolean;
+  stripShoes?: boolean;
   partnerAction?: string;
   partnerOutfit?: string;
   duo?: boolean;

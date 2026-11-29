@@ -209,11 +209,12 @@ export function compileOcSelfiePrompt(params: {
           ? selectedPresetOutfit.costumeFull
           : selectedPresetOutfit.costumeUpper;
   const effectiveGarmentMods =
-    spec.legwear || spec.footwear || spec.barefoot
+    spec.legwear || spec.footwear || spec.barefoot || spec.stripShoes
       ? {
           ...(spec.legwear ? { legwear: sanitizeFieldTags(spec.legwear, true) } : {}),
           ...(spec.footwear ? { footwear: sanitizeFieldTags(spec.footwear, true) } : {}),
           ...(spec.barefoot ? { barefoot: true } : {}),
+          ...(spec.stripShoes ? { stripShoes: true } : {}),
         }
       : inferGarmentModsFromText(userContent);
   const selectedCostumeLine = applyGarmentModsToCostume(baseCostumeLine, effectiveGarmentMods);
