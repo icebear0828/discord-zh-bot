@@ -176,16 +176,9 @@ async function runSelfieE2E(): Promise<void> {
     if (chat1.selfiePrompt.nsfw || chat1.selfiePrompt.prompt.includes('nsfw')) {
       throw new Error(`[E2E #1] 日常自拍意外注入了 NSFW 标签: ${chat1.selfiePrompt.prompt}`);
     }
-    const dim1 = await generateAndVerifySelfiePng({
-      imageService,
-      guildId: GUILD_ID,
-      channelId: CHAT_CHANNEL_ID,
-      userId: '100000000000000001',
-      selfiePrompt: chat1.selfiePrompt,
-      label: 'E2E #1',
-    });
+    const dim1 = await generateAndVerifySelfiePng({ imageService, guildId: GUILD_ID, channelId: CHAT_CHANNEL_ID, userId: '100000000000000001', selfiePrompt: chat1.selfiePrompt, label: 'E2E #1' });
     console.log(
-      `[E2E #1/8 今日OOTD(${chat1.selfiePrompt.outfitId})+姿势预设(${chat1.selfiePrompt.poseId})] OK (${Date.now() - t1}ms, ${dim1.width}x${dim1.height}, bytes=${dim1.bytes}) | 文本: ${chat1.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
+      `[E2E #1/10 今日OOTD(${chat1.selfiePrompt.outfitId})+姿势预设(${chat1.selfiePrompt.poseId})] OK (${Date.now() - t1}ms, ${dim1.width}x${dim1.height}, bytes=${dim1.bytes}) | 文本: ${chat1.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
     );
 
     await sleep(1600);
@@ -193,29 +186,14 @@ async function runSelfieE2E(): Promise<void> {
     // E2E #2: Per-shot wardrobe outfit swap (换水手服/学院制服拍张女孩坐全身照)
     const t2 = Date.now();
     const chat2 = await aiService.generateReply(
-      {
-        guildId: GUILD_ID,
-        channelId: CHAT_CHANNEL_ID,
-        userId: '100000000000000002',
-        userName: '路人乙',
-        messageId: 'm-selfie-2',
-        messageTimestamp: t2,
-        userContent: '换你衣柜里那套水手服校服，用女孩坐的姿势拍张全身照给我看看',
-      },
+      { guildId: GUILD_ID, channelId: CHAT_CHANNEL_ID, userId: '100000000000000002', userName: '路人乙', messageId: 'm-selfie-2', messageTimestamp: t2, userContent: '换你衣柜里那套水手服校服，用女孩坐的姿势拍张全身照给我看看' },
       BOT_ID,
     );
     if (!chat2.ok) throw new Error(`[E2E #2 LLM] 失败 (${chat2.errorCode}): ${chat2.errorMessage}`);
     if (!chat2.selfiePrompt) throw new Error(`[E2E #2] LLM 未触发生图: ${chat2.replyText}`);
-    const dim2 = await generateAndVerifySelfiePng({
-      imageService,
-      guildId: GUILD_ID,
-      channelId: CHAT_CHANNEL_ID,
-      userId: '100000000000000002',
-      selfiePrompt: chat2.selfiePrompt,
-      label: 'E2E #2',
-    });
+    const dim2 = await generateAndVerifySelfiePng({ imageService, guildId: GUILD_ID, channelId: CHAT_CHANNEL_ID, userId: '100000000000000002', selfiePrompt: chat2.selfiePrompt, label: 'E2E #2' });
     console.log(
-      `[E2E #2/8 临时换装(${chat2.selfiePrompt.outfitId})+女孩坐全身(${chat2.selfiePrompt.poseId})] OK (${Date.now() - t2}ms, ${dim2.width}x${dim2.height}, bytes=${dim2.bytes}) | 文本: ${chat2.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
+      `[E2E #2/10 临时换装(${chat2.selfiePrompt.outfitId})+女孩坐全身(${chat2.selfiePrompt.poseId})] OK (${Date.now() - t2}ms, ${dim2.width}x${dim2.height}, bytes=${dim2.bytes}) | 文本: ${chat2.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
     );
 
     await sleep(1600);
@@ -223,15 +201,7 @@ async function runSelfieE2E(): Promise<void> {
     // E2E #3: Two-person couple hug with VIP
     const t3 = Date.now();
     const chat3 = await aiService.generateReply(
-      {
-        guildId: GUILD_ID,
-        channelId: CHAT_CHANNEL_ID,
-        userId: '100000000000000003',
-        userName: '专属偏爱主人',
-        messageId: 'm-selfie-3',
-        messageTimestamp: t3,
-        userContent: '过来坐我膝上，拍一张我从背后环抱你的双人合照留念吧',
-      },
+      { guildId: GUILD_ID, channelId: CHAT_CHANNEL_ID, userId: '100000000000000003', userName: '专属偏爱主人', messageId: 'm-selfie-3', messageTimestamp: t3, userContent: '过来坐我膝上，拍一张我从背后环抱你的双人合照留念吧' },
       BOT_ID,
     );
     if (!chat3.ok) throw new Error(`[E2E #3 LLM] 失败 (${chat3.errorCode}): ${chat3.errorMessage}`);
@@ -241,16 +211,9 @@ async function runSelfieE2E(): Promise<void> {
         `[E2E #3] 双人缠绵未生成双角色 charCaptions (实际=${chat3.selfiePrompt.charCaptions.length})`,
       );
     }
-    const dim3 = await generateAndVerifySelfiePng({
-      imageService,
-      guildId: GUILD_ID,
-      channelId: CHAT_CHANNEL_ID,
-      userId: '100000000000000003',
-      selfiePrompt: chat3.selfiePrompt,
-      label: 'E2E #3',
-    });
+    const dim3 = await generateAndVerifySelfiePng({ imageService, guildId: GUILD_ID, channelId: CHAT_CHANNEL_ID, userId: '100000000000000003', selfiePrompt: chat3.selfiePrompt, label: 'E2E #3' });
     console.log(
-      `[E2E #3/8 双人缠绵多角色(${chat3.selfiePrompt.poseId}, chars=${chat3.selfiePrompt.charCaptions.length})] OK (${Date.now() - t3}ms, ${dim3.width}x${dim3.height}, bytes=${dim3.bytes}) | 文本: ${chat3.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
+      `[E2E #3/10 双人缠绵多角色(${chat3.selfiePrompt.poseId}, chars=${chat3.selfiePrompt.charCaptions.length})] OK (${Date.now() - t3}ms, ${dim3.width}x${dim3.height}, bytes=${dim3.bytes}) | 文本: ${chat3.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
     );
 
     await sleep(1600);
@@ -292,7 +255,7 @@ async function runSelfieE2E(): Promise<void> {
       label: 'E2E #4',
     });
     console.log(
-      `[E2E #4/8 切换自设(${nextPresetId})+OOTD(${chat4.selfiePrompt.outfitId})+Q版表情包] OK (${Date.now() - t4}ms, ${dim4.width}x${dim4.height}, bytes=${dim4.bytes}) | 文本: ${chat4.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
+      `[E2E #4/10 切换自设(${nextPresetId})+OOTD(${chat4.selfiePrompt.outfitId})+Q版表情包] OK (${Date.now() - t4}ms, ${dim4.width}x${dim4.height}, bytes=${dim4.bytes}) | 文本: ${chat4.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
     );
 
     // E2E #5: Ordinary non-image chat must NOT trigger selfie generation
@@ -314,7 +277,7 @@ async function runSelfieE2E(): Promise<void> {
       throw new Error(`[E2E #5] 普通闲聊误触发了自设生图: ${JSON.stringify(chat5.selfiePrompt)}`);
     }
     console.log(
-      `[E2E #5/8 普通闲聊知晓OOTD且不误触生图] OK (${Date.now() - t5}ms) | 文本: ${chat5.replyText.replace(/\s+/g, ' ').slice(0, 120)}`,
+      `[E2E #5/10 普通闲聊知晓OOTD且不误触生图] OK (${Date.now() - t5}ms) | 文本: ${chat5.replyText.replace(/\s+/g, ' ').slice(0, 120)}`,
     );
 
     // Switch back to primary preset + booted outfit for specific-shot verification
@@ -365,7 +328,7 @@ async function runSelfieE2E(): Promise<void> {
       label: 'E2E #6',
     });
     console.log(
-      `[E2E #6/8 指定拍脚丫(${bootedOutfit.id}->barefoot+full)] OK (${Date.now() - t6}ms, ${dim6.width}x${dim6.height}, bytes=${dim6.bytes}) | 文本: ${chat6.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
+      `[E2E #6/10 指定拍脚丫(${bootedOutfit.id}->barefoot+full)] OK (${Date.now() - t6}ms, ${dim6.width}x${dim6.height}, bytes=${dim6.bytes}) | 文本: ${chat6.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
     );
 
     await sleep(1600);
@@ -398,7 +361,7 @@ async function runSelfieE2E(): Promise<void> {
       label: 'E2E #7',
     });
     console.log(
-      `[E2E #7/8 旁路导演任意场景(窗边吃草莓小蛋糕)] OK (${Date.now() - t7}ms, ${dim7.width}x${dim7.height}, bytes=${dim7.bytes}) | 文本: ${chat7.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
+      `[E2E #7/10 旁路导演任意场景(窗边吃草莓小蛋糕)] OK (${Date.now() - t7}ms, ${dim7.width}x${dim7.height}, bytes=${dim7.bytes}) | 文本: ${chat7.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
     );
 
     await sleep(1600);
@@ -455,12 +418,46 @@ async function runSelfieE2E(): Promise<void> {
       label: 'E2E #8',
     });
     console.log(
-      `[E2E #8/8 多轮承诺追问「看看」->脚部特写] OK (${Date.now() - t8}ms, ${dim8.width}x${dim8.height}, bytes=${dim8.bytes}) | 文本: ${chat8.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
+      `[E2E #8/10 多轮承诺追问「看看」->脚部特写] OK (${Date.now() - t8}ms, ${dim8.width}x${dim8.height}, bytes=${dim8.bytes}) | 文本: ${chat8.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
+    );
+
+    await sleep(1600);
+
+    // E2E #9: Generic solo R18 selfie ("来张涩图") -> full-body 2:3 + upper & hairless lower-body nudity
+    const t9 = Date.now();
+    const chat9 = await aiService.generateReply(
+      { guildId: GUILD_ID, channelId: CHAT_CHANNEL_ID, userId: '100000000000000003', userName: '专属偏爱主人', messageId: 'm-selfie-9', messageTimestamp: t9, userContent: '来张涩图' },
+      BOT_ID,
+    );
+    if (!chat9.ok || !chat9.selfiePrompt) throw new Error(`[E2E #9] 涩图未触发: ${chat9.ok ? chat9.replyText : chat9.errorMessage}`);
+    if (chat9.selfiePrompt.framing !== 'full' || !/\bpussy\b/i.test(chat9.selfiePrompt.prompt) || !chat9.selfiePrompt.prompt.includes('hairless')) {
+      throw new Error(`[E2E #9] 涩图未默认全身或缺少下半身白虎词条: framing=${chat9.selfiePrompt.framing} prompt=${chat9.selfiePrompt.prompt}`);
+    }
+    const dim9 = await generateAndVerifySelfiePng({ imageService, guildId: GUILD_ID, channelId: CHAT_CHANNEL_ID, userId: '100000000000000003', selfiePrompt: chat9.selfiePrompt, label: 'E2E #9' });
+    console.log(
+      `[E2E #9/10 默认全身R18涩图(${chat9.selfiePrompt.poseId})] OK (${Date.now() - t9}ms, ${dim9.width}x${dim9.height}, bytes=${dim9.bytes}) | 文本: ${chat9.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
+    );
+
+    await sleep(1600);
+
+    // E2E #10: Explicit spread lower-body R18 ("有没有掰开来的色图看看") -> deterministic pussy focus without planner refusal
+    const t10 = Date.now();
+    const chat10 = await aiService.generateReply(
+      { guildId: GUILD_ID, channelId: CHAT_CHANNEL_ID, userId: '100000000000000003', userName: '专属偏爱主人', messageId: 'm-selfie-10', messageTimestamp: t10, userContent: '有没有掰开来的色图看看' },
+      BOT_ID,
+    );
+    if (!chat10.ok || !chat10.selfiePrompt) throw new Error(`[E2E #10] 掰开涩图未触发: ${chat10.ok ? chat10.replyText : chat10.errorMessage}`);
+    if (chat10.selfiePrompt.framing !== 'full' || !chat10.selfiePrompt.prompt.includes('spreading own pussy') || !chat10.selfiePrompt.prompt.includes('pussy focus')) {
+      throw new Error(`[E2E #10] 未命中确定性白虎掰开特写: framing=${chat10.selfiePrompt.framing} prompt=${chat10.selfiePrompt.prompt}`);
+    }
+    const dim10 = await generateAndVerifySelfiePng({ imageService, guildId: GUILD_ID, channelId: CHAT_CHANNEL_ID, userId: '100000000000000003', selfiePrompt: chat10.selfiePrompt, label: 'E2E #10' });
+    console.log(
+      `[E2E #10/10 确定性白虎私处特写] OK (${Date.now() - t10}ms, ${dim10.width}x${dim10.height}, bytes=${dim10.bytes}) | 文本: ${chat10.replyText.replace(/\s+/g, ' ').slice(0, 90)}`,
     );
 
     const summary = imageRepo.getUsageSummary(GUILD_ID, 0);
     console.log(
-      `[E2E-SELFIE 汇总] 连续 7 次真实 LLM+NAI V5 自设出图（含姿势库俯拍/衣柜换装/双人缠绵多角色/切换自设四格/指定拍脚丫/窗边吃草莓蛋糕/多轮承诺追问）+ 1 次 OOTD 口头问答防误触全部通过！imageCalls=${summary.okCalls}/${summary.totalCalls} avgLatency=${summary.avgLatencyMs}ms`,
+      `[E2E-SELFIE 汇总] 连续 9 次真实 LLM+NAI V5 自设出图（含默认全身日常/换装/双人/四格/拍脚丫/草莓蛋糕/多轮追问/默认全身涩图/白虎掰开特写）+ 1 次 OOTD 口头防误触全部通过！imageCalls=${summary.okCalls}/${summary.totalCalls} avgLatency=${summary.avgLatencyMs}ms`,
     );
   } finally {
     db.close();

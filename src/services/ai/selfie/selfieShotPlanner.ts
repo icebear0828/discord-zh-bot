@@ -6,15 +6,20 @@ import {
   BACK_FOCUS_RE,
   buildBodyFocusCorpus,
   enforceFootFocusGuardrail,
+  enforceGenitalFocusGuardrail,
   FOOT_FOCUS_RE,
+  GENITAL_FOCUS_RE,
   hasMatchedCatalogPoseKeyword,
+  HIP_ASS_FOCUS_RE,
   LEG_FOCUS_RE,
+  SPREAD_PUSSY_FOCUS_RE,
   WAIST_FOCUS_RE,
 } from './selfieBodyFocus.js';
 import { listOcOutfits } from './selfieOutfitsAndOotd.js';
 import { compileOcSelfiePrompt } from './selfiePromptCompiler.js';
 import { sanitizeFieldTags } from './selfieTagParser.js';
 import {
+  hasExplicitNonFullFramingRequest,
   inferOcSelfieSpecFromTurn,
   isFollowupOrGenericRetryTurn,
 } from './selfieTurnInference.js';
@@ -33,14 +38,14 @@ const EXTRA_CUSTOM_PROP_CUE_RE =
   /(?:吃|喝|拿|端|啃|咬|舔|弹|玩|写|画|撑|骑|戴着|手里|口中|拿着|抱着(?!你|我|自己|双膝|单膝|头|胸))/u;
 
 const GENERIC_FILLER_STRIP_RE =
-  /(?:小姬|白虎姬|帮我|给我|让我|请|麻烦|再|重新|重拍|补拍|再来|换个|换一?[套双条身]|换上?|穿上?|套上?|脱掉?|扒下?|褪下?|露出?|伸出?|发来|发我|来看看|看一眼|看看|看下|瞅瞅|瞧瞧|欣赏下?|想看|要看|求看|自拍|合照|情侣照|双人照|单人照|私房照|福利照|福利图|床照|全身照|半身照|特写照|大头照|穿搭照|生活照|近照|美照|靓照|果照|裸照|涩图|色图|黄图|无码图|无码大图|内衣照|泳装照|女仆照|兔女郎照|照片|写真|立绘|表情包|四格|漫画|图片|图呢|照片呢|图|照|全裸|半裸|裸体|脱光|脱衣|一丝不挂|光着|不穿|露奶|露点|露胸|露乳|露逼|露穴|白虎穴|私处|做爱|自慰|内射|口交|乳交|情趣内衣|透视装|真空上阵|掀裙|走光|擦边|色一点|涩一点|更色|更涩|来点刺激|陪睡|抱着睡|黑丝|白丝|肉丝|灰丝|网袜|渔网袜|丝袜|吊带袜|过膝袜|连裤袜|长筒袜|光脚|赤足|裸足|高跟鞋?|袜子|鞋袜|水手服|jk|校服|学院制服|女仆装?|兔女郎|泳装|泳衣|比基尼|死库水|旗袍|护士服?|ol装?|职业装|包臀裙|体操服|运动服|瑜伽裤|巫女服?|修女服?|晚礼服|礼服裙|睡衣|睡裙|居家服|洋装|夏装|和服|振袖|毛衣|皮裙|百褶裙|吊带裙|衬衫|男友衬衫|猫娘装?|新衣服|别的衣服|衣服|穿搭|造型|风格|角度|姿势|动作|全身|半身|俯拍|仰拍|侧拍|正脸|正面|侧面|从上往下|从下往上|水彩|厚涂|油画|岩彩|金箔|海报|平面|q版|二头身|双人|单人|r18|nsfw|大尺度|无码|尺度大|发|拍|生|出|画|来|赏|给|晒|求|整|看|卧室|床上|被窝|浴室|教室|海边|咖啡厅?|阳台|一?[张套幅份组个点次些下]|好不好|行不行|别急|快点|你|我|的|了|吧|呀|啊|呢|嘛|哦|么|吗|就|行|在|用|把|和|跟|配|成|上|下|这|那|套|双|条|件|身|\p{P}|\s)+/giu;
+  /(?:小姬|白虎姬|帮我|给我|让我|请|麻烦|再|重新|重拍|补拍|再来|换个|换一?[套双条身]|换上?|穿上?|套上?|脱掉?|扒下?|褪下?|露出?|伸出?|掰开|拨开|扒开|张开|分开|发来|发我|来看看|看一眼|看看|看下|瞅瞅|瞧瞧|欣赏下?|想看|要看|求看|自拍|合照|情侣照|双人照|单人照|私房照|福利照|福利图|床照|全身照|半身照|特写照|大头照|穿搭照|生活照|近照|美照|靓照|果照|裸照|涩图|色图|黄图|无码图|无码大图|内衣照|泳装照|女仆照|兔女郎照|照片|写真|立绘|表情包|四格|漫画|图片|图呢|照片呢|图|照|全裸|半裸|裸体|脱光|脱衣|一丝不挂|光着|不穿|露奶|露点|露胸|露乳|露逼|露穴|白虎穴?|小穴|嫩穴|蜜穴|骚穴|阴部|下体|私处|批|逼|翘臀|臀部|屁股|做爱|自慰|内射|口交|乳交|情趣内衣|透视装|真空上阵|掀裙|走光|擦边|色一点|涩一点|更色|更涩|来点刺激|陪睡|抱着睡|黑丝|白丝|肉丝|灰丝|网袜|渔网袜|丝袜|吊带袜|过膝袜|连裤袜|长筒袜|光脚|赤足|裸足|高跟鞋?|袜子|鞋袜|水手服|jk|校服|学院制服|女仆装?|兔女郎|泳装|泳衣|比基尼|死库水|旗袍|护士服?|ol装?|职业装|包臀裙|体操服|运动服|瑜伽裤|巫女服?|修女服?|晚礼服|礼服裙|睡衣|睡裙|居家服|洋装|夏装|和服|振袖|毛衣|皮裙|百褶裙|吊带裙|衬衫|男友衬衫|猫娘装?|新衣服|别的衣服|衣服|穿搭|造型|风格|角度|姿势|动作|全身|半身|上半身|俯拍|仰拍|侧拍|正脸|正面|侧面|从上往下|从下往上|水彩|厚涂|油画|岩彩|金箔|海报|平面|q版|二头身|双人|单人|r18|nsfw|大尺度|无码|尺度大|发|拍|生|出|画|来|赏|给|晒|求|整|看|有没有|卧室|床上|被窝|浴室|教室|海边|咖啡厅?|阳台|一?[张套幅份组个点次些下]|好不好|行不行|别急|快点|你|我|的|了|吧|呀|啊|呢|嘛|哦|么|吗|就|行|在|用|把|和|跟|配|成|上|下|这|那|套|双|条|件|身|\p{P}|\s)+/giu;
 
 const PLANNER_SYSTEM_PROMPT = [
   'You are a technical NovelAI V5 shot-composition compiler. Convert the requested photo/pose/focus into a single raw JSON object (no markdown, no explanation).',
   'Schema:',
   '{"framing":"portrait|upper|full|chibi","aspect":"2:3|3:2|1:1|9:16|16:9","angle":"front|three_quarter|high|low|side","action":"english danbooru tags","partnerAction":"optional duo tags","scene":"english background and lighting tags","sentence":"one concise natural English sentence ending with a comma","barefoot":false,"stripShoes":false}',
   'Rules:',
-  '1. CRITICAL: Use "full" framing and "2:3" aspect whenever legs, feet, soles, toes, stockings, shoes, or full-body sitting/kneeling/lying poses must be visible. Never pick "upper" or "portrait" if lower body or feet are requested.',
+  '1. CRITICAL: Default to "full" framing and "2:3" aspect so the character entire body from head to feet is visible in frame. ONLY use "upper" or "portrait" when the user explicitly requests a half-body, close-up, or headshot.',
   '2. For feet focus requests, include Danbooru tags such as "feet focus, soles, toes, presenting feet, foreshortening" in "action", set "barefoot": true unless stockings are active, and set "stripShoes": true if stockings should stay on without shoes.',
   '3. Put ONLY pose, gesture, expression, gaze, held objects, and camera interaction in "action" and "sentence". NEVER repeat hair color, eye color, or clothing descriptions (character appearance and outfit are injected separately).',
   '4. "sentence" MUST contain zero double-quote characters inside and MUST end with a trailing comma.',
@@ -96,6 +101,17 @@ export function shouldRunSidecarShotPlanner(params: {
     assistantReply,
     isFollowupTurn,
   });
+
+  if (
+    !isChibiOrSticker &&
+    baseSpec.nsfw &&
+    (SPREAD_PUSSY_FOCUS_RE.test(focusCorpus) ||
+      GENITAL_FOCUS_RE.test(focusCorpus) ||
+      HIP_ASS_FOCUS_RE.test(focusCorpus)) &&
+    !EXTRA_CUSTOM_PROP_CUE_RE.test(userContent)
+  ) {
+    return false;
+  }
 
   if (
     !isChibiOrSticker &&
@@ -260,10 +276,20 @@ export async function planSpecificSelfieShot(params: {
       : '';
   const plannedSentence = rawSentence ? `${rawSentence.replace(/[,。.]$/, '').trim()},` : '';
 
+  const allowNonFullFraming = hasExplicitNonFullFramingRequest(userContent);
   const merged: SelfieSkillSpec = {
     ...baseSpec,
-    ...(plannedFraming && baseSpec.framing !== 'full' ? { framing: plannedFraming } : {}),
-    ...(plannedAspect ? { aspect: plannedAspect } : {}),
+    ...(plannedFraming && allowNonFullFraming
+      ? { framing: plannedFraming }
+      : { framing: baseSpec.framing === 'chibi' ? 'chibi' : 'full' }),
+    ...(plannedAspect
+      ? {
+          aspect:
+            !allowNonFullFraming && plannedAspect !== '2:3' && plannedAspect !== '9:16'
+              ? '2:3'
+              : plannedAspect,
+        }
+      : {}),
     ...(plannedAngle ? { angle: plannedAngle } : {}),
     ...(plannedAction ? { action: plannedAction } : {}),
     ...(plannedPartnerAction ? { partnerAction: plannedPartnerAction } : {}),
@@ -284,6 +310,15 @@ export async function planSpecificSelfieShot(params: {
     merged.aspect = '2:3';
   }
 
+  if (
+    baseSpec.nsfw &&
+    (SPREAD_PUSSY_FOCUS_RE.test(focusCorpus) || GENITAL_FOCUS_RE.test(focusCorpus))
+  ) {
+    return {
+      spec: enforceGenitalFocusGuardrail(merged, focusCorpus),
+      ...(usage ? { usage } : {}),
+    };
+  }
   if (FOOT_FOCUS_RE.test(focusCorpus)) {
     return {
       spec: enforceFootFocusGuardrail(merged, focusCorpus, {

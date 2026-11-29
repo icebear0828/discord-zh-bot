@@ -78,7 +78,7 @@ export function compileOcSelfiePrompt(params: {
   } = params;
   const effectiveIntentText = intentText ?? userContent;
   const hasExplicitFraming = spec.framing !== undefined;
-  const requestedFraming: OcSelfieFraming = spec.framing ?? 'portrait';
+  const requestedFraming: OcSelfieFraming = spec.framing ?? 'full';
 
   // Dual-gate NSFW check: requires config allowNsfw + LLM nsfw:true + explicit user NSFW intent
   const effectiveNsfw = Boolean(
@@ -220,6 +220,10 @@ export function compileOcSelfiePrompt(params: {
   const selectedCostumeLine = applyGarmentModsToCostume(baseCostumeLine, effectiveGarmentMods);
   const hasExplicitToplessCue =
     effectiveNsfw && /\b(?:topless|bare\s+breasts?)\b/i.test(selectedCostumeLine);
+  const hasExplicitBottomlessCue =
+    effectiveNsfw &&
+    framing === 'full' &&
+    /\b(?:bottomless|pussy|completely\s+nude|no\s+panties)\b/i.test(selectedCostumeLine);
 
   const primaryCharCaption = `${effectiveAppearance}\n${selectedCostumeLine}`.trim();
   const charCaptions: NaiCharCaption[] = [{ char_caption: primaryCharCaption }];
@@ -312,8 +316,17 @@ export function compileOcSelfiePrompt(params: {
   };
 
   // Per NAI V5 multi-character SOP: in 2-person shots, individual pose/expression tags go in Character N: lines!
-  const soloEffectiveAction = hasExplicitToplessCue
-    ? `topless, bare breasts, nipples, ${sanitizedAction}`
+  const nudityActionPrefix = hasExplicitToplessCue
+    ? hasExplicitBottomlessCue && !/\bpussy\b/i.test(sanitizedAction)
+      ? /\b(?:from\s+behind|top-down\s+bottom-up|bent\s+over|on\s+all\s+fours)\b/i.test(
+          sanitizedAction,
+        )
+        ? 'topless, bare breasts, nipples, bottomless, bare ass, pussy from behind, hairless, uncensored'
+        : 'topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, cleft of venus, uncensored'
+      : 'topless, bare breasts, nipples'
+    : '';
+  const soloEffectiveAction = nudityActionPrefix
+    ? `${nudityActionPrefix}, ${sanitizedAction}`
     : sanitizedAction;
   const line2 =
     framing === 'sticker_pack'
@@ -433,8 +446,8 @@ export function compileOcSelfiePrompt(params: {
     const primaryPrefix =
       subjectGender === 'boy' ? 'boy' : subjectGender === 'character' ? 'other' : 'girl';
     const rawPrimaryActions = sanitizedExplicitAction || selectedPose.actionTags;
-    const primaryActions = hasExplicitToplessCue
-      ? `topless, bare breasts, nipples, ${rawPrimaryActions}`
+    const primaryActions = nudityActionPrefix
+      ? `${nudityActionPrefix}, ${rawPrimaryActions}`
       : rawPrimaryActions;
     const partnerPrefix = isYuriDuo ? 'girl' : 'boy, faceless male';
     const partnerActions =

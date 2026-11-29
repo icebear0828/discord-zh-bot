@@ -50,7 +50,7 @@ const DIRECT_SELFIE_SEND_RE =
 const DIRECT_SELFIE_DRAW_RE = /画一?[张幅个][\p{L}\p{N}\s，,、的]{0,10}(?:你|照片|写真|立绘|(?<!截|地|蓝|草)图)/u;
 
 const RESHOOT_OR_MISSING_PART_RE = new RegExp(
-  `(?:重拍|补拍|图呢|照片呢|怎么没图|没发图|没看到(?:${BODY_PART_TRIGGER_NOUN_SOURCE}|图|照片|脚|腿|脸)|没拍到|只拍了(?:上半身|脸|头)|镜头拉远|(?:把|把你的)?${BODY_PART_TRIGGER_NOUN_SOURCE}(?:拍|露|伸|放|对准)|换(?:成|成拍)?${BODY_PART_TRIGGER_NOUN_SOURCE})`,
+  `(?:重拍|补拍|图呢|照片呢|怎么没图|没发图|没看到(?:${BODY_PART_TRIGGER_NOUN_SOURCE}|图|照片|脚|腿|脸|批|逼|穴|下半身)|没(?:有)?(?:批|逼|穴|下半身)|没拍到|只拍了(?:上半身|脸|头)|镜头拉远|(?:把|把你的)?${BODY_PART_TRIGGER_NOUN_SOURCE}(?:拍|露|伸|放|对准)|换(?:成|成拍)?${BODY_PART_TRIGGER_NOUN_SOURCE})`,
   'u',
 );
 
@@ -252,6 +252,13 @@ function inferSceneTags(userContent: string, nsfw: boolean): string {
     : 'soft natural indoor window light, cozy room background, shallow depth of field';
 }
 
+const EXPLICIT_NON_FULL_FRAMING_RE =
+  /(?:四格|表情包|\bsticker\b|\bchibi\b|q版|二头身|大头|脸部特写|特写照|怼脸|头像|半身|上半身)/i;
+
+export function hasExplicitNonFullFramingRequest(userContent: string): boolean {
+  return EXPLICIT_NON_FULL_FRAMING_RE.test(userContent);
+}
+
 export function inferOcSelfieSpecFromTurn(params: {
   oc: AiOcProfile;
   activeOutfit?: OcOutfitPreset;
@@ -294,10 +301,10 @@ export function inferOcSelfieSpecFromTurn(params: {
   } else if (/全身|立绘|从头到脚|全身照/.test(userContent)) {
     framing = 'full';
     aspect = '2:3';
-  } else if (/大头|脸部特写|特写照|怼脸/.test(userContent)) {
+  } else if (/大头|脸部特写|特写照|怼脸|头像/.test(userContent)) {
     framing = 'portrait';
     aspect = '1:1';
-  } else if (/半身/.test(userContent)) {
+  } else if (/半身|上半身/.test(userContent)) {
     framing = 'upper';
     aspect = '2:3';
   }
@@ -373,11 +380,8 @@ export function inferOcSelfieSpecFromTurn(params: {
     }
   }
 
-  const hasLowerBodyGarmentSwap = Boolean(
-    garmentMods.legwear || garmentMods.footwear || garmentMods.barefoot,
-  );
   if (!framing) {
-    framing = duo || hasLowerBodyGarmentSwap ? 'full' : 'upper';
+    framing = 'full';
     aspect = '2:3';
   }
 

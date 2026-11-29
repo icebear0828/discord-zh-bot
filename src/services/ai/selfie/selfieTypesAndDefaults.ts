@@ -132,14 +132,14 @@ export const ANTI_CENSOR_UC_TAGS =
 export const ANTI_CENSOR_NEG15_TERMS = 'censored, mosaic censoring, bar censor';
 
 export const NSFW_UNDRESS_NEG15_TERMS =
-  'bra, bikini, lingerie covering breasts, camisole, shirt, halter top, qipao, dress, skirt, panties';
+  'bra, bikini, lingerie covering breasts, camisole, shirt, halter top, qipao, dress, skirt, panties, shorts, underwear, pubic hair';
 
 export const R18_POSITIVE_PREFIX = 'nsfw';
 
 export const DEFAULT_NSFW_BODY_ANCHORS = 'smooth dewy skin, slender waist, curvy,';
 
 export const DEFAULT_COSTUME_NSFW =
-  'completely nude, topless, bare breasts, nipples, no bra, no panties,';
+  'completely nude, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, cleft of venus, no bra, no panties,';
 
 export const EXPLICIT_NUDITY_OUTFIT_TAG_RE =
   /\b(?:nude|naked|topless|bare\s+breasts?|nipples?)\b/i;
@@ -241,7 +241,7 @@ export const VALID_PO_CLUSTERS: ReadonlySet<string> = new Set<OcPoseCluster>([
 ]);
 
 export const EXPLICIT_USER_NSFW_RE =
-  /(?:\br18g?\b|\bnsfw\b|\bhentai\b|\bnude\b|\bnaked\b|\btopless\b|\bbottomless\b|\bsex\b|\berotic\b|\blewd\b|涩图|色图|瑟瑟|涩涩|黄图|裸体|全裸|半裸|脱光|脱衣|脱掉|脱下|不穿|私房照|床照|福利图|色一点|涩一点|更色|更涩|过分一点|来点刺激|大尺度|尺度大|内衣照|无码|露奶|露点|露胸|露逼|露穴|露乳|白虎穴|私处|做爱|自慰|内射|口交|乳交|足交|情趣内衣|透视装|真空上阵|掀裙|走光|擦边)/i;
+  /(?:\br18g?\b|\bnsfw\b|\bhentai\b|\bnude\b|\bnaked\b|\btopless\b|\bbottomless\b|\bsex\b|\berotic\b|\blewd\b|涩图|色图|瑟瑟|涩涩|黄图|裸体|全裸|半裸|脱光|脱衣|脱掉|脱下|不穿|私房照|床照|福利图|色一点|涩一点|更色|更涩|过分一点|来点刺激|大尺度|尺度大|内衣照|无码|露奶|露点|露胸|露逼|露穴|露乳|白虎(?!姬)|白虎穴|小穴|嫩穴|蜜穴|骚穴|阴部|下体|(?<!审|报|受)批(?!评|判|准|改|发|量|次|注|示|复|阅|文|件|条)|掰开|拨开|张开腿|分开腿|(?:把|双|两)?腿[\p{L}]{0,2}(?:张开|分开|掰开)|M字(?:腿|开腿)|私处|做爱|自慰|内射|口交|乳交|足交|情趣内衣|透视装|真空上阵|掀裙|走光|擦边)/iu;
 
 export const EXPLICIT_DUO_INTENT_RE =
   /(?:双人|合照|情侣照|双女主?|百合|\b2girls\b|\b1boy\b|和我一起|跟我一起|抱抱我|抱着你|抱着我|环抱你|从背后抱|背后环抱|坐我腿上|坐在?膝上|坐怀|公主抱|横抱你|壁咚|耳边低语|十指紧扣|相拥|贴脸依偎|同眠|抱着睡|骑乘位?|传教士|正常位|后入位?|侧入位?|双人瑟瑟|双人涩图|和我做爱|跟我做爱)/i;
@@ -252,7 +252,7 @@ export const SPICY_POSE_HINT_RE =
   /(?:性感|撩人|魅惑|曲线|事业线|显身材|火辣|诱惑|顶胯|翘臀|S形|兔女郎|纯欲)/i;
 
 export const EXPLICIT_TAG_FILTER_RE =
-  /\b(?:nsfw|uncensored|rating\s*:\s*explicit|rating\s*:\s*questionable|completely\s+nude|nude|naked|topless|bottomless|nipples?|areolae?|pussy|vaginal?|penis|cum|sex|masturbat\w*|spread\s+legs|exposed\s+breasts?|bare\s+breasts?|cameltoe|anus|asshole)\b/i;
+  /\b(?:nsfw|uncensored|rating\s*:\s*explicit|rating\s*:\s*questionable|completely\s+nude|nude|naked|topless|bottomless|nipples?|areolae?|pussy|open\s+pussy|pussy\s+focus|cleft\s+of\s+venus|bare\s+ass|crotchless|vaginal?|penis|cum|sex|masturbat\w*|spread\s+legs|exposed\s+breasts?|bare\s+breasts?|cameltoe|anus|asshole)\b/i;
 
 export function isRecord(val: unknown): val is Record<string, unknown> {
   return typeof val === 'object' && val !== null && !Array.isArray(val);

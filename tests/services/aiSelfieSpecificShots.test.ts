@@ -10,10 +10,13 @@ import { AiService } from '../../src/services/aiService.js';
 import { LlmClient } from '../../src/services/llmClient.js';
 import { shouldRunSidecarShotPlanner } from '../../src/services/ai/selfie/selfieShotPlanner.js';
 import {
+  AiOcPresetStore,
   buildOcChatStatusPrompt,
   compileOcSelfiePrompt,
   hasExplicitSelfieRequest,
+  hasExplicitUserNsfwIntent,
   inferOcSelfieSpecFromTurn,
+  resetPoseRotationState,
   type AiOcProfile,
   type OcOutfitPreset,
 } from '../../src/services/aiOcSelfie.js';
@@ -685,6 +688,286 @@ describe('OC selfie Slice 2: Sidecar Shot Planner, anti-crop guardrails, selecti
       }
     } finally {
       db.close();
+    }
+  });
+});
+
+describe('OC selfie Slice 3: full-body default framing & deterministic hairless lower-body NSFW focus (#393/#394/#395)', () => {
+  it('defaults both SFW and NSFW selfies to full-body (2:3) and only uses upper/portrait when explicitly requested', async () => {
+    resetPoseRotationState();
+
+    // 1. Generic SFW selfie -> full (2:3), rotates across full_std_* poses, wears costumeFull (boots visible)
+    const sfwPoseIds = new Set<string>();
+    for (let i = 0; i < 10; i++) {
+      const sfwSpec = inferOcSelfieSpecFromTurn({
+        oc: TEST_OC,
+        activeOutfit: URBAN_BERET_OUTFIT,
+        userContent: '看看照片',
+        assistantReply: '拿去看吧~',
+        allowNsfw: true,
+      });
+      expect(sfwSpec?.framing).toBe('full');
+      expect(sfwSpec?.aspect).toBe('2:3');
+
+      const compiled = compileOcSelfiePrompt({
+        oc: TEST_OC,
+        activeOutfit: URBAN_BERET_OUTFIT,
+        spec: sfwSpec!,
+        userContent: '看看照片',
+        allowNsfw: true,
+        rotationScopeKey: 'sfw-full-default',
+      });
+      expect(compiled.framing).toBe('full');
+      expect(compiled.aspectRatio).toBe('2:3');
+      expect(compiled.prompt).toContain('full body,');
+      expect(compiled.prompt).not.toContain('cowboy shot');
+      expect(compiled.prompt).not.toContain('upper body');
+      expect(compiled.prompt).toMatch(/-1\.2::[^:]*cropped feet[^:]*::/);
+      expect(compiled.charCaptions[0]?.char_caption).toContain('ankle boots');
+      expect(compiled.poseId?.startsWith('full_std_')).toBe(true);
+      if (compiled.poseId) sfwPoseIds.add(compiled.poseId);
+    }
+    expect(sfwPoseIds.size).toBeGreaterThanOrEqual(6);
+
+    // 2. Generic NSFW selfie ("来张涩图" / "来点色图") -> full (2:3), never upper_* or prone stomach-hiding poses,
+    //    and injects BOTH upper-body breasts AND lower-body hairless pink pussy tags!
+    resetPoseRotationState();
+    const proneHiddenPoseIds = new Set([
+      'full_sexy_p006',
+      'full_sexy_p014',
+      'full_sexy_p032',
+      'full_sexy_p038',
+      'full_sexy_p040',
+      'full_sexy_p041',
+      'full_sexy_p054',
+      'full_sexy_p060',
+    ]);
+    for (let i = 0; i < 20; i++) {
+      const nsfwSpec = inferOcSelfieSpecFromTurn({
+        oc: TEST_OC,
+        activeOutfit: URBAN_BERET_OUTFIT,
+        userContent: '来张涩图',
+        assistantReply:
+          '哼，既然是主人点名要的，那小姬就趴在床上，特意把白嫩的小脚丫翘起来拍给你看~',
+        allowNsfw: true,
+      });
+      expect(nsfwSpec?.framing).toBe('full');
+      expect(nsfwSpec?.aspect).toBe('2:3');
+      expect(nsfwSpec?.nsfw).toBe(true);
+      // Direct "来张涩图" must NOT be hijacked into foot-only focus just because persona reply mentioned 小脚丫 (#394)
+      expect(nsfwSpec?.action ?? '').not.toContain('feet focus');
+
+      const compiled = compileOcSelfiePrompt({
+        oc: TEST_OC,
+        activeOutfit: URBAN_BERET_OUTFIT,
+        spec: nsfwSpec!,
+        userContent: '来张涩图',
+        allowNsfw: true,
+        rotationScopeKey: 'nsfw-full-default',
+      });
+      expect(compiled.framing).toBe('full');
+      expect(compiled.aspectRatio).toBe('2:3');
+      expect(compiled.poseId?.startsWith('upper_')).toBe(false);
+      expect(proneHiddenPoseIds.has(compiled.poseId ?? '')).toBe(false);
+      expect(compiled.prompt).not.toContain('cowboy shot');
+      expect(compiled.prompt).not.toContain('upper body');
+      expect(compiled.prompt).toContain('topless, bare breasts, nipples');
+      expect(compiled.prompt).toMatch(/\bpussy\b/);
+      expect(compiled.prompt).toContain('hairless');
+      expect(compiled.prompt).toContain('pubic hair');
+      const cap = compiled.charCaptions[0]?.char_caption ?? '';
+      expect(cap).toContain('bottomless');
+      expect(cap).toContain('pink pussy');
+      expect(cap).toContain('hairless');
+    }
+
+    // 3. Explicit half-body / portrait requests still honor upper / portrait framing
+    const upperSpec = inferOcSelfieSpecFromTurn({
+      oc: TEST_OC,
+      activeOutfit: URBAN_BERET_OUTFIT,
+      userContent: '拍张半身照给我看看',
+      assistantReply: '给你拍了半身照~',
+      allowNsfw: true,
+    });
+    expect(upperSpec?.framing).toBe('upper');
+    const upperCompiled = compileOcSelfiePrompt({
+      oc: TEST_OC,
+      activeOutfit: URBAN_BERET_OUTFIT,
+      spec: upperSpec!,
+      userContent: '拍张半身照给我看看',
+      allowNsfw: true,
+    });
+    expect(upperCompiled.framing).toBe('upper');
+    expect(upperCompiled.prompt).toContain('cowboy shot, upper body');
+
+    const portraitSpec = inferOcSelfieSpecFromTurn({
+      oc: TEST_OC,
+      activeOutfit: URBAN_BERET_OUTFIT,
+      userContent: '来张怼脸大头照看看',
+      assistantReply: '怼脸就怼脸！',
+      allowNsfw: true,
+    });
+    expect(portraitSpec?.framing).toBe('portrait');
+    expect(portraitSpec?.aspect).toBe('1:1');
+
+    // 4. Sidecar Shot Planner cannot downgrade a default full-body shot to upper / 3:2 when user didn't ask for upper
+    let calls = 0;
+    const { db, aiSvc } = createSelfieTestHarness(async () => {
+      calls++;
+      if (calls === 1) {
+        return new Response(
+          JSON.stringify({
+            model: 'demo-llm',
+            choices: [{ message: { content: '好呀，拿柠檬汽水拍给你看~' } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          model: 'demo-llm',
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  framing: 'upper',
+                  aspect: '3:2',
+                  angle: 'front',
+                  action: 'standing, holding glass of iced lemonade, bright smile, looking at viewer',
+                  scene: 'sunny garden terrace, warm daylight',
+                  sentence: 'Standing on a sunny terrace, the girl holds up a chilled glass of lemonade,',
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    try {
+      const res = await aiSvc.generateReply(
+        {
+          guildId: 'g_spec',
+          channelId: 'c_spec',
+          userId: 'u1',
+          userName: '路人甲',
+          messageId: 'm_lemonade_full',
+          userContent: '拍张拿着冰镇柠檬汽水的照片给我看',
+        },
+        'bot1',
+      );
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.selfiePrompt?.framing).toBe('full');
+        expect(res.selfiePrompt?.aspectRatio).toBe('2:3');
+        expect(res.selfiePrompt?.prompt).toContain('full body');
+        expect(res.selfiePrompt?.prompt).not.toContain('cowboy shot');
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it('triggers and compiles deterministic hairless lower-body / spread-pussy focus without hitting Gemini planner refusal (#395)', async () => {
+    const mustTriggerAndNsfw = [
+      '我要看批',
+      '看看你的批',
+      '看看小穴',
+      '给我看看白虎穴',
+      '有没有掰开来的色图看看',
+      '把腿张开露出来拍给我看',
+    ];
+    for (const phrase of mustTriggerAndNsfw) {
+      expect(hasExplicitSelfieRequest(phrase), `selfie trigger for: ${phrase}`).toBe(true);
+      expect(hasExplicitUserNsfwIntent(phrase), `NSFW intent for: ${phrase}`).toBe(true);
+    }
+
+    // Follow-up complaints after an upper-only / missing-part photo must re-trigger
+    expect(hasExplicitSelfieRequest('没批啊', '来张涩图')).toBe(true);
+    expect(hasExplicitSelfieRequest('没看到批', '来张涩图')).toBe(true);
+
+    // Bot name "白虎姬" & normal words ("审批"/"批评"/"下面这段话") must NEVER false-trigger
+    expect(hasExplicitUserNsfwIntent('白虎姬发张日常自拍看看')).toBe(false);
+    expect(hasExplicitSelfieRequest('看看审批结果')).toBe(false);
+    expect(hasExplicitSelfieRequest('看看批评意见')).toBe(false);
+    expect(hasExplicitSelfieRequest('看看下面这段话')).toBe(false);
+    expect(hasExplicitSelfieRequest('小姬下面夹的好紧啊')).toBe(false);
+
+    // Exact #395 replay: "有没有掰开来的色图看看" -> 1 LLM call (skips planner refusal!), deterministic spread pussy tags
+    let llmCalls = 0;
+    const { db, aiSvc } = createSelfieTestHarness(async () => {
+      llmCalls++;
+      if (llmCalls > 1) {
+        return new Response(
+          JSON.stringify({
+            model: 'demo-llm',
+            choices: [
+              {
+                message: {
+                  content:
+                    'I cannot fulfill this request. The prompt asks to generate image generation tags depicting explicit sex.',
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          model: 'demo-llm',
+          choices: [
+            {
+              message: {
+                content:
+                  '唔……我红着脸仰躺在软垫上，把那双白嫩的长腿分开，手指轻轻拨开给你一个人看个清楚……',
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    try {
+      const res = await aiSvc.generateReply(
+        {
+          guildId: 'g_spec',
+          channelId: 'c_spec',
+          userId: 'u_vip',
+          userName: '王',
+          messageId: 'm_395_spread',
+          userContent: '有没有掰开来的色图看看',
+        },
+        'bot1',
+      );
+      expect(res.ok).toBe(true);
+      expect(llmCalls).toBe(1);
+      if (res.ok) {
+        expect(res.selfiePrompt?.framing).toBe('full');
+        expect(res.selfiePrompt?.aspectRatio).toBe('2:3');
+        expect(res.selfiePrompt?.nsfw).toBe(true);
+        expect(res.selfiePrompt?.spoiler).toBe(true);
+        expect(res.selfiePrompt?.prompt).toContain('spreading own pussy');
+        expect(res.selfiePrompt?.prompt).toContain('open pussy');
+        expect(res.selfiePrompt?.prompt).toContain('pink pussy');
+        expect(res.selfiePrompt?.prompt).toContain('hairless');
+        expect(res.selfiePrompt?.prompt).toContain('pussy focus');
+        expect(res.selfiePrompt?.prompt).not.toContain('cowboy shot');
+      }
+    } finally {
+      db.close();
+    }
+
+    // Verify local oc-presets.json if present has hairless pink pussy in costumeNsfw
+    const realPresetsPath = path.resolve(process.cwd(), 'data/ai-packs/oc-presets.json');
+    if (fs.existsSync(realPresetsPath)) {
+      const store = new AiOcPresetStore(realPresetsPath);
+      for (const profile of store.listProfiles()) {
+        expect(profile.costumeNsfw).toContain('bottomless');
+        expect(profile.costumeNsfw).toContain('pink pussy');
+        expect(profile.costumeNsfw).toContain('hairless');
+      }
     }
   });
 });

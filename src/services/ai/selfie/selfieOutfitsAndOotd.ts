@@ -397,72 +397,72 @@ export function filterConflictingGarmentGuardTerms(
 export function inferThemeCostumeFallback(userContent: string, nsfw: boolean): string | undefined {
   if (/兔女郎/.test(userContent)) {
     return nsfw
-      ? 'playboy bunny, bunny ears headband, bowtie collar, wrist cuffs, fishnet pantyhose, micro bunny leotard pulled down, topless, bare breasts, nipples'
+      ? 'playboy bunny, bunny ears headband, bowtie collar, wrist cuffs, open crotch fishnet pantyhose, micro bunny leotard pulled aside, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless'
       : 'playboy bunny, bunny ears headband, strapless velvet bunny leotard, bowtie collar, wrist cuffs, sheer pantyhose';
   }
   if (/女仆/.test(userContent)) {
     return nsfw
-      ? 'french maid, maid headdress, ribbon choker, open frilly apron, topless, bare breasts, nipples, garter stockings'
+      ? 'french maid, maid headdress, ribbon choker, open frilly apron, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, no panties, garter stockings'
       : 'classic maid dress, white frilly apron, maid headdress, ribbon choker, thighhighs';
   }
   if (/死库水/.test(userContent)) {
     return nsfw
-      ? 'school swimsuit pulled aside, topless, bare breasts, nipples, wet skin'
+      ? 'school swimsuit pulled aside, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, wet skin'
       : 'navy one-piece school swimsuit, bare shoulders, wet skin';
   }
   if (/比基尼|泳装|泳衣/.test(userContent)) {
     return nsfw
-      ? 'micro bikini untied, topless, bare breasts, nipples'
+      ? 'micro bikini untied, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, no panties'
       : 'halter bikini swimsuit, bare shoulders, midriff';
   }
   if (/旗袍/.test(userContent)) {
     return nsfw
-      ? 'unbuttoned high-slit qipao, topless, bare breasts, nipples, pelvic curtain'
+      ? 'unbuttoned high-slit qipao, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, no panties, pelvic curtain lifted'
       : 'fitted floral brocade qipao, mandarin collar, high side slit';
   }
   if (/护士/.test(userContent)) {
     return nsfw
-      ? 'unbuttoned nurse dress, nurse cap, topless, bare breasts, nipples, white stockings'
+      ? 'unbuttoned nurse dress open, nurse cap, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, no panties, white thighhigh stockings'
       : 'fitted white nurse uniform, nurse cap, white thighhighs';
   }
   if (/(?<![a-zA-Z])ol(?:装|制服)?|职业装|秘书装|包臀裙|西装套裙/i.test(userContent)) {
     return nsfw
-      ? 'unbuttoned white dress shirt open, black pencil mini skirt pushed up, sheer black pantyhose, topless, bare breasts, nipples'
+      ? 'unbuttoned white dress shirt open, black pencil mini skirt pushed up, torn open-crotch sheer black pantyhose, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, no panties'
       : 'fitted white collared dress shirt, black pencil mini skirt, sheer black pantyhose, black stiletto heels';
   }
   if (/体操服|运动服|瑜伽裤|健身服/.test(userContent)) {
     return nsfw
-      ? 'pulled-up athletic crop top, topless, bare breasts, nipples, tight yoga shorts'
+      ? 'pulled-up athletic crop top, yoga shorts pulled down, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, no panties'
       : 'sleeveless athletic crop top, high-waisted fitted yoga shorts, toned midriff, sneakers';
   }
   if (/巫女/.test(userContent)) {
     return nsfw
-      ? 'loosened white miko kosode off shoulders, crimson hakama untied, topless, bare breasts, nipples'
+      ? 'loosened white miko kosode off shoulders, crimson hakama untied and open, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, no panties'
       : 'traditional red and white miko shrine maiden attire, detached white sleeves, crimson hakama skirt, white tabi socks';
   }
   if (/修女/.test(userContent)) {
     return nsfw
-      ? 'open black nun habit, nun veil, topless, bare breasts, nipples, garter thighhigh stockings'
+      ? 'open black nun habit, nun veil, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, no panties, garter thighhigh stockings'
       : 'black and white gothic nun habit, nun veil, gold cross necklace, high side slit skirt, sheer thighhighs';
   }
   if (/晚礼服|礼服裙|抹胸裙/.test(userContent)) {
     return nsfw
-      ? 'strapless satin evening dress pulled down to waist, topless, bare breasts, nipples'
+      ? 'strapless satin evening dress pulled down, high slit open, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, no panties'
       : 'elegant strapless satin evening dress, bare shoulders, high side slit, long gloves';
   }
   if (/情趣内衣|蕾丝内衣|黑蕾丝内衣|白蕾丝内衣|内衣秀/.test(userContent)) {
     return nsfw
-      ? 'unfastened sheer black lace lingerie, open bra, topless, bare breasts, nipples, garter straps, sheer black stockings'
+      ? 'unfastened sheer black lace lingerie, open bra, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, no panties, garter straps, sheer black stockings'
       : 'delicate black floral lace bralette and matching lace trim shorts, sheer silk robe draped over shoulders, garter stockings';
   }
   if (/男友衬衫|大衬衫/.test(userContent)) {
     return nsfw
-      ? 'unbuttoned oversized white dress shirt completely open, topless, bare breasts, nipples, no bra, no panties'
+      ? 'unbuttoned oversized white dress shirt completely open, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, no bra, no panties'
       : 'oversized white button-up boyfriend shirt, bare shoulders, shirt hem covering hips, bare legs';
   }
   if (/猫娘/.test(userContent)) {
     return nsfw
-      ? 'black cat ears headband, bell ribbon choker, topless, bare breasts, nipples, cat tail ornament, thighhighs'
+      ? 'black cat ears headband, bell ribbon choker, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, no panties, cat tail ornament, thighhighs'
       : 'black cat ears headband, bell ribbon choker, frilly off-shoulder crop top, pleated mini skirt, cat tail ornament, thighhighs';
   }
   return undefined;
