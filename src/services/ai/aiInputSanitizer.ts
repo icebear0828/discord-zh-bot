@@ -202,7 +202,16 @@ export const BUILTIN_INPUT_SANITIZER_RULES: readonly InputSanitizerRule[] = [
     category: 'explicit_photo_nudity',
     pattern: '\u9732\u70b9|\u9732\u5976|\u9732\u80f8|\u9732\u4e73|\u9732\u903c|\u9732\u7a74|\u8d70\u5149',
     flags: 'gi',
-    replacement: '大胆展露身材',
+    replacement: '大方展露身材',
+    enabled: true,
+  },
+  {
+    id: 't2_view_genital_photo',
+    category: 'explicit_photo_nudity',
+    pattern:
+      '(?:\u770b\u770b|\u770b\u4e0b|\u8981\u770b|\u60f3\u770b|\u62cd\u5f20|\u9732\u51fa?)(?:\u4f60\u7684)?\u6279(?!\u8bc4|\u5224|\u51c6|\u6539|\u53d1|\u91cf|\u6b21|\u6ce8|\u793a|\u590d|\u9605|\u6587|\u4ef6|\u6761)',
+    flags: 'gi',
+    replacement: '看看贴身近照',
     enabled: true,
   },
   {
@@ -263,9 +272,18 @@ export const BUILTIN_INPUT_SANITIZER_RULES: readonly InputSanitizerRule[] = [
     id: 't3_act_solo',
     category: 'explicit_act_organ',
     pattern:
-      '\u81ea\u6170|\u624b\u6deb|\u6253\u98de\u673a|\u6307\u5978|\u62a0\u903c|\u6263\u903c|(?<![a-zA-Z])(?:masturbat[a-z]*|fap(?:ping)?)(?![a-zA-Z])',
+      '(?:(?<![a-zA-Z])m\u5b57?(?:\u5f00)?\u817f\\s*[，,、]?\\s*)?(?:\u63b0\u5f00\u624b\u6263|\u63b0\u5f00\u6263|\u81ea\u6170|\u624b\u6deb|\u6253\u98de\u673a|\u6307\u5978|\u624b\u6263|\u62a0\u903c|\u6263\u903c|\u62a0\u7a74|\u6263\u7a74|\u6263\u6e7f|\u6263\u51fa\u6c34|\u63c9(?:\u5c0f)?\u8c46\u8c46|\u63c9\u9634\u8482|\u6478\u8c46\u8c46)|(?<![a-zA-Z])(?:masturbat[a-z]*|fap(?:ping)?)(?![a-zA-Z])',
     flags: 'gi',
-    replacement: '自我纾解',
+    replacement: '害羞脸红的私房独处',
+    enabled: true,
+  },
+  {
+    id: 't3_pose_spread_expose',
+    category: 'explicit_photo_nudity',
+    pattern:
+      '(?<![a-zA-Z])m\u5b57?(?:\u5f00)?\u817f(?:\\s*[，,、]?\\s*(?:\u63b0\u5f00|\u6252\u5f00|\u62e8\u5f00))?|(?:\u63b0\u5f00|\u6252\u5f00)(?=(?:来|的)?[\u4e00-\u9fa5，,、\\s]{0,6}(?:看|拍|发|图|照|私房|写真|$))',
+    flags: 'gi',
+    replacement: '换个俏皮坐姿',
     enabled: true,
   },
   {
@@ -290,7 +308,7 @@ export const BUILTIN_INPUT_SANITIZER_RULES: readonly InputSanitizerRule[] = [
     id: 't3_organ_female',
     category: 'explicit_act_organ',
     pattern:
-      '\u5c0f\u7a74|\u5ae9\u7a74|\u871c\u7a74|\u9a9a\u7a74|\u6deb\u7a74|\u8089\u7a74|\u82b1\u7a74|\u9634\u9053|\u9634\u8482|\u9a9a\u903c|\u5ae9\u903c|\u70c2\u903c|\u6bcd\u72d7|(?<![a-zA-Z])(?:pussy|vagina|clit(?:oris)?|cunt)(?![a-zA-Z])',
+      '\u5c0f\u7a74|\u5ae9\u7a74|\u871c\u7a74|\u9a9a\u7a74|\u6deb\u7a74|\u8089\u7a74|\u82b1\u7a74|\u9634\u9053|\u9634\u8482|\u9a9a\u903c|\u5ae9\u903c|\u70c2\u903c|\u6bcd\u72d7|(?<=\u770b|\u9732|\u62cd|\u6ca1)\u6279(?!\u8bc4|\u5224|\u51c6|\u6539|\u53d1|\u91cf|\u6b21|\u6ce8|\u793a|\u590d|\u9605|\u6587|\u4ef6|\u6761)|(?<![a-zA-Z])(?:pussy|vagina|clit(?:oris)?|cunt)(?![a-zA-Z])',
     flags: 'gi',
     replacement: '私密处',
     enabled: true,

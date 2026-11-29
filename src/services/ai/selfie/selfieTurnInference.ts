@@ -59,7 +59,7 @@ const RESHOOT_OR_MISSING_PART_RE = new RegExp(
 );
 
 const FOLLOWUP_SELFIE_RE = new RegExp(
-  `(?:再来一?[张套份组个]|再拍一?[张套个]?|再发一?[张套个]?|再生一?[张套个]?|换个(?:角度|姿势|动作|衣服|穿搭|造型|风格)|换一?[套身](?:衣服|再来|拍)?|重新拍|(?:换|穿)(?:成|上|条|双|件|身|套)?${GARMENT_TRIGGER_NOUN_SOURCE}|脱掉?(?:袜子|丝袜|黑丝|白丝|鞋袜)|光脚|赤足|${RESHOOT_OR_MISSING_PART_RE.source})`,
+  `(?:再来一?[张套份组个]|再拍一?[张套个]?|再发一?[张套个]?|再生一?[张套个]?|换个(?:角度|姿势|动作|衣服|穿搭|造型|风格)|换一?[套身](?:衣服|再来|拍)?|重新拍|(?:换|穿)(?:成|上|条|双|件|身|套)?${GARMENT_TRIGGER_NOUN_SOURCE}|脱掉?(?:袜子|丝袜|黑丝|白丝|鞋袜)|光脚|赤足|M字?(?:开)?腿|掰开|拨开|扒开|手扣|扣逼|抠逼|扣穴|抠穴|自慰|揉(?:小)?豆豆|${RESHOOT_OR_MISSING_PART_RE.source})`,
   'u',
 );
 
@@ -397,6 +397,18 @@ export function inferOcSelfieSpecFromTurn(params: {
       ...recentContextTurns.map((t) => ({ text: t, source: 'history' as const })),
     ];
 
+    const baseReferenceCostume = nsfw
+      ? (activeOutfit?.costumeNsfw || oc.costumeNsfw || '')
+      : (activeOutfit?.costumeFull || oc.costumeFull || '');
+    const baseHasWhiteLegwear =
+      /\bwhite\s+(?:[\w-]+\s+)*(?:thighhighs?|stockings?|socks?|tights|pantyhose)\b/i.test(
+        baseReferenceCostume,
+      );
+    const baseHasBlackLegwear =
+      /\bblack\s+(?:[\w-]+\s+)*(?:thighhighs?|stockings?|socks?|tights|pantyhose)\b/i.test(
+        baseReferenceCostume,
+      );
+
     for (const cand of candidates) {
       if (cand.source === 'history' && !EXPLICIT_OUTFIT_CHANGE_ACTION_RE.test(cand.text)) {
         continue;
@@ -424,6 +436,14 @@ export function inferOcSelfieSpecFromTurn(params: {
       if (!garmentMods.legwear && !garmentMods.footwear && !garmentMods.barefoot) {
         const mods = inferGarmentModsFromText(cand.text);
         if (mods.legwear || mods.footwear || mods.barefoot) {
+          if (cand.source === 'reply' && mods.legwear && !mods.barefoot) {
+            const replyMentionsExplicitTights = /(?:连裤袜|裤袜|开裆)/.test(cand.text);
+            const isSameWhite = baseHasWhiteLegwear && /\bwhite\b/i.test(mods.legwear);
+            const isSameBlack = baseHasBlackLegwear && /\bblack\b/i.test(mods.legwear);
+            if (!replyMentionsExplicitTights && (isSameWhite || isSameBlack)) {
+              continue;
+            }
+          }
           garmentMods = mods;
         }
       }
@@ -523,7 +543,7 @@ export function buildOcChatStatusPrompt(params: {
   ];
   if (photoRequested) {
     lines.push(
-      '- 当前群友正在向你索要照片或表情包（你的相机与独立生图模块当前已完全就绪，并会自动同步群友点名或上下文刚换好的服装/丝袜出图）：请按你的人设与对该群友的态度自然回复 1~3 句中文（愿意配合就自然答应，拒绝发照或只肯发单人照不肯拍双人照就直接口头表明；无需输出任何英文提示词或生图标签，照片由独立生图模块自动生成附上）。',
+      '- 当前群友想看你的随手自拍或表情（相机快门已就绪）：请按你的人设与对该群友的态度自然回复 1~3 句中文（愿意配合就自然答应，拒绝或只肯单人出镜不肯双人同框就直接口头表明；无需在正文输出任何英文提示词或生图标签）。',
     );
   } else if (!autoChannelMode) {
     lines.push(

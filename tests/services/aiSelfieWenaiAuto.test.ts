@@ -272,7 +272,7 @@ describe('NAI V5 anti-thigh-crop guardrails & #文爱区 auto-selfie channel mod
       assistantReply: '这次把手拿开，膝盖往两边分开让你看个够~',
       allowNsfw: true,
     });
-    expect(lowerFollowupSpec?.framing).toBe('lower');
+    expect(lowerFollowupSpec?.framing).toBe('full');
     expect(lowerFollowupSpec?.nsfw).toBe(true);
 
     // 2. Slang "涩图呢，无图言屌." & "图来，涩图发我" skip Sidecar Shot Planner (1 LLM call) and compile weighted head-to-toe full body + UC anti-crop

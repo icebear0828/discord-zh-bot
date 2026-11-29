@@ -125,18 +125,9 @@ export function inferRoleplayAutoSceneTraits(params: {
       partnerActionOverride = fields.partnerAction;
       sentenceOverride = fields.sentence;
     } else if (!duo && RP_ASS_CLOSEUP_RE.test(fullCorpus)) {
-      framingOverride = 'lower';
-      actionOverride =
-        'from behind, kneeling upright on rumpled sheets, arched lower back, spinal groove, slender waist, wide hips, thighs slightly apart, ass focus, hip focus, bare ass, hands out of frame, 1.3::pussy from behind, pink pussy::, hairless, uncensored';
-      sentenceOverride =
-        'Close-up framing from behind with her slender arched lower back and spinal groove extending cleanly from the top edge of the frame down to her plump bare ass, parted thighs, and glistening hairless pink pussy with hands out of frame,';
+      pose = 'full_nsfw_p092';
     } else if (!duo && RP_SOLO_GENITAL_CLOSEUP_RE.test(fullCorpus)) {
-      framingOverride = 'lower';
-      angleOverride = 'front';
-      actionOverride =
-        'sitting reclined on rumpled sheets, 1.3::m legs, knees bent wide apart, spreading own pussy::, both hands reaching from sides, slender fingers parting labia wide open, slender waist, navel, crotch focus, pussy focus, 1.35::open pussy, pink pussy, pussy juice::, clitoris, hairless, uncensored';
-      sentenceOverride =
-        'Close-up framing on rumpled sheets with her slender waist and navel at the top edge of the frame and both knees parted wide apart, as both hands reach in cleanly from either side to part and present her glistening smooth hairless pink pussy wide open,';
+      pose = 'nsfw_spread';
     }
   }
 

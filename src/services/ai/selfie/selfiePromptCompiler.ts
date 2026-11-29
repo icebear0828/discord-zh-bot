@@ -188,12 +188,13 @@ export function compileOcSelfiePrompt(params: {
         }
       : inferGarmentModsFromText(userContent);
   const isLowerCloseUp = framing === 'lower';
-  const lowerPantyMode = isLowerCloseUp
-    ? resolveLowerPantyMode(effectiveIntentText, effectiveNsfw)
-    : 'none';
+  const shotPantyMode =
+    isLowerCloseUp || framing === 'full'
+      ? resolveLowerPantyMode(effectiveIntentText, effectiveNsfw)
+      : 'none';
   const effectiveGarmentMods =
     effectiveNsfw &&
-    lowerPantyMode !== 'panties' &&
+    shotPantyMode !== 'panties' &&
     rawGarmentMods.legwear &&
     /\b(?:pantyhose|tights)\b/i.test(rawGarmentMods.legwear) &&
     !/\b(?:torn|ripped|crotchless|open\s+crotch)\b/i.test(rawGarmentMods.legwear)
@@ -207,19 +208,25 @@ export function compileOcSelfiePrompt(params: {
     effectiveNsfw && !isLowerCloseUp && /\b(?:topless|bare\s+breasts?)\b/i.test(selectedCostumeLine);
   const hasExplicitBottomlessCue =
     effectiveNsfw &&
-    lowerPantyMode !== 'panties' &&
+    shotPantyMode !== 'panties' &&
     (framing === 'full' || framing === 'upper' || isLowerCloseUp) &&
     /\b(?:bottomless|pussy|completely\s+nude|no\s+panties)\b/i.test(selectedCostumeLine);
 
   const effectiveCharAppearance = isLowerCloseUp
     ? buildLowerBodyCharacterAppearance(effectiveAppearance, effectiveNsfw)
     : effectiveAppearance;
+  const fullWithPantiesAsideCostume =
+    !isLowerCloseUp && shotPantyMode === 'aside'
+      ? ensureTrailingComma(
+          `${selectedCostumeLine.replace(/,?\s*\bno\s+panties\b/gi, '').replace(/,+\s*$/, '')}, white lace panties pulled aside, panties aside`,
+        )
+      : selectedCostumeLine;
   const effectiveCharCostume = isLowerCloseUp
     ? buildLowerBodyCostumeLine(selectedCostumeLine, effectiveNsfw, {
-        pantyMode: lowerPantyMode,
+        pantyMode: shotPantyMode,
         sfwFallbackCostumeLine: sfwUpperCostumeForLower,
       })
-    : selectedCostumeLine;
+    : fullWithPantiesAsideCostume;
   const primaryCharCaption = `${effectiveCharAppearance}\n${effectiveCharCostume}`.trim();
   const charCaptions: NaiCharCaption[] = [{ char_caption: primaryCharCaption }];
 
@@ -340,7 +347,7 @@ export function compileOcSelfiePrompt(params: {
 
   const styleTagsMap: Record<OcSelfieStyle, string> = {
     anime: isLowerCloseUp
-      ? 'warm directional lighting, soft golden rim lighting, luminous dewy skin luster, soft subsurface scattering, sharp focus'
+      ? 'warm directional lighting, soft golden rim lighting, luminous dewy skin luster, sharp focus'
       : 'warm directional lighting, soft golden rim lighting, detailed eyes, luminous skin luster, sharp focus',
     watercolor:
       'soft diffused daylight, watercolor (medium), traditional media, delicate ink outlines, soft watercolor wash, visible cold-press paper texture, bleeding pigment edges',
@@ -467,16 +474,26 @@ export function compileOcSelfiePrompt(params: {
     }
     neg15Terms.push(`animal ears on ${subjectGender}`, `tail on ${subjectGender}`);
   }
+  const intentionalCrotchHandPlay =
+    /\b(?:spreading\s+own\s+pussy|spreading\s+pussy|parting\s+labia|fingering|masturbat\w*|rubbing\s+clitoris|panties\s+aside|pulling\s+(?:white\s+)?lace\s+panties)\b/i.test(
+      combinedActionCue,
+    );
   if (effectiveNsfw && !usingCustomOutfit) {
-    const undressNegTerms =
-      lowerPantyMode === 'panties'
+    let undressNegTerms =
+      shotPantyMode === 'panties'
         ? NSFW_UNDRESS_NEG15_TERMS.replace(
             /,\s*(?:skirt|panties|shorts|underwear)\b/gi,
             '',
           )
-        : lowerPantyMode === 'aside'
+        : shotPantyMode === 'aside'
           ? NSFW_UNDRESS_NEG15_TERMS.replace(/,\s*(?:panties|underwear)\b/gi, '')
           : NSFW_UNDRESS_NEG15_TERMS;
+    if (intentionalCrotchHandPlay) {
+      undressNegTerms = undressNegTerms.replace(
+        /,\s*(?:covering\s+crotch|hands\s+covering\s+crotch)\b/gi,
+        '',
+      );
+    }
     neg15Terms.push(undressNegTerms);
   }
   if (effectiveNsfw) {

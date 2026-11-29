@@ -219,7 +219,7 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
     expect(pantyCompiled.charCaptions[0]?.char_caption).not.toContain('no panties');
     expect(pantyCompiled.prompt).not.toMatch(/-1\.5::[^:]*\bpanties\b[^:]*::/);
 
-    // Panties pulled aside to show hairless pussy
+    // Panties pulled aside to show hairless pussy -> Plan A full-character foreshortened perspective (keeps face, hair & ribbon bows while pulling panties aside in foreground)
     const asideSpec = inferOcSelfieSpecFromTurn({
       oc: TEST_OC,
       activeOutfit: CAMELLIA_OUTFIT,
@@ -227,7 +227,7 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
       assistantReply: '手指轻轻把蕾丝边拨开露出来给你看……',
       allowNsfw: true,
     });
-    expect(asideSpec?.framing).toBe('lower');
+    expect(asideSpec?.framing).toBe('full');
     const asideCompiled = compileOcSelfiePrompt({
       oc: TEST_OC,
       activeOutfit: CAMELLIA_OUTFIT,
@@ -235,42 +235,62 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
       userContent: '把内裤拨到一边看看你的白虎小穴特写',
       allowNsfw: true,
     });
+    expect(asideCompiled.framing).toBe('full');
     expect(asideCompiled.prompt).toContain('panties aside');
     expect(asideCompiled.prompt).toContain('pink pussy');
     expect(asideCompiled.prompt).not.toMatch(/-1\.5::[^:]*\bpanties\b[^:]*::/);
+    expect(asideCompiled.prompt).not.toMatch(/-1\.5::[^:]*\bhands covering crotch\b[^:]*::/);
   });
 
-  it('compiles clean solo open-pussy, two-hand spread-pussy, and waist-connected ass close-ups without stray hand blobs or angle conflicts', () => {
-    // 1. Open pussy without hand spreading ("我要看批") -> hands out of frame + negative hands guard + matching thighhighs
+  it('routes solo R18 genital, M-legs spread, and M-legs fingering ("看看批 / M腿，掰开 / M掰开手扣") to Plan A full-character foreshortened poses while preserving signature thighhighs against Bot reply "白丝"', () => {
+    // 1. Replay exact #441 bug: user says "看看批", Bot replies "腿上的蝴蝶结白丝袜还留着" ->
+    // MUST stay `full` (Plan A with face, breasts, hair & foreground open pussy) AND MUST keep `white thighhighs with small crimson ribbon bows` (NEVER clobber into `white tights` / `pantyhose`!)
     const openSpec = inferOcSelfieSpecFromTurn({
       oc: TEST_OC,
       activeOutfit: CAMELLIA_OUTFIT,
-      userContent: '我要看批',
-      assistantReply: '乖乖把腿分开拍给你看……',
+      userContent: '看看批',
+      assistantReply:
+        '唔……连水手服都让人家全脱光了，就剩脖子上的金扣红绳和腿上的蝴蝶结白丝袜还留着，跪在床单上拍给你看哦～',
       allowNsfw: true,
     });
-    expect(openSpec?.framing).toBe('lower');
+    expect(openSpec?.framing).toBe('full');
+    expect(openSpec?.nsfw).toBe(true);
+    expect(openSpec?.legwear).toBeUndefined();
+
     const openCompiled = compileOcSelfiePrompt({
       oc: TEST_OC,
       activeOutfit: CAMELLIA_OUTFIT,
       spec: openSpec!,
-      userContent: '我要看批',
+      userContent: '看看批',
       allowNsfw: true,
     });
-    expect(openCompiled.prompt).toContain('hands out of frame');
-    expect(openCompiled.prompt).not.toContain('headboard');
-    expect(openCompiled.prompt).toMatch(/-1\.5::[^:]*\bhands\b[^:]*::/);
-    expect(openCompiled.charCaptions[0]?.char_caption).toContain('matching thighhighs');
+    expect(openCompiled.framing).toBe('full');
+    expect(openCompiled.poseId).toMatch(/^full_nsfw_p0(?:87|88|89|90)$/);
+    expect(openCompiled.prompt).toContain('1.3::full body, head to toe::');
+    expect(openCompiled.prompt).toContain('foreshortening');
+    expect(openCompiled.prompt).toContain('open pussy');
+    expect(openCompiled.prompt).toContain('detailed eyes');
+    expect(openCompiled.prompt).not.toContain('soft subsurface scattering');
+    const openChar1 = openCompiled.charCaptions[0]?.char_caption ?? '';
+    expect(openChar1).toContain('silver-white hair');
+    expect(openChar1).toContain('crimson-red eyes');
+    expect(openChar1).toContain('bare breasts');
+    expect(openChar1).toContain('white thighhighs with small crimson ribbon bows');
+    expect(openChar1).not.toContain('pantyhose');
+    expect(openChar1).not.toContain('white tights');
 
-    // 2. Explicit spread pussy ("有没有掰开来的色图看看") -> two-sided finger parting + navel/waist grounding
+    // 2. Explicit spread pussy ("有没有掰开来的色图看看" & follow-up "M腿，掰开") -> Plan A full-character spread pose + NO `-1.5::hands covering crotch::` conflict!
+    expect(
+      hasExplicitSelfieRequest('M腿，掰开', '看看批', ['这可是专门给冰哥验收的零遮挡特写，快看看合不合心意']),
+    ).toBe(true);
     const spreadSpec = inferOcSelfieSpecFromTurn({
       oc: TEST_OC,
       activeOutfit: CAMELLIA_OUTFIT,
       userContent: '有没有掰开来的色图看看',
-      assistantReply: '只把镜头怼近拍给你一个人看清楚哦……',
+      assistantReply: '乖乖仰躺在床单上折成M字腿，用手指轻轻往两边拨开给你看清楚哦……',
       allowNsfw: true,
     });
-    expect(spreadSpec?.framing).toBe('lower');
+    expect(spreadSpec?.framing).toBe('full');
     expect(spreadSpec?.nsfw).toBe(true);
 
     const spreadCompiled = compileOcSelfiePrompt({
@@ -280,24 +300,61 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
       userContent: '有没有掰开来的色图看看',
       allowNsfw: true,
     });
-    expect(spreadCompiled.framing).toBe('lower');
-    expect(spreadCompiled.prompt).toContain('1.35::lower body, close-up::');
+    expect(spreadCompiled.framing).toBe('full');
+    expect(spreadCompiled.poseId).toMatch(/^full_nsfw_p0(?:85|86|93)$/);
     expect(spreadCompiled.prompt).toContain('spreading own pussy');
-    expect(spreadCompiled.prompt).toContain('pussy focus');
-    expect(spreadCompiled.prompt).toContain('navel');
-    // Must NOT inject topless/nipples or detailed eyes into lower close-up!
-    expect(spreadCompiled.prompt).not.toContain('bare breasts');
-    expect(spreadCompiled.prompt).not.toContain('nipples');
-    expect(spreadCompiled.prompt).not.toContain('detailed eyes');
+    expect(spreadCompiled.prompt).toContain('foreshortening');
+    expect(spreadCompiled.prompt).not.toMatch(/-1\.5::[^:]*\bhands covering crotch\b[^:]*::/);
     const spreadChar1 = spreadCompiled.charCaptions[0]?.char_caption ?? '';
-    expect(spreadChar1).not.toContain('bare breasts');
-    expect(spreadChar1).not.toContain('throat');
+    expect(spreadChar1).toContain('bare breasts');
     expect(spreadChar1).toContain('pink pussy');
-    expect(spreadChar1).toContain('hairless');
-    expect(spreadChar1).toContain('white thighhighs');
-    expect(spreadChar1).toContain('matching thighhighs');
+    expect(spreadChar1).toContain('white thighhighs with small crimson ribbon bows');
 
-    // 3. Ass close-up -> preserves arched lower back + slender waist, suppresses stray hands, and avoids conflicting `from behind` + `three-quarter view`
+    // 3. Solo M-legs spread + fingering / masturbation ("来张M掰开手扣的色图" / "自慰扣逼拍张照看看") -> hits dedicated `nsfw_masturbate` catalog poses!
+    expect(hasExplicitSelfieRequest('来张M掰开手扣的图')).toBe(true);
+    expect(hasExplicitSelfieRequest('拍张自己手扣自慰的照片看看')).toBe(true);
+    const fingerSpec = inferOcSelfieSpecFromTurn({
+      oc: TEST_OC,
+      activeOutfit: CAMELLIA_OUTFIT,
+      userContent: '来张M掰开手扣的图',
+      assistantReply: '羞死人了……一边掰开一边用手指自己弄给你看……',
+      allowNsfw: true,
+    });
+    expect(fingerSpec?.framing).toBe('full');
+    expect(fingerSpec?.nsfw).toBe(true);
+    const fingerCompiled = compileOcSelfiePrompt({
+      oc: TEST_OC,
+      activeOutfit: CAMELLIA_OUTFIT,
+      spec: fingerSpec!,
+      userContent: '来张M掰开手扣的图',
+      allowNsfw: true,
+    });
+    expect(fingerCompiled.framing).toBe('full');
+    expect(fingerCompiled.poseId).toBe('full_nsfw_p081');
+    expect(fingerCompiled.prompt).toContain('fingering own pussy');
+    expect(fingerCompiled.prompt).toContain('m legs');
+    expect(fingerCompiled.prompt).not.toMatch(/-1\.5::[^:]*\bhands covering crotch\b[^:]*::/);
+
+    // Generic masturbation request rotates across `nsfw_masturbate` pool
+    const masturbateSpec = inferOcSelfieSpecFromTurn({
+      oc: TEST_OC,
+      activeOutfit: CAMELLIA_OUTFIT,
+      userContent: '拍张自己扣逼自慰的照片看看',
+      assistantReply: '手指都湿透了……拍给你看就是了嘛……',
+      allowNsfw: true,
+    });
+    const masturbateCompiled = compileOcSelfiePrompt({
+      oc: TEST_OC,
+      activeOutfit: CAMELLIA_OUTFIT,
+      spec: masturbateSpec!,
+      userContent: '拍张自己扣逼自慰的照片看看',
+      allowNsfw: true,
+    });
+    expect(masturbateCompiled.framing).toBe('full');
+    expect(masturbateCompiled.poseId).toMatch(/^full_nsfw_p08[1-4]$/);
+    expect(masturbateCompiled.prompt).toMatch(/\b(?:fingering|masturbation|rubbing clitoris)\b/);
+
+    // 4. Solo ass showcase ("来张翘臀屁股特写涩图") -> Plan A full-character cat-arch rear lookback pose; pure headless macro ("只拍下半身不露脸看看批") still supports `lower`
     const assSpec = inferOcSelfieSpecFromTurn({
       oc: TEST_OC,
       activeOutfit: CAMELLIA_OUTFIT,
@@ -305,7 +362,7 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
       assistantReply: '转过身撅起来拍给你看~',
       allowNsfw: true,
     });
-    expect(assSpec?.framing).toBe('lower');
+    expect(assSpec?.framing).toBe('full');
     const assCompiled = compileOcSelfiePrompt({
       oc: TEST_OC,
       activeOutfit: CAMELLIA_OUTFIT,
@@ -313,12 +370,20 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
       userContent: '来张翘臀屁股特写涩图',
       allowNsfw: true,
     });
-    expect(assCompiled.framing).toBe('lower');
+    expect(assCompiled.framing).toBe('full');
+    expect(assCompiled.poseId).toBe('full_nsfw_p092');
     expect(assCompiled.prompt).toContain('ass focus');
-    expect(assCompiled.prompt).toContain('arched lower back');
-    expect(assCompiled.prompt).toContain('from behind');
-    expect(assCompiled.prompt).not.toContain('three-quarter view');
-    expect(assCompiled.prompt).toMatch(/-1\.5::[^:]*\bhands\b[^:]*::/);
+    expect(assCompiled.prompt).toContain('pussy from behind');
+    expect(assCompiled.prompt).toContain('looking back over shoulder');
+
+    const explicitHeadlessMacroSpec = inferOcSelfieSpecFromTurn({
+      oc: TEST_OC,
+      activeOutfit: CAMELLIA_OUTFIT,
+      userContent: '只拍下半身不露脸看看批',
+      assistantReply: '只把镜头对准下面拍局部给你看……',
+      allowNsfw: true,
+    });
+    expect(explicitHeadlessMacroSpec?.framing).toBe('lower');
   });
 
   it('distinguishes missionary (overhead POV), cowgirl (low-angle POV), and doggystyle (from-behind POV) coupling close-ups in both #文爱区 and normal channels', () => {
@@ -393,7 +458,7 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
     expect(rearDuoCompiled.prompt).toContain('from behind');
     expect(rearDuoCompiled.prompt).not.toContain('three-quarter view');
 
-    // 4. Solo spreading legs in #文爱区 -> solo lower close-up
+    // 4. Solo spreading legs in #文爱区 -> Plan A full-character spread pose (not headless lower slab!)
     const soloSpreadRpSpec = inferOcSelfieSpecFromTurn({
       oc: TEST_OC,
       activeOutfit: CAMELLIA_OUTFIT,
@@ -402,7 +467,7 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
       allowNsfw: true,
       autoChannelMode: true,
     });
-    expect(soloSpreadRpSpec?.framing).toBe('lower');
+    expect(soloSpreadRpSpec?.framing).toBe('full');
     expect(soloSpreadRpSpec?.duo).toBeFalsy();
     expect(soloSpreadRpSpec?.nsfw).toBe(true);
   });
@@ -520,7 +585,7 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
       allowNsfw: true,
       autoChannelMode: false,
     });
-    expect(missingPussyFollowupSpec?.framing).toBe('lower');
+    expect(missingPussyFollowupSpec?.framing).toBe('full');
     expect(missingPussyFollowupSpec?.nsfw).toBe(true);
     const missingPussyCompiled = compileOcSelfiePrompt({
       oc: TEST_OC,

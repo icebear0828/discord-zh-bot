@@ -244,13 +244,19 @@ const LEGWEAR_RULES: readonly LegwearPatternRule[] = [
   },
   {
     regex:
-      /(?<!脱掉?|扒下?|褪下?|不穿|不要)(?:吊带白丝|白丝吊袜带|白丝大腿袜|白丝过膝袜|白色过膝袜|白色长筒袜)/gu,
+      /(?:撕破|撕开|扯破|扯开|开裆|破洞|战损)[\p{L}]{0,4}白丝|白丝[\p{L}]{0,4}(?:撕破|撕开|扯破|扯开|开裆|破洞)/gu,
+    legwear: 'crotchless sheer white pantyhose',
+    barefoot: false,
+  },
+  {
+    regex:
+      /(?<!脱掉?|扒下?|褪下?|不穿|不要)(?:吊带白丝|白丝吊袜带|蝴蝶结白丝(?:袜)?|白丝大腿袜|白丝过膝袜|白色过膝袜|白色长筒袜|白丝长筒袜|白及膝袜)/gu,
     legwear: 'sheer white lace-top thighhigh stockings',
     barefoot: false,
   },
   {
     regex: /(?<!脱掉?|扒下?|褪下?|不穿|不要)(?:超薄白丝|白丝连裤袜|白色丝袜|白色连裤袜|白丝)/gu,
-    legwear: 'sheer white pantyhose, white tights',
+    legwear: 'sheer white pantyhose',
     barefoot: false,
   },
   {

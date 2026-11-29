@@ -72,6 +72,16 @@ describe('aiInputSanitizer: deterministic input-only softening', () => {
     expect(sanitizeLlmInputText(W_SHE_MOUTH)).toBe('轻抚小姬的发顶 亲密释放');
     expect(sanitizeLlmInputText(W_GEIWOKOU)).toBe('你不是在口头伺候吗');
     expect(sanitizeLlmInputText(W_KOUBAO_SILK)).toBe('口头伺候，亲密释放之后亲密释放');
+
+    // Solo spread / fingering / colloquial genital photo requests softened for chat LLM while preserving normal words ("审批/批评")
+    const W_M_SPREAD_FINGER = '来张M腿， \u63b0\u5f00\u624b\u6263的图，\u770b\u770b\u6279，\u63c9\u8c46\u8c46';
+    const softenedPose = sanitizeLlmInputText(W_M_SPREAD_FINGER);
+    expect(softenedPose).not.toContain('\u63b0\u5f00');
+    expect(softenedPose).not.toContain('\u624b\u6263');
+    expect(softenedPose).not.toContain('\u770b\u6279');
+    expect(softenedPose).not.toContain('\u63c9\u8c46\u8c46');
+    expect(sanitizeLlmInputText('M腿， \u63b0\u5f00')).toBe('换个俏皮坐姿');
+    expect(sanitizeLlmInputText('看看审批结果和批评意见')).toBe('看看审批结果和批评意见');
   });
 
   it('protects server-specific terms, everyday slang, Discord mentions, URLs, and code fences', () => {

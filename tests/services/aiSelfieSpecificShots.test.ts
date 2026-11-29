@@ -962,17 +962,19 @@ describe('OC selfie Slice 3: full-body default framing & deterministic hairless 
       expect(res.ok).toBe(true);
       expect(llmCalls).toBe(1);
       if (res.ok) {
-        expect(res.selfiePrompt?.framing).toBe('lower');
+        expect(res.selfiePrompt?.framing).toBe('full');
         expect(res.selfiePrompt?.aspectRatio).toBe('2:3');
         expect(res.selfiePrompt?.nsfw).toBe(true);
         expect(res.selfiePrompt?.spoiler).toBe(true);
-        expect(res.selfiePrompt?.prompt).toContain('1.35::lower body, close-up::');
+        expect(res.selfiePrompt?.prompt).toContain('1.3::full body, head to toe::');
+        expect(res.selfiePrompt?.prompt).toContain('foreshortening');
         expect(res.selfiePrompt?.prompt).toContain('spreading own pussy');
         expect(res.selfiePrompt?.prompt).toContain('open pussy');
         expect(res.selfiePrompt?.prompt).toContain('pink pussy');
         expect(res.selfiePrompt?.prompt).toContain('hairless');
         expect(res.selfiePrompt?.prompt).toContain('pussy focus');
         expect(res.selfiePrompt?.prompt).not.toContain('cowboy shot');
+        expect(res.selfiePrompt?.prompt).not.toMatch(/-1\.5::[^:]*\bhands covering crotch\b[^:]*::/);
       }
 
       // Explicit "全身" override keeps `full` framing even on spread-pussy request

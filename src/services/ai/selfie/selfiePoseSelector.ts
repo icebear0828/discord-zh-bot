@@ -119,8 +119,21 @@ export function selectCatalogPose(params: {
     if (exactId) return { pose: exactId, matchKind: 'id' };
   }
 
-  // 2. Direct Chinese keyword match in userContent (with LRU rotation when multiple poses share a keyword)
-  const keywordHits = findKeywordMatchedPoses(allowedPool, userContent);
+  // 2. Direct Chinese keyword match in userContent (preferring specialized sub-cluster first when requested, with LRU rotation on ties)
+  const isSpecializedNsfwCluster =
+    trimmedReq === 'nsfw_present' ||
+    trimmedReq === 'nsfw_spread' ||
+    trimmedReq === 'nsfw_masturbate';
+  const requestedClusterPool = isSpecializedNsfwCluster
+    ? allowedPool.filter((p) => p.cluster === trimmedReq)
+    : [];
+  const keywordHits =
+    requestedClusterPool.length > 0
+      ? (() => {
+          const clusterHits = findKeywordMatchedPoses(requestedClusterPool, userContent);
+          return clusterHits.length > 0 ? clusterHits : [];
+        })()
+      : findKeywordMatchedPoses(allowedPool, userContent);
   if (keywordHits.length === 1) {
     return { pose: keywordHits[0]!, matchKind: 'keyword' };
   }

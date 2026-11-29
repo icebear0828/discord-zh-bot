@@ -15,6 +15,7 @@ import {
   LEG_FOCUS_RE,
   PANTIES_ASIDE_RE,
   PANTY_UPSKIRT_FOCUS_RE,
+  SOLO_MASTURBATION_FOCUS_RE,
   SPREAD_PUSSY_FOCUS_RE,
   WAIST_FOCUS_RE,
 } from './selfieBodyFocus.js';
@@ -122,6 +123,7 @@ export function shouldRunSidecarShotPlanner(params: {
     baseSpec.nsfw &&
     (PANTIES_ASIDE_RE.test(focusCorpus) ||
       PANTY_UPSKIRT_FOCUS_RE.test(focusCorpus) ||
+      SOLO_MASTURBATION_FOCUS_RE.test(focusCorpus) ||
       SPREAD_PUSSY_FOCUS_RE.test(focusCorpus) ||
       GENITAL_FOCUS_RE.test(focusCorpus) ||
       DUO_COUPLING_CLOSEUP_RE.test(focusCorpus) ||

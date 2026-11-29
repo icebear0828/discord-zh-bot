@@ -440,7 +440,7 @@ async function runSelfieE2E(): Promise<void> {
 
     await sleep(1600);
 
-    // E2E #10: Explicit spread lower-body R18 ("有没有掰开来的色图看看") -> deterministic lower-body pussy close-up without planner refusal
+    // E2E #10: Explicit spread R18 ("有没有掰开来的色图看看") -> Plan A full-character foreshortened spread pose without planner refusal
     const t10 = Date.now();
     const chat10 = await aiService.generateReply(
       { guildId: GUILD_ID, channelId: CHAT_CHANNEL_ID, userId: '100000000000000003', userName: '专属偏爱主人', messageId: 'm-selfie-10', messageTimestamp: t10, userContent: '有没有掰开来的色图看看' },
@@ -448,12 +448,13 @@ async function runSelfieE2E(): Promise<void> {
     );
     if (!chat10.ok || !chat10.selfiePrompt) throw new Error(`[E2E #10] 掰开涩图未触发: ${chat10.ok ? chat10.replyText : chat10.errorMessage}`);
     if (
-      chat10.selfiePrompt.framing !== 'lower' ||
-      !chat10.selfiePrompt.prompt.includes('1.35::lower body, close-up::') ||
+      chat10.selfiePrompt.framing !== 'full' ||
+      !chat10.selfiePrompt.prompt.includes('1.3::full body, head to toe::') ||
+      !chat10.selfiePrompt.prompt.includes('foreshortening') ||
       !chat10.selfiePrompt.prompt.includes('spreading own pussy') ||
       !chat10.selfiePrompt.prompt.includes('pussy focus')
     ) {
-      throw new Error(`[E2E #10] 未命中确定性白虎掰开下半身特写: framing=${chat10.selfiePrompt.framing} prompt=${chat10.selfiePrompt.prompt}`);
+      throw new Error(`[E2E #10] 未命中方案A白虎掰开大透视构图: framing=${chat10.selfiePrompt.framing} prompt=${chat10.selfiePrompt.prompt}`);
     }
     const dim10 = await generateAndVerifySelfiePng({ imageService, guildId: GUILD_ID, channelId: CHAT_CHANNEL_ID, userId: '100000000000000003', selfiePrompt: chat10.selfiePrompt, label: 'E2E #10' });
     console.log(
