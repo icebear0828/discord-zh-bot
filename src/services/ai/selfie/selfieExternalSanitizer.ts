@@ -27,6 +27,9 @@ export function sanitizeStoredAiSelfieConfig(raw: unknown): AiSelfieConfig {
 
   const enabled =
     typeof raw['enabled'] === 'boolean' ? raw['enabled'] : DEFAULT_AI_SELFIE_CONFIG.enabled;
+  const rawModelOverride =
+    typeof raw['modelOverride'] === 'string' ? raw['modelOverride'].trim().slice(0, 120) : '';
+  const modelOverride = rawModelOverride ? rawModelOverride : null;
   const rawPreset = typeof raw['ocPreset'] === 'string' ? raw['ocPreset'].trim() : '';
   const ocPreset: AiOcPresetKey =
     rawPreset === 'auto' || rawPreset === 'custom' || VALID_OC_PRESET_ID_RE.test(rawPreset)
@@ -85,6 +88,7 @@ export function sanitizeStoredAiSelfieConfig(raw: unknown): AiSelfieConfig {
 
   return {
     enabled,
+    modelOverride,
     ocPreset,
     outfitMode,
     ootdOffset,

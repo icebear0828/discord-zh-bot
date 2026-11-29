@@ -1,4 +1,8 @@
-import { DEFAULT_NAI_POSITIVE_PROMPT } from '../config/defaults.js';
+import {
+  DEFAULT_NAI_POSITIVE_PROMPT,
+  IMAGE_MODEL_V45_FULL,
+  IMAGE_MODEL_V5_FULL,
+} from '../config/defaults.js';
 import { loadEnv } from '../config/env.js';
 import { createDatabase } from '../db/database.js';
 import { GuildConfigRepo } from '../db/repositories/guildConfigRepo.js';
@@ -257,7 +261,42 @@ async function runImageE2E(): Promise<void> {
       throw new Error('[E2E Stage 6] 单角色 AI 自动排布参数校验异常');
     }
     console.log(
-      `[E2E Stage 6/6 斜杠角色栏(AI自动站位+角色UC) 2:3] OK | id=#${res6.record.id} chars=${res6.record.charCaptions.length} useCoords=${res6.record.useCoords} latency=${res6.record.latencyMs}ms bytes=${res6.buffer.length}`,
+      `[E2E Stage 6/7 斜杠角色栏(AI自动站位+角色UC) 2:3] OK | id=#${res6.record.id} chars=${res6.record.charCaptions.length} useCoords=${res6.record.useCoords} latency=${res6.record.latencyMs}ms bytes=${res6.buffer.length}`,
+    );
+
+    // Stage 7 (Call #8): User model preference switch to NAI V4.5 Full (0-Anlas Opus unlimited)
+    imageService.updateUserPrefs('e2e-img-guild', 'e2e-u1', {
+      model: IMAGE_MODEL_V45_FULL,
+      ephemeral: true,
+    });
+    const res7 = await imageService.generateImage({
+      guildId: 'e2e-img-guild',
+      channelId: 'e2e-ch',
+      userId: 'e2e-u1',
+      prompt: '1girl, solo, cafe window, warm sunlight, smile, rating:safe',
+      aspectRatio: '2:3',
+      steps: 28,
+      scale: 5.0,
+      ephemeral: true,
+    });
+    if (!res7.ok) {
+      throw new Error(
+        `[E2E Stage 7] 失败 (${res7.errorCode}): ${res7.errorMessage} ${res7.errorDetail ?? ''}`,
+      );
+    }
+    assertPngBuffer(res7.buffer, 'E2E Stage 7');
+    if (res7.record.model !== IMAGE_MODEL_V45_FULL) {
+      throw new Error(
+        `[E2E Stage 7] 模型切换未生效: expected=${IMAGE_MODEL_V45_FULL} got=${res7.record.model}`,
+      );
+    }
+    imageService.resetUserPrefs('e2e-img-guild', 'e2e-u1');
+    const resResetCheck = imageService.getUserPrefs('e2e-img-guild', 'e2e-u1');
+    if (resResetCheck.model !== null) {
+      throw new Error(`[E2E Stage 7] 重置偏好后 model 未清空: ${resResetCheck.model}`);
+    }
+    console.log(
+      `[E2E Stage 7/7 切换模型 NAI V4.5 Full(${IMAGE_MODEL_V5_FULL} -> ${IMAGE_MODEL_V45_FULL}) 2:3] OK | id=#${res7.record.id} model=${res7.record.model} latency=${res7.record.latencyMs}ms bytes=${res7.buffer.length}`,
     );
 
     const summary = imageRepo.getUsageSummary('e2e-img-guild', 0);

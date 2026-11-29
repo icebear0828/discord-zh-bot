@@ -11,4 +11,5 @@ export {
   tryHandleAdminImageButton,
   tryHandleAdminImageChannelSelect,
   tryHandleAdminImageModal,
+  tryHandleAdminImageStringSelect,
 } from './image/imageAdminHandlers.js';

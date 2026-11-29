@@ -3,7 +3,14 @@ import {
   type ButtonInteraction,
   type StringSelectMenuInteraction,
 } from 'discord.js';
-import { MAX_IMAGE_BATCH_COUNT, MAX_IMAGE_STEPS } from '../../config/defaults.js';
+import {
+  cycleImageModelOverride,
+  formatImageModelShortLabel,
+  IMAGE_MODEL_V45_FULL,
+  MAX_IMAGE_BATCH_COUNT,
+  MAX_IMAGE_STEPS,
+  PRESET_IMAGE_MODELS,
+} from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
 import {
   downloadInitImageAttachment,
@@ -108,6 +115,57 @@ export async function handleImageButton(
       buildUserImageMenuView(ctx, guildId, actor, undefined, {
         type: 'success',
         text: `已将个人默认连续出图张数设为 **${chosenCount} 张**（串行 + 1~3s 防风控停顿）。`,
+      }),
+    );
+    return;
+  }
+
+  if (action === 'pref_model_cycle') {
+    const imgCfg = ctx.repos.guildConfig.getOrCreate(guildId).imageGen;
+    const serverDefault =
+      imgCfg.modelOverride?.trim() || ctx.services.image?.getDefaultModel() || '';
+    const curModel = ctx.services.image?.getUserPrefs(guildId, actor.id).model ?? null;
+    const nextModel = cycleImageModelOverride(curModel, serverDefault);
+    ctx.services.image?.updateUserPrefs(guildId, actor.id, { model: nextModel });
+
+    const text =
+      nextModel === null
+        ? `已恢复 **跟随服务器默认模型**（当前：\`${serverDefault || '未配置'}\`）。`
+        : nextModel === IMAGE_MODEL_V45_FULL
+          ? `已切换你的个人生图模型为 **♾️ NAI V4.5 Full**（\`${nextModel}\` · Opus 28步标准尺寸真无限不扣点数/不耗体力池）。`
+          : `已切换你的个人生图模型为 **🚀 ${formatImageModelShortLabel(nextModel)}**（\`${nextModel}\`）。`;
+
+    await interaction.update(
+      buildUserImageMenuView(ctx, guildId, actor, undefined, {
+        type: 'success',
+        text,
+      }),
+    );
+    return;
+  }
+
+  if (action === 'pref_model') {
+    const rawTarget = parts.slice(2).join(':').trim();
+    const nextModel =
+      !rawTarget || rawTarget === 'default'
+        ? null
+        : (PRESET_IMAGE_MODELS as readonly string[]).includes(rawTarget)
+          ? rawTarget
+          : undefined;
+    if (nextModel === undefined) {
+      await interaction.reply({
+        embeds: [createErrorEmbed('❌ 模型无效', '不支持的生图模型选项。')],
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    ctx.services.image?.updateUserPrefs(guildId, actor.id, { model: nextModel });
+    await interaction.update(
+      buildUserImageMenuView(ctx, guildId, actor, undefined, {
+        type: 'success',
+        text: nextModel
+          ? `已将个人生图模型设为 \`${nextModel}\`。`
+          : '已恢复跟随服务器默认生图模型。',
       }),
     );
     return;
@@ -349,6 +407,7 @@ export async function handleImageButton(
         guildId,
         channelId: interaction.channelId,
         userId: interaction.user.id,
+        ...(record.model && record.model !== 'unknown' ? { model: record.model } : {}),
         prompt: enhancePrompt,
         count: 1,
         negativePrompt: record.negativePrompt || undefined,
@@ -407,6 +466,7 @@ export async function handleImageButton(
         guildId,
         channelId: interaction.channelId,
         userId: interaction.user.id,
+        ...(record.model && record.model !== 'unknown' ? { model: record.model } : {}),
         prompt: record.rawPrompt,
         count: requestedCount,
         negativePrompt: record.negativePrompt || undefined,
@@ -464,7 +524,7 @@ export async function handleImageStringSelect(
       return;
     }
     const userBatch = ctx.services.image?.getUserPrefs(guildId, actor.id).batchCount ?? 1;
-    await interaction.showModal(buildEditImageModal(rec, userBatch));
+    await interaction.showModal(buildEditImageModal(rec, userBatch, true));
     return;
   }
 
@@ -534,6 +594,7 @@ export async function handleImageStringSelect(
         guildId,
         channelId: interaction.channelId,
         userId: interaction.user.id,
+        ...(record.model && record.model !== 'unknown' ? { model: record.model } : {}),
         prompt: record.rawPrompt,
         count: requestedCount,
         negativePrompt: record.negativePrompt,

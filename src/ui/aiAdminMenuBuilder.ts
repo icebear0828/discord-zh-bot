@@ -8,7 +8,12 @@ import {
   StringSelectMenuOptionBuilder,
   UserSelectMenuBuilder,
 } from 'discord.js';
-import { AI_PERSONA_PRESETS } from '../config/defaults.js';
+import {
+  AI_PERSONA_PRESETS,
+  formatImageModelShortLabel,
+  IMAGE_MODEL_V45_FULL,
+  IMAGE_MODEL_V5_FULL,
+} from '../config/defaults.js';
 import {
   composeOcAppearanceForOutfit,
   listOcOutfits,
@@ -80,9 +85,28 @@ export function buildAdminAiView(
     const ootdCount = wardrobeOutfits.filter((o) => o.ootdEligible !== false).length;
     const hiddenCount = wardrobeOutfits.length - ootdCount;
     const effectiveAppearance = composeOcAppearanceForOutfit(activeOc, activeOutfit);
+    const serverImgDefault =
+      cfg.imageGen.modelOverride?.trim() || ctx.services.image?.getDefaultModel() || '未配置';
+    const selfieModelOverride = selfie.modelOverride?.trim() || null;
+    const effectiveSelfieModel = selfieModelOverride ?? serverImgDefault;
+    const selfieModelBtnLabel =
+      selfieModelOverride === IMAGE_MODEL_V45_FULL
+        ? '♾️ 自拍模型: V4.5 (0点数)'
+        : selfieModelOverride === IMAGE_MODEL_V5_FULL
+          ? '🚀 自拍模型: V5 Full'
+          : selfieModelOverride
+            ? `🤖 自拍模型: ${formatImageModelShortLabel(selfieModelOverride)}`
+            : `🤖 自拍模型: 默认(${formatImageModelShortLabel(serverImgDefault)})`;
+    const selfieModelBtnStyle =
+      selfieModelOverride === IMAGE_MODEL_V45_FULL
+        ? ButtonStyle.Success
+        : selfieModelOverride
+          ? ButtonStyle.Primary
+          : ButtonStyle.Secondary;
 
     const description = [
       `📸 **聊天自设生图开关**：${selfie.enabled ? '✅ 已开启' : '⛔ 已关闭'} ｜ **生图网关**：${imageConfigured ? '✅ 已就绪' : '⚠️ 未配置 IMAGE_BASE_URL / IMAGE_API_KEY'}`,
+      `🎨 **自拍生图模型**：\`${effectiveSelfieModel}\`（${selfieModelOverride ? '自拍独立锁定' : '跟随生图后台默认'}）`,
       `🎭 **当前生效自设（OC）**：**${activeOc.name}**（\`${activeOc.id}\`）`,
       `👗 **今日生效穿搭**：**${activeOutfit.name}**（\`${activeOutfit.id}\` · ${isLockedOutfit ? '📌 后台手动锁定' : '📅 每日 OOTD 自动轮换'}）`,
       `🧥 **角色衣柜与姿势库**：共 **${wardrobeOutfits.length}** 套穿搭（日常轮换 ${ootdCount} 套${hiddenCount > 0 ? ` / 🔒隐藏点名款 ${hiddenCount} 套` : ''}） ｜ **${poseCatalogCount}** 组 4 档分级姿势 × 5 视角`,
@@ -202,6 +226,11 @@ export function buildAdminAiView(
         makeButton('menu:modal:admin_ai_selfie_costume', '👗 编辑三级服饰', ButtonStyle.Primary),
       ),
       buttonRow(
+        makeButton(
+          'menu:admin:ai_cycle_selfie_model',
+          selfieModelBtnLabel,
+          selfieModelBtnStyle,
+        ),
         makeButton('menu:nav:admin_ai:basic', '🎭 人设与参数', ButtonStyle.Primary),
         makeButton('menu:nav:admin_image:basic', '🎨 独立生图后台', ButtonStyle.Secondary),
         makeButton('menu:nav:admin', '⬅️ 管理后台', ButtonStyle.Secondary),

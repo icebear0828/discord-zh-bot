@@ -4,8 +4,10 @@ import {
   type SlashCommandOptionsOnlyBuilder,
 } from 'discord.js';
 import {
+  IMAGE_MODEL_CHOICES,
   MAX_IMAGE_BATCH_COUNT,
   MAX_IMAGE_STEPS,
+  PRESET_IMAGE_MODELS,
   VALID_IMAGE_ASPECT_RATIOS,
   type ImageAspectRatio,
 } from '../../config/defaults.js';
@@ -25,6 +27,7 @@ export const IMAGE_RATIO_CHOICES: ReadonlyArray<{ name: string; value: ImageAspe
 ];
 
 export interface ParsedSharedImageOptions {
+  model?: string;
   aspectRatio?: ImageAspectRatio;
   count?: number;
   negativePrompt?: string;
@@ -107,6 +110,21 @@ export function addTuningImageOptions(
   opts?: { ratioDescription?: string; ratioZhDescription?: string },
 ): SlashCommandOptionsOnlyBuilder {
   return builder
+    .addStringOption((opt) =>
+      applyZh(
+        opt
+          .setName('model')
+          .setDescription('生图模型（默认使用你的个人面板偏好或后台默认；V4.5 Opus 不扣点数）')
+          .addChoices(
+            ...IMAGE_MODEL_CHOICES.map((m) => ({
+              name: m.slashName,
+              value: m.value,
+            })),
+          ),
+        '模型',
+        '切换生图模型（V5 主力高画质 / V4.5 Opus 0点数真无限）',
+      ),
+    )
     .addIntegerOption((opt) =>
       applyZh(
         opt
@@ -201,6 +219,11 @@ export function addTuningImageOptions(
 export function parseSharedImageOptions(
   interaction: ChatInputCommandInteraction,
 ): ParsedSharedImageOptions {
+  const rawModel = interaction.options.getString('model', false)?.trim();
+  const model =
+    rawModel && (PRESET_IMAGE_MODELS as readonly string[]).includes(rawModel)
+      ? rawModel
+      : undefined;
   const rawRatio = interaction.options.getString('aspect_ratio', false);
   const aspectRatio =
     rawRatio && (VALID_IMAGE_ASPECT_RATIOS as readonly string[]).includes(rawRatio)
@@ -233,6 +256,7 @@ export function parseSharedImageOptions(
   const useCoords = rawUseCoords ?? (hasOptionCoords ? true : undefined);
 
   return {
+    ...(model ? { model } : {}),
     aspectRatio,
     count,
     negativePrompt,

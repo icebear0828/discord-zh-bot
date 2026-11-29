@@ -2,10 +2,13 @@ import type {
   ButtonInteraction,
   ChannelSelectMenuInteraction,
   ModalSubmitInteraction,
+  StringSelectMenuInteraction,
 } from 'discord.js';
 import {
   DEFAULT_IMAGE_GEN_CONFIG,
+  IMAGE_MODEL_V45_FULL,
   MAX_IMAGE_STEPS,
+  PRESET_IMAGE_MODELS,
   VALID_IMAGE_ASPECT_RATIOS,
 } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
@@ -348,4 +351,58 @@ export async function tryHandleAdminImageChannelSelect(
   }
 
   return false;
+}
+
+export async function tryHandleAdminImageStringSelect(
+  interaction: StringSelectMenuInteraction,
+  ctx: AppContext,
+  guildId: string,
+  actor: MenuActor,
+): Promise<boolean> {
+  if (interaction.customId !== 'menu:admin_img_model_select') {
+    return false;
+  }
+  if (!actor.isAdmin) {
+    await interaction.update(buildAdminImageView(ctx, guildId, actor, ADMIN_DENIED_FEEDBACK));
+    return true;
+  }
+
+  const chosen = interaction.values[0]?.trim() ?? '';
+  const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
+  const img = cfg.imageGen;
+
+  if (chosen === 'default') {
+    ctx.repos.guildConfig.updateImageGen(guildId, { ...img, modelOverride: null });
+    const defaultModel = ctx.services.image?.getDefaultModel() || '未配置';
+    await interaction.update(
+      buildAdminImageView(ctx, guildId, actor, {
+        type: 'success',
+        text: `已恢复跟随环境变量默认生图模型：\`${defaultModel}\`。`,
+      }),
+    );
+    return true;
+  }
+
+  if ((PRESET_IMAGE_MODELS as readonly string[]).includes(chosen)) {
+    ctx.repos.guildConfig.updateImageGen(guildId, { ...img, modelOverride: chosen });
+    const note =
+      chosen === IMAGE_MODEL_V45_FULL
+        ? '（Opus 28步标准尺寸真无限免费，不消耗体力池与 Anlas）'
+        : '（NAI V5 最新旗舰无码模型）';
+    await interaction.update(
+      buildAdminImageView(ctx, guildId, actor, {
+        type: 'success',
+        text: `已将全服默认生图模型切换为：\`${chosen}\`${note}。`,
+      }),
+    );
+    return true;
+  }
+
+  await interaction.update(
+    buildAdminImageView(ctx, guildId, actor, {
+      type: 'error',
+      text: '不支持的模型预设选项，如需自定义其他模型请点击「🎛️ 模型与默认参数」填写。',
+    }),
+  );
+  return true;
 }

@@ -8,6 +8,7 @@ export interface GenerateOcSelfieInput {
   userId: string;
   authorName?: string;
   authorAvatarUrl?: string;
+  model?: string | null;
   prompt: string;
   negativePrompt: string;
   charCaptions: readonly NaiCharCaption[];
@@ -34,6 +35,7 @@ export interface GenerateImageInput {
   userId: string;
   authorName?: string;
   authorAvatarUrl?: string;
+  model?: string | null;
   prompt: string;
   aspectRatio?: ImageAspectRatio;
   negativePrompt?: string;

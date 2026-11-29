@@ -129,6 +129,8 @@ export function resolveEffectiveUserDefaults(
   guildId: string,
   userId: string,
 ): {
+  model: string | null;
+  effectiveModel: string;
   ratio: ImageAspectRatio;
   steps: number;
   scale: number;
@@ -139,7 +141,12 @@ export function resolveEffectiveUserDefaults(
 } {
   const imgCfg = ctx.repos.guildConfig.getOrCreate(guildId).imageGen;
   const prefs = ctx.services.image?.getUserPrefs(guildId, userId);
+  const serverDefault =
+    imgCfg.modelOverride?.trim() || ctx.services.image?.getDefaultModel() || '';
+  const userModel = prefs?.model?.trim() || null;
   return {
+    model: userModel,
+    effectiveModel: userModel ?? serverDefault,
     ratio: prefs?.aspectRatio ?? imgCfg.defaultAspectRatio,
     steps: Math.max(1, Math.min(MAX_IMAGE_STEPS, prefs?.steps ?? imgCfg.defaultSteps)),
     scale: prefs?.scale ?? imgCfg.defaultScale,

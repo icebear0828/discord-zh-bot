@@ -118,6 +118,7 @@ export const drawCommand: CommandDefinition = {
         guildId: guildCtx.guildId,
         channelId: interaction.channelId,
         userId: interaction.user.id,
+        ...(shared.model ? { model: shared.model } : {}),
         prompt,
         count: shared.count,
         aspectRatio: shared.aspectRatio,

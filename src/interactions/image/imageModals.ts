@@ -168,9 +168,17 @@ function buildSharedRecordPromptRows(rec: ImageGenerationRecord): {
   };
 }
 
-export function buildEditImageModal(rec: ImageGenerationRecord, requestedCount = 1): ModalBuilder {
+export function buildEditImageModal(
+  rec: ImageGenerationRecord,
+  requestedCount = 1,
+  useUserPrefModel = false,
+): ModalBuilder {
   const { promptRow, charRow, negRow, safeSteps } = buildSharedRecordPromptRows(rec);
-  const countSuffix = requestedCount > 1 ? `:${requestedCount}` : '';
+  const countSuffix = useUserPrefModel
+    ? `:${requestedCount}:pref`
+    : requestedCount > 1
+      ? `:${requestedCount}`
+      : '';
   return new ModalBuilder()
     .setCustomId(`img:modal_edit:${rec.id}${countSuffix}`)
     .setTitle(truncateText(`✏️ 修改提示词并重绘 (#${rec.id})`, 45))

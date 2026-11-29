@@ -201,6 +201,67 @@ export const MAX_IMAGE_STEPS = 28;
 export const MAX_IMAGE_BATCH_COUNT = 5;
 export const VALID_IMAGE_BATCH_COUNTS = [1, 2, 3, 4, 5] as const;
 
+export const IMAGE_MODEL_V5_FULL = 'nai/nai-diffusion-5-full';
+export const IMAGE_MODEL_V45_FULL = 'nai/nai-diffusion-4-5-full';
+export const PRESET_IMAGE_MODELS = [IMAGE_MODEL_V5_FULL, IMAGE_MODEL_V45_FULL] as const;
+export type PresetImageModel = (typeof PRESET_IMAGE_MODELS)[number];
+
+export const IMAGE_MODEL_CHOICES: ReadonlyArray<{
+  value: PresetImageModel;
+  shortLabel: string;
+  slashName: string;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: IMAGE_MODEL_V5_FULL,
+    shortLabel: 'V5 Full',
+    slashName: '🚀 NAI V5 Full (最新主力 · 无码)',
+    label: '🚀 NAI V5 Full（最新主力 · 无码）',
+    description: '画质细节上限最高；消耗 Opus 充电体力池（刷空后扣 Anlas）',
+  },
+  {
+    value: IMAGE_MODEL_V45_FULL,
+    shortLabel: 'V4.5 (0点数)',
+    slashName: '♾️ NAI V4.5 Full (0点数无限 · 无码)',
+    label: '♾️ NAI V4.5 Full（0点数真无限 · 无码）',
+    description: 'Opus 28步标准尺寸真无限免费，完全不耗体力池、不扣 Anlas',
+  },
+];
+
+export function formatImageModelShortLabel(model: string): string {
+  const normalized = model.trim();
+  if (normalized === IMAGE_MODEL_V45_FULL || normalized === 'nai-diffusion-4-5-full') {
+    return 'V4.5 (0点数)';
+  }
+  if (normalized === IMAGE_MODEL_V5_FULL || normalized === 'nai-diffusion-5-full') {
+    return 'V5 Full';
+  }
+  if (!normalized) return '未配置';
+  const tail = normalized.includes('/') ? normalized.split('/').pop()! : normalized;
+  return tail.slice(0, 18);
+}
+
+export function cycleImageModelOverride(
+  currentOverride: string | null | undefined,
+  fallbackModel: string,
+): string | null {
+  const cur = currentOverride?.trim() || null;
+  const fallbackIsV45 =
+    fallbackModel.trim() === IMAGE_MODEL_V45_FULL ||
+    fallbackModel.trim() === 'nai-diffusion-4-5-full';
+
+  if (fallbackIsV45) {
+    if (cur === null) return IMAGE_MODEL_V5_FULL;
+    if (cur === IMAGE_MODEL_V5_FULL) return IMAGE_MODEL_V45_FULL;
+    return null;
+  }
+
+  if (cur === null) return IMAGE_MODEL_V45_FULL;
+  if (cur === IMAGE_MODEL_V45_FULL) return IMAGE_MODEL_V5_FULL;
+  return null;
+}
+
 export const DEFAULT_NAI_POSITIVE_PROMPT = 'nsfw';
 export const DEFAULT_NAI_NEGATIVE_PROMPT =
   '2::extra characters, extra fingers, extra toes, logo, watermark, signature, deformed, ::, lowres, blurry, out of focus, overexposed, washed out, harsh spotlight, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, too many watermarks, negative space, blank page, @_@, mismatched pupils, bad anatomy, censored, mosaic censoring, bar censor, light censor, pointillism censor';

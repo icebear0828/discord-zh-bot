@@ -1,8 +1,11 @@
 import type { ButtonInteraction } from 'discord.js';
 import {
+  cycleImageModelOverride,
   DEFAULT_AI_CONFIG,
   DEFAULT_AI_SELFIE_CONFIG,
   DEFAULT_CUSTOM_OC_CONFIG,
+  formatImageModelShortLabel,
+  IMAGE_MODEL_V45_FULL,
 } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
 import { cloneDefaultAiRegexRules } from '../../services/aiRegex.js';
@@ -114,6 +117,7 @@ export async function tryHandleAiMenuButton(
       'ai_toggle_vision',
       'ai_toggle_selfie',
       'ai_toggle_selfie_nsfw',
+      'ai_cycle_selfie_model',
       'ai_reroll_selfie_ootd',
       'ai_toggle_allowed_here',
       'ai_clear_allowed',
@@ -205,6 +209,38 @@ export async function tryHandleAiMenuButton(
               ? '已开启 **🔞 R18 遮罩模式**：日常默认 SFW，群友明确索要 R18 时启用无码词并自动打模糊遮罩。'
               : '已切换为 **🔒 严格 SFW 模式**：聊天自设生图一律禁止裸露色情标签。',
           },
+        ),
+      );
+      return true;
+    }
+
+    if (action === 'ai_cycle_selfie_model') {
+      const serverImgDefault =
+        cfg.imageGen.modelOverride?.trim() || ctx.services.image?.getDefaultModel() || '';
+      const nextOverride = cycleImageModelOverride(
+        cfg.ai.selfie.modelOverride,
+        serverImgDefault,
+      );
+      ctx.repos.guildConfig.updateAi(guildId, {
+        ...cfg.ai,
+        selfie: {
+          ...cfg.ai.selfie,
+          modelOverride: nextOverride,
+        },
+      });
+      const text =
+        nextOverride === null
+          ? `已将聊天自拍模型恢复为 **跟随生图后台默认**（当前：\`${serverImgDefault || '未配置'}\`）。`
+          : nextOverride === IMAGE_MODEL_V45_FULL
+            ? `已将聊天自拍生图模型独立锁定为 **♾️ NAI V4.5 Full**（\`${nextOverride}\` · Opus 真无限不扣点数/不耗体力池）。`
+            : `已将聊天自拍生图模型独立锁定为 **🚀 ${formatImageModelShortLabel(nextOverride)}**（\`${nextOverride}\`）。`;
+      await interaction.update(
+        buildMenuMessage(
+          ctx,
+          guildId,
+          actor,
+          { page: 'admin_ai', tab: 'selfie' },
+          { type: 'success', text },
         ),
       );
       return true;

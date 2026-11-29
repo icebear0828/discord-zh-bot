@@ -29,6 +29,7 @@ import {
 import {
   tryHandleAdminImageButton,
   tryHandleAdminImageModal,
+  tryHandleAdminImageStringSelect,
 } from './imageHandler.js';
 import { resolveActor } from './menuHelpers.js';
 import { tryHandleAdminQuickButton } from './menu/handlers/adminQuickButtons.js';
@@ -91,6 +92,7 @@ export async function handleMenuStringSelect(
     () => tryHandleGamesMenuStringSelect(interaction, ctx, guildId, actor, parts),
     () => tryHandleConfigMenuStringSelect(interaction, ctx, guildId, actor, parts),
     () => tryHandleAiMenuStringSelect(interaction, ctx, guildId, actor, parts),
+    () => tryHandleAdminImageStringSelect(interaction, ctx, guildId, actor),
     () => tryHandleMenuStringSelect({ interaction, ctx, guildId, actor, parts, selected }),
   ]);
 }

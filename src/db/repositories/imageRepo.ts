@@ -70,6 +70,7 @@ export interface ImageUsageSummary {
 export interface ImageUserPrefs {
   guildId: string;
   userId: string;
+  model: string | null;
   aspectRatio: ImageAspectRatio | null;
   steps: number | null;
   scale: number | null;
@@ -87,6 +88,7 @@ export type ImageUserPrefsPatch = Partial<
 interface ImageUserPrefsRow {
   guild_id: string;
   user_id: string;
+  model?: string | null;
   aspect_ratio: string | null;
   steps: number | null;
   scale: number | null;
@@ -157,6 +159,7 @@ CREATE INDEX IF NOT EXISTS idx_image_generations_user_created
 CREATE TABLE IF NOT EXISTS image_user_prefs (
   guild_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
+  model TEXT,
   aspect_ratio TEXT,
   steps INTEGER,
   scale REAL,
@@ -188,6 +191,9 @@ export function initImageSchema(db: Database.Database): void {
   const cols = db.pragma('table_info(image_user_prefs)') as Array<{ name: string }>;
   if (!cols.some((col) => col.name === 'batch_count')) {
     db.exec('ALTER TABLE image_user_prefs ADD COLUMN batch_count INTEGER;');
+  }
+  if (!cols.some((col) => col.name === 'model')) {
+    db.exec('ALTER TABLE image_user_prefs ADD COLUMN model TEXT;');
   }
 }
 
@@ -271,6 +277,8 @@ function mapRow(row: ImageGenerationRow): ImageGenerationRecord {
 }
 
 function mapUserPrefsRow(row: ImageUserPrefsRow): ImageUserPrefs {
+  const model =
+    typeof row.model === 'string' && row.model.trim() ? row.model.trim().slice(0, 120) : null;
   const aspectRatio =
     row.aspect_ratio && (VALID_IMAGE_ASPECT_RATIOS as readonly string[]).includes(row.aspect_ratio)
       ? (row.aspect_ratio as ImageAspectRatio)
@@ -278,6 +286,7 @@ function mapUserPrefsRow(row: ImageUserPrefsRow): ImageUserPrefs {
   return {
     guildId: row.guild_id,
     userId: row.user_id,
+    model,
     aspectRatio,
     steps:
       row.steps !== null && Number.isFinite(row.steps)
@@ -430,6 +439,7 @@ export class ImageRepo {
     return {
       guildId,
       userId,
+      model: null,
       aspectRatio: null,
       steps: null,
       scale: null,
@@ -443,6 +453,12 @@ export class ImageRepo {
 
   upsertUserPrefs(guildId: string, userId: string, patch: ImageUserPrefsPatch): ImageUserPrefs {
     const existing = this.getUserPrefs(guildId, userId);
+    const nextModel =
+      patch.model !== undefined
+        ? typeof patch.model === 'string' && patch.model.trim()
+          ? patch.model.trim().slice(0, 120)
+          : null
+        : existing.model;
     const nextAspect =
       patch.aspectRatio !== undefined
         ? patch.aspectRatio &&
@@ -479,9 +495,10 @@ export class ImageRepo {
     this.db
       .prepare(
         `INSERT INTO image_user_prefs (
-          guild_id, user_id, aspect_ratio, steps, scale, batch_count, negative_prompt, spoiler, ephemeral, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          guild_id, user_id, model, aspect_ratio, steps, scale, batch_count, negative_prompt, spoiler, ephemeral, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(guild_id, user_id) DO UPDATE SET
+          model = excluded.model,
           aspect_ratio = excluded.aspect_ratio,
           steps = excluded.steps,
           scale = excluded.scale,
@@ -494,6 +511,7 @@ export class ImageRepo {
       .run(
         guildId,
         userId,
+        nextModel,
         nextAspect,
         nextSteps,
         nextScale,
@@ -507,6 +525,7 @@ export class ImageRepo {
     return {
       guildId,
       userId,
+      model: nextModel,
       aspectRatio: nextAspect,
       steps: nextSteps,
       scale: nextScale,

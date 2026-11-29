@@ -48,6 +48,7 @@ export interface OcOutfitPreset {
 
 export interface AiSelfieConfig {
   enabled: boolean;
+  modelOverride?: string | null;
   ocPreset: AiOcPresetKey;
   outfitMode?: string;
   ootdOffset?: number;
@@ -205,6 +206,7 @@ export const DEFAULT_CUSTOM_OC_WARDROBE: readonly OcOutfitPreset[] = [
 
 export const DEFAULT_AI_SELFIE_CONFIG: AiSelfieConfig = {
   enabled: true,
+  modelOverride: null,
   ocPreset: 'auto',
   outfitMode: 'ootd',
   ootdOffset: 0,

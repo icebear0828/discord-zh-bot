@@ -175,6 +175,7 @@ export async function handleImageModal(
   if (modalAction === 'modal_edit') {
     const recId = parsePositiveInt(parts[2] ?? '');
     const requestedCount = parseOptionalBatchCount(parts[3]);
+    const useUserPrefModel = parts.includes('pref');
     const orig = recId ? (imageSvc.getRecordById(recId) ?? ctx.repos.image?.getById(recId)) : null;
     const prompt = interaction.fields.getTextInputValue('prompt').trim();
     const charPrompts = readOptionalModalField(interaction, 'charPrompts').trim();
@@ -218,6 +219,9 @@ export async function handleImageModal(
         guildId,
         channelId: interaction.channelId ?? orig?.channelId ?? '',
         userId: interaction.user.id,
+        ...(!useUserPrefModel && orig?.model && orig.model !== 'unknown'
+          ? { model: orig.model }
+          : {}),
         prompt,
         count: requestedCount,
         ...(charPrompts ? { rawCharacterPrompt: charPrompts } : {}),
@@ -315,6 +319,7 @@ export async function handleImageModal(
         guildId,
         channelId: interaction.channelId ?? orig?.channelId ?? '',
         userId: interaction.user.id,
+        ...(orig?.model && orig.model !== 'unknown' ? { model: orig.model } : {}),
         prompt,
         count: requestedCount,
         ...(charPrompts ? { rawCharacterPrompt: charPrompts } : {}),

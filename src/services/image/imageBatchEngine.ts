@@ -117,7 +117,11 @@ export async function runGenerateBatch(
   const ephemeral = Boolean(
     input.ephemeral !== undefined ? input.ephemeral : userPrefs.ephemeral,
   );
-  const effectiveModel = imageCfg.modelOverride?.trim() || deps.imageClient.getDefaultModel();
+  const effectiveModel =
+    input.model?.trim() ||
+    userPrefs.model?.trim() ||
+    imageCfg.modelOverride?.trim() ||
+    deps.imageClient.getDefaultModel();
   const initImageDataUrl = input.initImageDataUrl?.trim() || undefined;
   const img2imgStrength = initImageDataUrl
     ? Number(
@@ -421,7 +425,11 @@ export async function runGenerateOcSelfie(
   const finalNegativePrompt = input.negativePrompt.trim().slice(0, MAX_NEGATIVE_PROMPT_LENGTH);
   const finalCharCaptions = [...input.charCaptions];
   const spoiler = Boolean(imageCfg.forceSpoiler || input.spoiler);
-  const effectiveModel = imageCfg.modelOverride?.trim() || deps.imageClient.getDefaultModel();
+  const effectiveModel =
+    input.model?.trim() ||
+    cfg.ai.selfie.modelOverride?.trim() ||
+    imageCfg.modelOverride?.trim() ||
+    deps.imageClient.getDefaultModel();
 
   return new Promise<GenerateImageResult>((resolve) => {
     const execute = async (): Promise<void> => {

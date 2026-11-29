@@ -9,6 +9,10 @@ import {
   StringSelectMenuOptionBuilder,
 } from 'discord.js';
 import {
+  formatImageModelShortLabel,
+  IMAGE_MODEL_CHOICES,
+  IMAGE_MODEL_V45_FULL,
+  IMAGE_MODEL_V5_FULL,
   VALID_IMAGE_BATCH_COUNTS,
   type ImageAspectRatio,
 } from '../config/defaults.js';
@@ -360,6 +364,7 @@ export function buildUserImageMenuView(
   const userPrefs = imageSvc?.getUserPrefs(guildId, actor.id) ?? {
     guildId,
     userId: actor.id,
+    model: null,
     aspectRatio: null,
     steps: null,
     scale: null,
@@ -376,7 +381,9 @@ export function buildUserImageMenuView(
   const effectiveSpoiler = imgCfg.forceSpoiler || userPrefs.spoiler;
   const effectiveEphemeral = userPrefs.ephemeral;
   const configured = Boolean(imageSvc?.isConfigured());
-  const model = imgCfg.modelOverride?.trim() || imageSvc?.getDefaultModel() || '未配置';
+  const serverModel = imgCfg.modelOverride?.trim() || imageSvc?.getDefaultModel() || '未配置';
+  const userModel = userPrefs.model?.trim() || null;
+  const model = userModel ?? serverModel;
   const queue = imageSvc?.getQueueSnapshot() ?? { running: 0, pending: 0 };
   const cooldownRemainSec =
     imageSvc?.getUserCooldownRemainingSec(guildId, actor.id, Boolean(actor.isAdmin)) ?? 0;
@@ -404,10 +411,16 @@ export function buildUserImageMenuView(
         ]
       : [];
 
+  const modelStatusNote =
+    model === IMAGE_MODEL_V45_FULL
+      ? '♾️ Opus 0点数无限（不耗体力池）'
+      : model === IMAGE_MODEL_V5_FULL
+        ? '🚀 V5 旗舰画质（耗Opus体力池）'
+        : '自定义模型';
   const description = [
     `🎨 **独立 AI 绘图工作台**（自动记忆你的个人设置，与 \`@Bot\` 群聊完全隔离）`,
     '',
-    `🔌 **服务状态**：${configured ? '✅ 已就绪' : '⚠️ 未配置网关'} ｜ **当前模型**：\`${model}\``,
+    `🔌 **服务状态**：${configured ? '✅ 已就绪' : '⚠️ 未配置网关'} ｜ **当前模型**：\`${model}\`（${userModel ? '个人锁定 · ' : '跟随默认 · '}${modelStatusNote}）`,
     `📐 **你的画幅比例**：**${ratio}** ｜ **步数 / CFG / 连续张数**：**${steps}** / **${scale}** / **${batchCount} 张**`,
     `🙈 **出图方式**：${effectiveEphemeral ? '私密出图（仅自己可见）' : '频道公开出图'} ｜ **遮罩**：${imgCfg.forceSpoiler ? '🔞 全局强制开启' : effectiveSpoiler ? '🔞 已开启' : '👁️ 关闭'}`,
     `🔞 **默认预设策略**：${imgCfg.defaultPositivePrompt ? `自动前置 \`${truncateText(imgCfg.defaultPositivePrompt, 60)}\`` : '原样直通'} ｜ **Rescale**：**${imgCfg.defaultCfgRescale}**`,
@@ -454,8 +467,24 @@ export function buildUserImageMenuView(
     ),
   );
 
+  const modelBtnLabel =
+    userModel === IMAGE_MODEL_V45_FULL
+      ? '♾️ 模型: V4.5 (0点数)'
+      : userModel === IMAGE_MODEL_V5_FULL
+        ? '🚀 模型: V5 Full'
+        : userModel
+          ? `🤖 模型: ${formatImageModelShortLabel(userModel)}`
+          : `🤖 模型: 默认(${formatImageModelShortLabel(serverModel)})`;
+  const modelBtnStyle =
+    userModel === IMAGE_MODEL_V45_FULL
+      ? ButtonStyle.Success
+      : userModel
+        ? ButtonStyle.Primary
+        : ButtonStyle.Secondary;
+
   const actionRow = buttonRow(
     makeButton('img:open_create', '🎨 输入提示词画图', ButtonStyle.Success, !configured),
+    makeButton('img:pref_model_cycle', modelBtnLabel, modelBtnStyle),
     makeButton(
       'img:pref_toggle:ephemeral',
       effectiveEphemeral ? '🙈 出图: 私密仅自己' : '📢 出图: 频道公开',
@@ -468,7 +497,6 @@ export function buildUserImageMenuView(
       imgCfg.forceSpoiler,
     ),
     makeButton('img:open_prefs_modal', '🎛️ 步数/CFG/张数/负面词', ButtonStyle.Secondary),
-    makeButton('img:refresh', '🔄 刷新', ButtonStyle.Secondary),
   );
 
   const components: MenuComponentRow[] = [ratioRow, batchRow, actionRow];
@@ -614,9 +642,28 @@ export function buildAdminImageView(
     };
   }
 
+  const modelSelect = new StringSelectMenuBuilder()
+    .setCustomId('menu:admin_img_model_select')
+    .setPlaceholder(`🎨 一键切换全服默认生图模型（当前: ${formatImageModelShortLabel(effectiveModel)}）...`)
+    .addOptions(
+      new StringSelectMenuOptionBuilder()
+        .setLabel(truncateText(`🌐 跟随环境变量默认（${defaultModel}）`, 100))
+        .setValue('default')
+        .setDescription('清空后台模型覆盖，恢复使用 .env 中的 IMAGE_MODEL 默认值')
+        .setDefault(!img.modelOverride),
+      ...IMAGE_MODEL_CHOICES.map((opt) =>
+        new StringSelectMenuOptionBuilder()
+          .setLabel(opt.label)
+          .setValue(opt.value)
+          .setDescription(opt.description)
+          .setDefault(img.modelOverride === opt.value),
+      ),
+    );
+
   return {
     embeds: [embed],
     components: [
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(modelSelect),
       buttonRow(
         makeButton('menu:modal:admin_img_params', '🎛️ 模型与默认参数', ButtonStyle.Primary),
         makeButton('menu:modal:admin_img_prompts', '📝 预设词与Rescale', ButtonStyle.Primary),
