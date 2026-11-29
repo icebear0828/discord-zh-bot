@@ -253,7 +253,7 @@ describe('aiInputSanitizer: deterministic input-only softening', () => {
     }
   });
 
-  it('protects preset alias proper nouns (黑\\u5c4c王 / 超合金黑吊 / 超合金黑\\u5c4c) even when custom rules target \\u5c4c', () => {
+  it('protects preset alias proper nouns (黑\\u5c4c王 / 黑吊王) even when custom rules target \\u5c4c', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-sanitizer-alias-'));
     try {
       const jsonPath = path.join(tmpDir, 'input-sanitizer.json');
@@ -276,9 +276,9 @@ describe('aiInputSanitizer: deterministic input-only softening', () => {
         'utf8',
       );
       const store = new AiInputSanitizerStore(jsonPath);
-      const raw = `黑${W_DIAO}王拿着超合金黑吊和超合金黑${W_DIAO}出场，真${W_DIAO}`;
+      const raw = `黑${W_DIAO}王和黑吊王出场，路人真${W_DIAO}`;
       expect(sanitizeLlmInputText(raw, { store })).toBe(
-        `黑${W_DIAO}王拿着超合金黑吊和超合金黑${W_DIAO}出场，真某词`,
+        `黑${W_DIAO}王和黑吊王出场，路人真某词`,
       );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

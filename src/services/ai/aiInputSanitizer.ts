@@ -34,8 +34,6 @@ export const BUILTIN_PROTECTED_TERMS: readonly string[] = [
   '黑吊币',
   '黑吊王',
   '黑\u5c4c王',
-  '超合金黑吊',
-  '超合金黑\u5c4c',
   '冰吊王',
   '冰冰冰',
   '白虎姬',
