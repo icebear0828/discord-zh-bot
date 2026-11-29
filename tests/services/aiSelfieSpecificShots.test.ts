@@ -314,7 +314,7 @@ describe('OC selfie Slice 2: Sidecar Shot Planner, anti-crop guardrails, selecti
         .join('\n');
       expect(sysPrompt).not.toContain('[SELFIE:');
       expect(sysPrompt).not.toContain('"nsfw"');
-      expect(capturedBodies[1]!.max_tokens).toBeLessThanOrEqual(350);
+      expect(capturedBodies[1]!.max_tokens).toBeLessThanOrEqual(1024);
 
       if (res.ok) {
         expect(res.selfiePrompt).toBeDefined();
@@ -356,8 +356,7 @@ describe('OC selfie Slice 2: Sidecar Shot Planner, anti-crop guardrails, selecti
                   framing: 'upper',
                   aspect: '1:1',
                   angle: 'low',
-                  action:
-                    'sitting on sofa, legs extended forward, barefoot, soles, toes, feet focus, presenting feet, foreshortening',
+                  action: 'sitting on sofa, extending legs toward camera, shy blush',
                   sentence: 'Sitting on a plush sofa, the girl extends her bare feet toward the lens,',
                 }),
               },

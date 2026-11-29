@@ -66,14 +66,16 @@ export function enforceFootFocusGuardrail(
   const overwriteAction = options?.overwriteActionIfMissing ?? true;
   if (overwriteAction && !options?.hasCatalogPoseKeyword) {
     delete next.pose;
+    const footTerm = wearingStockings ? 'stockinged feet' : 'barefoot';
     if (!next.angle) {
       next.angle = /仰拍|倒过来|踩|脚底|脚心|足底/u.test(focusCorpus) ? 'low' : 'front';
     }
     if (!next.action) {
-      const footTerm = wearingStockings ? 'stockinged feet' : 'barefoot';
       next.action = next.nsfw
         ? `sitting on bed, legs extended forward toward viewer, ${footTerm}, soles, toes, feet focus, presenting feet, foreshortening, heavy blush, parted lips, sultry gaze at viewer`
         : `sitting on floor, leaning back slightly, legs extended forward toward viewer, ${footTerm}, soles, toes, feet focus, presenting feet, foreshortening, shy blush, looking at viewer`;
+    } else if (!/\b(?:feet\s+focus|soles|toes)\b/i.test(next.action)) {
+      next.action = `${footTerm}, feet focus, soles, toes, presenting feet, foreshortening, ${next.action}`;
     }
     if (!next.sentence) {
       next.sentence = wearingStockings

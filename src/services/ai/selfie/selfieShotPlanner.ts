@@ -216,7 +216,7 @@ export async function planSpecificSelfieShot(params: {
         { role: 'user', content: userPrompt },
       ],
       temperature: 0.2,
-      maxTokens: 320,
+      maxTokens: 1024,
       timeoutMs: 18_000,
       maxRetries: 1,
       maxRefusalRetries: 0,
