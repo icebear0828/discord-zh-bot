@@ -4,7 +4,7 @@ import {
   normalizeDiscordCustomEmojis,
   type AiRegexRule,
 } from '../aiRegex.js';
-import type { LlmChatMessage, LlmContentPart, LlmImageUrlPart } from '../llmClient.js';
+import type { LlmChatMessage, LlmContentPart } from '../llmClient.js';
 import {
   normalizeChatInputSegment,
   type AiInputSanitizerStore,
@@ -19,14 +19,17 @@ import {
   formatSpeakerLabel,
 } from './aiSystemPromptBuilder.js';
 import { stripBotMention } from './aiTextAndMentions.js';
-import {
-  MAX_AI_IMAGE_BYTES,
-  MAX_AI_IMAGES_PER_MESSAGE,
-  type DiscordAttachmentLike,
-  type GenerateAiReplyInput,
-  type MentionParticipant,
-  type RawContextMessage,
+import type {
+  GenerateAiReplyInput,
+  MentionParticipant,
+  RawContextMessage,
 } from './aiTypes.js';
+import {
+  hasImageAttachmentCandidate,
+  loadImageParts,
+} from './aiVisionLoader.js';
+
+export { inferAttachmentImageMime, loadImageParts } from './aiVisionLoader.js';
 
 const SELFIE_FALLBACK_FOOTNOTE_RE = /(?:\r?\n)?\*（📷 [^\r\n]*）\*\s*$/u;
 
@@ -188,55 +191,6 @@ export function mergeConversationHistory(params: {
   return result;
 }
 
-function inferImageMimeType(att: DiscordAttachmentLike): string {
-  const ct = att.contentType?.split(';')[0]?.trim().toLowerCase();
-  if (ct && ct.startsWith('image/')) {
-    return ct;
-  }
-  const lowerName = att.name?.toLowerCase() ?? '';
-  if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
-  if (lowerName.endsWith('.webp')) return 'image/webp';
-  if (lowerName.endsWith('.gif')) return 'image/gif';
-  return 'image/png';
-}
-
-export async function loadImageParts(
-  attachments: ReadonlyArray<DiscordAttachmentLike>,
-  fetchFn: typeof fetch = fetch,
-): Promise<LlmImageUrlPart[]> {
-  const candidates = attachments
-    .filter(
-      (att) =>
-        Boolean(att.contentType?.toLowerCase().startsWith('image/')) &&
-        att.size > 0 &&
-        att.size <= MAX_AI_IMAGE_BYTES,
-    )
-    .slice(0, MAX_AI_IMAGES_PER_MESSAGE);
-
-  if (candidates.length === 0) return [];
-
-  const parts: LlmImageUrlPart[] = [];
-  for (const att of candidates) {
-    try {
-      const res = await fetchFn(att.url, { signal: AbortSignal.timeout(15_000) });
-      if (!res.ok) continue;
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.byteLength === 0 || buf.byteLength > MAX_AI_IMAGE_BYTES) continue;
-      const mime = inferImageMimeType(att);
-      parts.push({
-        type: 'image_url',
-        image_url: {
-          url: `data:${mime};base64,${buf.toString('base64')}`,
-        },
-      });
-    } catch {
-      // Ignore individual broken/timed-out image downloads so text chat still works
-    }
-  }
-
-  return parts;
-}
-
 export interface PreparedReplyTurnContext {
   rawUserText: string;
   effectiveUserName: string;
@@ -333,14 +287,22 @@ export async function prepareReplyTurnContext(params: {
   }
 
   const vipAliases = extractVipAliases(aiCfg.userProfiles);
+  const hadImageCandidate = hasImageAttachmentCandidate(input.attachments);
   const imageParts =
     aiCfg.visionEnabled && input.attachments && input.attachments.length > 0
       ? await loadImageParts(input.attachments, fetchFn)
       : [];
 
+  const trimmedUserContent = normalizeDiscordCustomEmojis(input.userContent.trim());
   const rawUserText =
-    normalizeDiscordCustomEmojis(input.userContent.trim()) ||
-    (imageParts.length > 0 ? '请看看这张图片。' : '你好');
+    trimmedUserContent ||
+    (imageParts.length > 0
+      ? '请看看这张图片。'
+      : hadImageCandidate
+        ? aiCfg.visionEnabled
+          ? '（发送了一张图片，但图片体积过大或加载失败，未能读取画面）'
+          : '（发送了一张图片，当前未开启图片识图）'
+        : '你好');
   const sanitizeSeg = (text: string): string =>
     normalizeChatInputSegment({
       text,

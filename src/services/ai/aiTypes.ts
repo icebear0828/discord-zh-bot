@@ -11,6 +11,8 @@ import type { CompiledOcSelfiePrompt } from './selfie/selfieTypesAndDefaults.js'
 
 export const MAX_AI_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_AI_IMAGES_PER_MESSAGE = 4;
+export const MAX_AI_VISION_MAX_SIDE = 1280;
+export const AI_VISION_COMPRESS_THRESHOLD_BYTES = 512 * 1024;
 export const MAX_DEBUG_TRACES = 200;
 
 export const EMPTY_AI_REPLY_FALLBACK = '嗯？刚才没听清，能再说一遍吗？';
@@ -19,8 +21,11 @@ export const EMPTY_AI_SELFIE_ONLY_FALLBACK = '喏，刚拍好的。';
 
 export interface DiscordAttachmentLike {
   url: string;
+  proxyUrl?: string | null;
   contentType: string | null;
-  size: number;
+  size: number | null;
+  width?: number | null;
+  height?: number | null;
   name?: string | null;
 }
 

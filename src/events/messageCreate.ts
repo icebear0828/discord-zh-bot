@@ -10,6 +10,7 @@ import { resolveGameChatChannelId, sendToChannel } from '../interactions/menuHel
 import { resolveDiscordUserMentions } from '../services/aiRegex.js';
 import { isBotAdmin } from '../services/permissionService.js';
 import {
+  inferAttachmentImageMime,
   stripBotMention,
   type ContextMentionedUser,
   type DiscordAttachmentLike,
@@ -107,14 +108,77 @@ function extractNonBotMentionedUsers(msg: Message, botId: string): ContextMentio
   return list;
 }
 
+interface EmbedMediaLike {
+  url?: string | null;
+  proxyURL?: string | null;
+  proxy_url?: string | null;
+  content_type?: string | null;
+  width?: number | null;
+  height?: number | null;
+}
+
+interface MessageEmbedShape {
+  type?: string | null;
+  image?: EmbedMediaLike | null;
+  thumbnail?: EmbedMediaLike | null;
+  data?: {
+    type?: string | null;
+    image?: EmbedMediaLike | null;
+    thumbnail?: EmbedMediaLike | null;
+  } | null;
+}
+
+function toAttachmentLikes(msg: Message): DiscordAttachmentLike[] {
+  const items: DiscordAttachmentLike[] = [...msg.attachments.values()].map((att) => ({
+    url: att.url,
+    proxyUrl: att.proxyURL ?? null,
+    contentType: att.contentType ?? null,
+    size: typeof att.size === 'number' ? att.size : null,
+    width: att.width ?? null,
+    height: att.height ?? null,
+    name: att.name ?? null,
+  }));
+
+  if (items.some((att) => inferAttachmentImageMime(att) !== null)) {
+    return items;
+  }
+
+  for (const rawEmbed of msg.embeds ?? []) {
+    const embed = rawEmbed as unknown as MessageEmbedShape;
+    const embedType = embed.data?.type ?? embed.type ?? null;
+    const media =
+      embed.image ??
+      embed.data?.image ??
+      (embedType === 'image' ? (embed.thumbnail ?? embed.data?.thumbnail ?? null) : null);
+    if (!media) continue;
+    const rawProxy = media.proxyURL?.trim() || media.proxy_url?.trim() || null;
+    const rawUrl = media.url?.trim() || rawProxy || '';
+    if (!rawUrl) continue;
+    const contentType = media.content_type ?? embed.data?.image?.content_type ?? null;
+    const name = rawUrl.split(/[?#]/, 1)[0]?.split('/').pop() || null;
+    const candidate: DiscordAttachmentLike = {
+      url: rawUrl,
+      proxyUrl: rawProxy,
+      contentType,
+      size: null,
+      width: media.width ?? null,
+      height: media.height ?? null,
+      name,
+    };
+    if (inferAttachmentImageMime(candidate) !== null) {
+      items.push(candidate);
+    }
+  }
+
+  return items;
+}
+
 function toRawContextMessage(
   msg: Message,
   botId: string,
   refLookup?: ReadonlyMap<string, Message>,
 ): RawContextMessage {
-  const hasImages = [...msg.attachments.values()].some((att) =>
-    Boolean(att.contentType?.startsWith('image/')),
-  );
+  const hasImages = toAttachmentLikes(msg).some((att) => inferAttachmentImageMime(att) !== null);
   const content = resolveDiscordUserMentions(msg.content, botId, (userId) =>
     resolveMessageUserMentionName(msg, userId),
   );
@@ -138,15 +202,6 @@ function toRawContextMessage(
       : {}),
     mentionedUsers: extractNonBotMentionedUsers(msg, botId),
   };
-}
-
-function toAttachmentLikes(msg: Message): DiscordAttachmentLike[] {
-  return [...msg.attachments.values()].map((att) => ({
-    url: att.url,
-    contentType: att.contentType,
-    size: att.size,
-    name: att.name,
-  }));
 }
 
 async function collectDeeperReplyChain(
@@ -430,9 +485,13 @@ async function handleAiMessage(client: Client, message: Message, ctx: AppContext
   if (!triggered) return;
 
   const ownAttachments = toAttachmentLikes(message);
-  const refAttachments =
-    ownAttachments.length === 0 && directRef ? toAttachmentLikes(directRef) : [];
-  const attachments = ownAttachments.length > 0 ? ownAttachments : refAttachments;
+  const ownHasImage = ownAttachments.some((att) => inferAttachmentImageMime(att) !== null);
+  const refAttachments = !ownHasImage && directRef ? toAttachmentLikes(directRef) : [];
+  const attachments = ownHasImage
+    ? ownAttachments
+    : ownAttachments.length > 0
+      ? [...ownAttachments, ...refAttachments]
+      : refAttachments;
 
   const strippedUserContent = stripBotMention(message.content, botId);
   const resolvedUserContent = resolveDiscordUserMentions(strippedUserContent, botId, (userId) =>

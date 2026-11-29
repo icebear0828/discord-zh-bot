@@ -129,6 +129,7 @@ export {
 } from './ai/aiSystemPromptBuilder.js';
 
 export {
+  inferAttachmentImageMime,
   loadImageParts,
   mergeConversationHistory,
 } from './ai/aiHistoryAndVision.js';
