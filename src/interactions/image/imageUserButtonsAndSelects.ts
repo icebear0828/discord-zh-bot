@@ -17,6 +17,10 @@ import {
   validateInitAttachmentMeta,
 } from '../../services/image/imageInitLoader.js';
 import {
+  isValidNaiStylePresetId,
+  resolveNaiStylePreset,
+} from '../../services/image/naiStyleCatalog.js';
+import {
   DEFAULT_IMG2IMG_NOISE,
   ENHANCE_IMG2IMG_STRENGTH,
   isValidImageAspectRatio,
@@ -500,6 +504,29 @@ export async function handleImageStringSelect(
     const selected = parseRatioOrDefault(interaction.values[0], cfg.defaultAspectRatio);
     ctx.services.image?.updateUserPrefs(guildId, actor.id, { aspectRatio: selected });
     await interaction.update(buildUserImageMenuView(ctx, guildId, actor, selected, undefined));
+    return;
+  }
+
+  if (interaction.customId === 'img:pref_style') {
+    const rawStyle = interaction.values[0]?.trim() ?? '';
+    if (!isValidNaiStylePresetId(rawStyle)) {
+      await interaction.reply({
+        embeds: [createErrorEmbed('❌ 画风无效', '不支持的画风预设选项。')],
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    const presetInfo = resolveNaiStylePreset(rawStyle);
+    const savedStyle = rawStyle === 'none' ? null : rawStyle;
+    ctx.services.image?.updateUserPrefs(guildId, actor.id, { stylePreset: savedStyle });
+    await interaction.update(
+      buildUserImageMenuView(ctx, guildId, actor, undefined, {
+        type: 'success',
+        text: savedStyle
+          ? `🖌️ 已切换你的个人主力画风为 **${presetInfo?.selectLabel ?? rawStyle}**（出图时自动挂载精调画师串与防过曝 Rescale）。`
+          : '📄 已恢复 **原串直通（不自动附加画师串）**。',
+      }),
+    );
     return;
   }
 

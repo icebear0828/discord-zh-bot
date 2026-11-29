@@ -1,5 +1,7 @@
 import type { ImageAspectRatio } from '../../../config/defaults.js';
 import type { NaiCharCaption } from '../../imageClient.js';
+import { resolveSelfieAutoStyleSpec } from '../../image/naiStyleCatalog.js';
+import { mergeNegativePrompts } from '../../imagePromptProcessor.js';
 import { BUILTIN_OC_POSES, OC_CAMERA_ANGLE_TAGS, type OcCameraAngle, type OcPosePreset } from '../../ocPoseCatalog.js';
 import {
   ANTI_CENSOR_NEG15_TERMS, ANTI_CENSOR_UC_TAGS, DEFAULT_COSTUME_NSFW, DEFAULT_NSFW_BODY_ANCHORS,
@@ -8,6 +10,12 @@ import {
   USER_UNDRESS_INTENT_RE, V5_GRAPHIC_UC, V5_SOLO_UC, V5_STICKER_UC, V5_WATERCOLOR_UC, YURI_DUO_RE,
   type AiOcProfile, type CompiledOcSelfiePrompt, type OcOutfitPreset, type OcSelfieFraming, type OcSelfieStyle, type SelfieSkillSpec,
 } from './selfieTypesAndDefaults.js';
+import { resolveLowerPantyMode } from './selfieBodyFocus.js';
+import {
+  buildLowerBodyCharacterAppearance,
+  buildLowerBodyCostumeLine,
+  cleanUcForLowerCloseUp,
+} from './selfieLowerBodyCropper.js';
 import { applyGarmentModsToCostume, composeOcAppearanceForOutfit, filterConflictingGarmentGuardTerms, findShotOutfitPreset, inferGarmentModsFromText } from './selfieOutfitsAndOotd.js';
 import { extractAnimalSpeciesWord, extractGuardInnerTerms, hasExplicitDuoIntent, hasExplicitUserNsfwIntent, inferGenderSubject, removeExtraCharactersFromUc, sanitizeFieldTags } from './selfieTagParser.js';
 import { selectCatalogPose } from './selfiePoseSelector.js';
@@ -91,13 +99,15 @@ export function compileOcSelfiePrompt(params: {
   );
 
   // Resolve catalog pose when `spec.pose` is specified, `allowDuo` is active, or free-form `spec.action` is omitted
-  const hasFreeformActionOnly = Boolean(sanitizedExplicitAction && !spec.pose?.trim() && !allowDuo);
+  const hasFreeformActionOnly = Boolean(
+    sanitizedExplicitAction && (!spec.pose?.trim() || requestedFraming === 'lower') && !allowDuo,
+  );
   const selectedPoseResult =
     requestedFraming === 'chibi' || requestedFraming === 'sticker_pack' || hasFreeformActionOnly
       ? undefined
       : selectCatalogPose({
           poses,
-          framing: requestedFraming,
+          framing: requestedFraming === 'lower' ? 'upper' : requestedFraming,
           hasExplicitFraming,
           requestedPose: spec.pose,
           userContent,
@@ -110,18 +120,16 @@ export function compileOcSelfiePrompt(params: {
   const poseMatchKind = selectedPoseResult?.matchKind;
 
   const isDuo = Boolean(
-    selectedPose && (selectedPose.tier === 'duo_hug' || selectedPose.tier === 'duo_nsfw'),
+    (selectedPose && (selectedPose.tier === 'duo_hug' || selectedPose.tier === 'duo_nsfw')) ||
+      (requestedFraming === 'lower' && allowDuo),
   );
 
   const shouldUpgradeToFullFraming = Boolean(
     requestedFraming !== 'chibi' &&
       requestedFraming !== 'sticker_pack' &&
+      requestedFraming !== 'lower' &&
       selectedPose?.framing === 'full' &&
-      (!hasExplicitFraming ||
-        poseMatchKind === 'id' ||
-        poseMatchKind === 'keyword' ||
-        isDuo ||
-        effectiveNsfw),
+      (!hasExplicitFraming || poseMatchKind === 'id' || poseMatchKind === 'keyword'),
   );
   const framing: OcSelfieFraming = shouldUpgradeToFullFraming ? 'full' : requestedFraming;
   const style: OcSelfieStyle =
@@ -140,13 +148,11 @@ export function compileOcSelfiePrompt(params: {
   const countTag =
     subjectGender === 'boy' ? '1boy' : subjectGender === 'character' ? '1other' : '1girl';
 
-  // Resolve default aspect ratio matched to framing when omitted
+  // Resolve default aspect ratio matched to framing when omitted (2:3 vertical maximizes subject height on cowboy & full shots)
   const defaultAspectByFraming: Record<OcSelfieFraming, ImageAspectRatio> = {
     portrait: '1:1',
-    upper:
-      style === 'watercolor' || style === 'graphic' || style === 'impasto' || style === 'nihonga'
-        ? '2:3'
-        : '3:2',
+    upper: '2:3',
+    lower: '2:3',
     full: '2:3',
     chibi: '1:1',
     sticker_pack: '1:1',
@@ -181,27 +187,57 @@ export function compileOcSelfiePrompt(params: {
           ...(spec.stripShoes ? { stripShoes: true } : {}),
         }
       : inferGarmentModsFromText(userContent);
+  const isLowerCloseUp = framing === 'lower';
+  const lowerPantyMode = isLowerCloseUp
+    ? resolveLowerPantyMode(effectiveIntentText, effectiveNsfw)
+    : 'none';
   const effectiveGarmentMods =
     effectiveNsfw &&
+    lowerPantyMode !== 'panties' &&
     rawGarmentMods.legwear &&
     /\b(?:pantyhose|tights)\b/i.test(rawGarmentMods.legwear) &&
     !/\b(?:torn|ripped|crotchless|open\s+crotch)\b/i.test(rawGarmentMods.legwear)
       ? { ...rawGarmentMods, legwear: `open crotch, torn ${rawGarmentMods.legwear}` }
       : rawGarmentMods;
   const selectedCostumeLine = applyGarmentModsToCostume(baseCostumeLine, effectiveGarmentMods);
+  const sfwUpperCostumeForLower = isLowerCloseUp
+    ? applyGarmentModsToCostume(selectedPresetOutfit.costumeUpper, effectiveGarmentMods)
+    : '';
   const hasExplicitToplessCue =
-    effectiveNsfw && /\b(?:topless|bare\s+breasts?)\b/i.test(selectedCostumeLine);
+    effectiveNsfw && !isLowerCloseUp && /\b(?:topless|bare\s+breasts?)\b/i.test(selectedCostumeLine);
   const hasExplicitBottomlessCue =
     effectiveNsfw &&
-    framing === 'full' &&
+    lowerPantyMode !== 'panties' &&
+    (framing === 'full' || framing === 'upper' || isLowerCloseUp) &&
     /\b(?:bottomless|pussy|completely\s+nude|no\s+panties)\b/i.test(selectedCostumeLine);
 
-  const primaryCharCaption = `${effectiveAppearance}\n${selectedCostumeLine}`.trim();
+  const effectiveCharAppearance = isLowerCloseUp
+    ? buildLowerBodyCharacterAppearance(effectiveAppearance, effectiveNsfw)
+    : effectiveAppearance;
+  const effectiveCharCostume = isLowerCloseUp
+    ? buildLowerBodyCostumeLine(selectedCostumeLine, effectiveNsfw, {
+        pantyMode: lowerPantyMode,
+        sfwFallbackCostumeLine: sfwUpperCostumeForLower,
+      })
+    : selectedCostumeLine;
+  const primaryCharCaption = `${effectiveCharAppearance}\n${effectiveCharCostume}`.trim();
   const charCaptions: NaiCharCaption[] = [{ char_caption: primaryCharCaption }];
 
   const isYuriDuo = isDuo && YURI_DUO_RE.test(effectiveIntentText);
   if (isDuo) {
-    if (isYuriDuo) {
+    if (isLowerCloseUp) {
+      if (isYuriDuo) {
+        charCaptions.push({
+          char_caption:
+            'girl, head out of frame, shoulders out of frame, slender waist and thighs,\nbare hips and thighs,',
+        });
+      } else {
+        charCaptions.push({
+          char_caption:
+            'boy, faceless male, head out of frame, shoulders out of frame, muscular lower abdomen and hips,\nnude lower body, penis,',
+        });
+      }
+    } else if (isYuriDuo) {
       const partnerGirlCostume = sanitizedPartnerOutfit
         ? ensureTrailingComma(sanitizedPartnerOutfit)
         : effectiveNsfw
@@ -215,7 +251,7 @@ export function compileOcSelfiePrompt(params: {
         ? ensureTrailingComma(sanitizedPartnerOutfit)
         : effectiveNsfw
           ? selectedPose?.tier === 'duo_nsfw'
-            ? 'unbuttoned open dark shirt, muscular shoulders, nude lower body,'
+            ? 'unbuttoned open dark shirt, muscular shoulders, nude lower body, penis,'
             : 'unbuttoned open dark shirt, muscular shoulders,'
           : 'casual dark button-up shirt with rolled sleeves, dark trousers,';
       charCaptions.push({
@@ -230,7 +266,16 @@ export function compileOcSelfiePrompt(params: {
   const hasAnimal = Boolean(sanitizedAnimal);
 
   const fallbackThemeHint = selectedPresetOutfit.themeHint || oc.defaultThemeHint;
-  const sanitizedScene = sanitizeFieldTags(spec.scene, stripExplicit) || fallbackThemeHint;
+  const rawSanitizedScene = sanitizeFieldTags(spec.scene, stripExplicit) || fallbackThemeHint;
+  // Strip distant upper-wall furniture (`headboard`, `pillows`) on `lower` close-ups so NAI V5
+  // extends the waist cleanly to the top border of the frame instead of truncating the torso mid-canvas!
+  const sanitizedScene = isLowerCloseUp
+    ? rawSanitizedScene
+        .replace(/\b(?:dark\s+walnut\s+)?headboard,?\s*/gi, '')
+        .replace(/\b(?:dark\s+velvet\s+cushions|plush\s+(?:white\s+)?pillows|soft\s+satin\s+pillows),?\s*/gi, 'soft rumpled silk sheets, ')
+        .replace(/,\s*,+/g, ',')
+        .replace(/^,\s*|\s*,\s*$/g, '') || 'dim cozy bedroom, soft rumpled silk sheets, warm amber glow'
+    : rawSanitizedScene;
   const sanitizedAction =
     sanitizedExplicitAction ||
     selectedPose?.actionTags ||
@@ -260,13 +305,33 @@ export function compileOcSelfiePrompt(params: {
   const line1 = `${headTags.filter(Boolean).join(', ')},`;
 
   // Part 2: Pose/Action + Framing + Camera Angle + Style/Medium + Focus
-  const effectiveAngle: OcCameraAngle | undefined = spec.angle ?? selectedPose?.defaultAngle;
+  const combinedActionCue = `${sanitizedAction} ${sanitizedPartnerAction}`;
+  const hasFromBehindInAction = /\bfrom\s+behind\b/i.test(combinedActionCue);
+  const effectiveAngle: OcCameraAngle | undefined =
+    isLowerCloseUp && isDuo && sanitizedExplicitAction
+      ? spec.angle
+      : hasFromBehindInAction && !spec.angle
+        ? undefined
+        : (spec.angle ?? selectedPose?.defaultAngle);
   const angleTag = effectiveAngle ? OC_CAMERA_ANGLE_TAGS[effectiveAngle] : undefined;
 
+  const upperFramingTag = effectiveNsfw
+    ? `cowboy shot, thighs, ${angleTag ?? 'three-quarter view'}`
+    : `cowboy shot, upper body, ${angleTag ?? 'three-quarter view'}`;
+  const lowerAngleSegment = hasFromBehindInAction
+    ? [isDuo ? 'from behind' : '', angleTag ?? ''].filter(Boolean).join(', ')
+    : (angleTag ?? 'straight on');
+  const lowerDuoCameraCue = isDuo && effectiveNsfw ? ', pov, crotch focus' : '';
   const framingTagsMap: Record<OcSelfieFraming, string> = {
     portrait: `portrait, close-up, upper body, ${angleTag ?? 'three-quarter view'}`,
-    upper: `cowboy shot, upper body, ${angleTag ?? 'three-quarter view'}`,
-    full: `1.3::full body, head to toe::, wide shot, legs, feet, ${angleTag ?? 'straight on'}`,
+    upper: upperFramingTag,
+    lower: [
+      `1.35::lower body, close-up::, waist to thighs, head out of frame, shoulders out of frame, breasts out of frame, feet out of frame${lowerDuoCameraCue}`,
+      lowerAngleSegment,
+    ]
+      .filter(Boolean)
+      .join(', '),
+    full: `1.3::full body, head to toe::, legs, feet, ${angleTag ?? 'straight on'}`,
     chibi:
       'full body chibi, straight on, clean crisp lineart, vibrant warm lighting, sharp focus, sticker style',
     sticker_pack:
@@ -274,8 +339,9 @@ export function compileOcSelfiePrompt(params: {
   };
 
   const styleTagsMap: Record<OcSelfieStyle, string> = {
-    anime:
-      'warm ambient lighting, soft golden rim lighting, clean fine anime lineart, luminous soft cel-painterly shading, sharp focus',
+    anime: isLowerCloseUp
+      ? 'warm directional lighting, soft golden rim lighting, luminous dewy skin luster, soft subsurface scattering, sharp focus'
+      : 'warm directional lighting, soft golden rim lighting, detailed eyes, luminous skin luster, sharp focus',
     watercolor:
       'soft diffused daylight, watercolor (medium), traditional media, delicate ink outlines, soft watercolor wash, visible cold-press paper texture, bleeding pigment edges',
     graphic:
@@ -287,17 +353,23 @@ export function compileOcSelfiePrompt(params: {
   };
 
   // Per NAI V5 multi-character SOP: in 2-person shots, individual pose/expression tags go in Character N: lines!
-  const nudityActionPrefix = hasExplicitToplessCue
+  const nudityActionPrefix = isLowerCloseUp
     ? hasExplicitBottomlessCue && !/\bpussy\b/i.test(sanitizedAction)
-      ? /\b(?:from\s+behind|top-down\s+bottom-up|bent\s+over|on\s+all\s+fours)\b/i.test(
-          sanitizedAction,
-        )
-        ? 'topless, bare breasts, nipples, bottomless, bare ass, pussy from behind, hairless, uncensored'
-        : isDuo
-          ? 'topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, uncensored'
-          : 'topless, bare breasts, nipples, bottomless, spread legs, 1.2::open pussy, pink pussy::, hairless, uncensored'
-      : 'topless, bare breasts, nipples'
-    : '';
+      ? /\b(?:from\s+behind|top-down\s+bottom-up|bent\s+over|ass\s+focus)\b/i.test(sanitizedAction)
+        ? 'bottomless, bare ass, pussy from behind, pink pussy, hairless, uncensored'
+        : 'bottomless, bare hips, spread thighs, 1.3::open pussy, pink pussy::, hairless, uncensored'
+      : ''
+    : hasExplicitToplessCue
+      ? hasExplicitBottomlessCue && !/\bpussy\b/i.test(sanitizedAction)
+        ? /\b(?:from\s+behind|top-down\s+bottom-up|bent\s+over|on\s+all\s+fours)\b/i.test(
+            sanitizedAction,
+          )
+          ? 'topless, bare breasts, nipples, bottomless, bare ass, pussy from behind, hairless, uncensored'
+          : isDuo
+            ? 'topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, uncensored'
+            : 'topless, bare breasts, nipples, bottomless, spread legs, 1.2::open pussy, pink pussy::, hairless, uncensored'
+        : 'topless, bare breasts, nipples'
+      : '';
   const soloEffectiveAction = nudityActionPrefix
     ? `${nudityActionPrefix}, ${sanitizedAction}`
     : sanitizedAction;
@@ -376,6 +448,17 @@ export function compileOcSelfiePrompt(params: {
   }
   if (framing === 'full') {
     neg15Terms.push('cropped legs, cropped feet, out of frame');
+  } else if (framing === 'lower') {
+    neg15Terms.push('full body, wide shot, head, face, hair ornament, portrait, chest, cleavage, feet, shoes');
+    const lowerIntentionallyShowsHands =
+      /\b(?:spreading\s+own|parting\s+labia|lifting\s+skirt|pulling\s+(?:lace\s+)?panties|gripping|resting\s+on\s+her)\b/i.test(
+        combinedActionCue,
+      ) ||
+      (!/\bhands\s+out\s+of\s+frame\b/i.test(combinedActionCue) &&
+        /\b(?:hand|hands|fingers?)\b/i.test(combinedActionCue));
+    if (!lowerIntentionallyShowsHands) {
+      neg15Terms.push('hands, fingers, arms');
+    }
   }
   if (hasAnimal) {
     const species = extractAnimalSpeciesWord(sanitizedAnimal);
@@ -385,7 +468,16 @@ export function compileOcSelfiePrompt(params: {
     neg15Terms.push(`animal ears on ${subjectGender}`, `tail on ${subjectGender}`);
   }
   if (effectiveNsfw && !usingCustomOutfit) {
-    neg15Terms.push(NSFW_UNDRESS_NEG15_TERMS);
+    const undressNegTerms =
+      lowerPantyMode === 'panties'
+        ? NSFW_UNDRESS_NEG15_TERMS.replace(
+            /,\s*(?:skirt|panties|shorts|underwear)\b/gi,
+            '',
+          )
+        : lowerPantyMode === 'aside'
+          ? NSFW_UNDRESS_NEG15_TERMS.replace(/,\s*(?:panties|underwear)\b/gi, '')
+          : NSFW_UNDRESS_NEG15_TERMS;
+    neg15Terms.push(undressNegTerms);
   }
   if (effectiveNsfw) {
     neg15Terms.push(ANTI_CENSOR_NEG15_TERMS);
@@ -401,11 +493,36 @@ export function compileOcSelfiePrompt(params: {
     neg12Terms.push('glossy 3d shading, modern background');
   }
 
+  const useVerifiedArtistEngine =
+    style === 'anime' && framing !== 'chibi' && framing !== 'sticker_pack';
+  const brightDaylightScene =
+    /\b(?:sunlit|sunny|beach|ocean|seaside|daylight|corridor|terrace|conservatory)\b/i.test(
+      sanitizedScene,
+    );
+  const hasHardcoreExplicit = Boolean(
+    effectiveNsfw &&
+      (hasExplicitBottomlessCue ||
+        /\b(?:pussy|vaginal|penis|penetration|sex|cowgirl|doggystyle|missionary)\b/i.test(
+          `${sanitizedAction} ${sanitizedPartnerAction}`,
+        )),
+  );
+  const autoStyleSpec = useVerifiedArtistEngine
+    ? resolveSelfieAutoStyleSpec({
+        nsfw: effectiveNsfw,
+        isDuo,
+        hasHardcoreExplicit,
+        brightDaylightScene,
+      })
+    : undefined;
+
   if (neg15Terms.length > 0) {
     negBlocks.push(`-1.5::${neg15Terms.join(', ')}::`);
   }
   if (neg12Terms.length > 0) {
     negBlocks.push(`-1.2::${neg12Terms.join(', ')}::`);
+  }
+  if (autoStyleSpec?.tailGuard) {
+    negBlocks.push(autoStyleSpec.tailGuard);
   }
 
   const trailingGuardLine = negBlocks.length > 0 ? `${negBlocks.join(', ')},` : '';
@@ -415,21 +532,26 @@ export function compileOcSelfiePrompt(params: {
     promptLines.push(trailingGuardLine);
   }
 
-  if (isDuo && selectedPose) {
+  if (isDuo && (selectedPose || isLowerCloseUp)) {
     const primaryPrefix =
       subjectGender === 'boy' ? 'boy' : subjectGender === 'character' ? 'other' : 'girl';
-    const rawPrimaryActions = sanitizedExplicitAction || selectedPose.actionTags;
+    const rawPrimaryActions =
+      sanitizedExplicitAction || selectedPose?.actionTags || 'crotch focus, spread thighs';
     const primaryActions = nudityActionPrefix
       ? `${nudityActionPrefix}, ${rawPrimaryActions}`
       : rawPrimaryActions;
     const partnerPrefix = isYuriDuo ? 'girl' : 'boy, faceless male';
     const partnerActions =
-      sanitizedPartnerAction || selectedPose.partnerActionTags || 'holding girl gently, mutual#hug';
+      sanitizedPartnerAction || selectedPose?.partnerActionTags || 'holding girl gently, mutual#hug';
     promptLines.push(
       '',
       `Character 1: ${primaryPrefix}, ${ensureTrailingComma(primaryActions)}`,
       `Character 2: ${partnerPrefix}, ${ensureTrailingComma(partnerActions)}`,
     );
+  }
+
+  if (autoStyleSpec?.artistString) {
+    promptLines.push('', autoStyleSpec.artistString);
   }
 
   const finalPrompt = promptLines.join('\n');
@@ -444,10 +566,18 @@ export function compileOcSelfiePrompt(params: {
           ? V5_WATERCOLOR_UC
           : V5_SOLO_UC;
   const baseUc = isDuo ? removeExtraCharactersFromUc(rawBaseUc) : rawBaseUc;
+  const styleMergedUc = autoStyleSpec
+    ? mergeNegativePrompts(
+        [autoStyleSpec.ucPrefix, autoStyleSpec.extraUcTerms].filter(Boolean).join(', '),
+        baseUc,
+      )
+    : baseUc;
   const ucWithAntiCrop =
     framing === 'full'
-      ? `${baseUc}, 1.5::cowboy shot, upper body, close-up, cropped legs, cropped feet::`
-      : baseUc;
+      ? `${styleMergedUc}, 1.5::cowboy shot, upper body, close-up, cropped legs, cropped feet::`
+      : framing === 'lower'
+        ? `${cleanUcForLowerCloseUp(styleMergedUc)}, 1.6::full body, wide shot, head, face, eyes, hair ornament, portrait, breasts, chest, nipples, collarbone, feet, shoes, shins::`
+        : styleMergedUc;
   const finalNegativePrompt = effectiveNsfw
     ? `${ucWithAntiCrop}, ${ANTI_CENSOR_UC_TAGS}`
     : ucWithAntiCrop;
@@ -459,7 +589,7 @@ export function compileOcSelfiePrompt(params: {
     aspectRatio,
     steps: 28,
     scale: 5.0,
-    cfgRescale: 0,
+    cfgRescale: autoStyleSpec?.cfgRescale ?? 0,
     nsfw: effectiveNsfw,
     spoiler: Boolean(forceSpoiler || effectiveNsfw),
     framing,

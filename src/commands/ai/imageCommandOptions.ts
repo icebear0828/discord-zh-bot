@@ -13,6 +13,11 @@ import {
 } from '../../config/defaults.js';
 import type { NaiCharCaption } from '../../services/imageClient.js';
 import {
+  isValidNaiStylePresetId,
+  NAI_STYLE_PRESET_CHOICES,
+  type NaiStylePresetId,
+} from '../../services/image/naiStyleCatalog.js';
+import {
   MAX_NAI_CHARACTERS,
   parseCharacterPromptsText,
 } from '../../services/imagePromptProcessor.js';
@@ -28,6 +33,7 @@ export const IMAGE_RATIO_CHOICES: ReadonlyArray<{ name: string; value: ImageAspe
 
 export interface ParsedSharedImageOptions {
   model?: string;
+  stylePreset?: NaiStylePresetId;
   aspectRatio?: ImageAspectRatio;
   count?: number;
   negativePrompt?: string;
@@ -123,6 +129,21 @@ export function addTuningImageOptions(
           ),
         '模型',
         '切换生图模型（V5 主力高画质 / V4.5 Opus 0点数真无限）',
+      ),
+    )
+    .addStringOption((opt) =>
+      applyZh(
+        opt
+          .setName('style')
+          .setDescription('主力画风预设（默认使用你的个人面板偏好；可选原串直通或 7 套精调画师串）')
+          .addChoices(
+            ...NAI_STYLE_PRESET_CHOICES.map((s) => ({
+              name: s.slashName,
+              value: s.id,
+            })),
+          ),
+        '画风预设',
+        '选择精调主力画师串预设（4A冷瓷丝光 / 2B R18丝缎 / 1号剧场 / 3A·3B BD / 原串直通）',
       ),
     )
     .addIntegerOption((opt) =>
@@ -224,6 +245,8 @@ export function parseSharedImageOptions(
     rawModel && (PRESET_IMAGE_MODELS as readonly string[]).includes(rawModel)
       ? rawModel
       : undefined;
+  const rawStyle = interaction.options.getString('style', false)?.trim();
+  const stylePreset = rawStyle && isValidNaiStylePresetId(rawStyle) ? rawStyle : undefined;
   const rawRatio = interaction.options.getString('aspect_ratio', false);
   const aspectRatio =
     rawRatio && (VALID_IMAGE_ASPECT_RATIOS as readonly string[]).includes(rawRatio)
@@ -257,6 +280,7 @@ export function parseSharedImageOptions(
 
   return {
     ...(model ? { model } : {}),
+    ...(stylePreset ? { stylePreset } : {}),
     aspectRatio,
     count,
     negativePrompt,

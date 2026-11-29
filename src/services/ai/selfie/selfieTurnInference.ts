@@ -11,6 +11,7 @@ import type {
   SelfieSkillSpec,
 } from './selfieTypesAndDefaults.js';
 import {
+  findShotOutfitPreset,
   inferGarmentModsFromText,
   inferThemeCostumeFallback,
   listOcOutfits,
@@ -19,6 +20,8 @@ import {
 import {
   applyDeterministicBodyPartFocus,
   BODY_PART_TRIGGER_NOUN_SOURCE,
+  EXPLICIT_LOWER_CLOSEUP_RE,
+  FOOT_FOCUS_RE,
 } from './selfieBodyFocus.js';
 import { inferRoleplayAutoSceneTraits } from './selfieRoleplayAuto.js';
 import { hasExplicitDuoIntent, hasExplicitUserNsfwIntent } from './selfieTagParser.js';
@@ -41,7 +44,7 @@ const DIRECT_SELFIE_SHOOT_RE = new RegExp(
 );
 
 const DIRECT_SELFIE_VIEW_RE = new RegExp(
-  `(?:(?:给我|让我|帮我)?(?:看看|看下|看一眼|瞅瞅|瞧瞧|欣赏下?)|(?:想|要|求)看)(?:你的|你今天?的?|今日|这身|那套)?(?:照片|写真|立绘|穿搭|新衣服|${GARMENT_TRIGGER_NOUN_SOURCE}|${BODY_PART_TRIGGER_NOUN_SOURCE})|(?:给我看|让我看|帮我看|想看|要看|求看|看看|看下|看一眼|瞅瞅|瞧瞧)[\\p{L}\\p{N}\\s，,、的]{0,18}(?:照片|写真|立绘|特写|自拍|(?<!截|地|蓝|草|脑|导|修|改|拼|插|贴|搜|识)图(?!标|鉴|表|层|纸|书|库|床|片软件))|(?<![多好难偷翻查])看(?:你的)?(?:照片|写真)|(?:换|穿|套|脱)[\\p{L}\\p{N}\\s，,、的]{0,14}${GARMENT_TRIGGER_NOUN_SOURCE}[\\p{L}\\p{N}\\s，,、的]{0,10}(?:给我|让我|帮我|发来|发我)?(?:看看|看下|看一眼|瞅瞅|瞧瞧|欣赏|拍)`,
+  `(?:(?:给我|让我|帮我)?(?:看看|看下|看一眼|瞅瞅|瞧瞧|欣赏下?)|(?:想|要|求)看)(?:你的|你今天?的?|今天?的?|今日(?:的)?|这身|那套)?(?:照片|写真|立绘|穿搭|新衣服|${GARMENT_TRIGGER_NOUN_SOURCE}|${BODY_PART_TRIGGER_NOUN_SOURCE})|(?:给我看|让我看|帮我看|想看|要看|求看|看看|看下|看一眼|瞅瞅|瞧瞧)[\\p{L}\\p{N}\\s，,、的]{0,18}(?:照片|写真|立绘|特写|自拍|(?<!截|地|蓝|草|脑|导|修|改|拼|插|贴|搜|识)图(?!标|鉴|表|层|纸|书|库|床|片软件))|(?<![多好难偷翻查])看(?:你的)?(?:照片|写真)|(?:换|穿|套|脱)[\\p{L}\\p{N}\\s，,、的]{0,14}${GARMENT_TRIGGER_NOUN_SOURCE}[\\p{L}\\p{N}\\s，,、的]{0,10}(?:给我|让我|帮我|发来|发我)?(?:看看|看下|看一眼|瞅瞅|瞧瞧|欣赏|拍)`,
   'u',
 );
 
@@ -51,7 +54,7 @@ const DIRECT_SELFIE_SEND_RE =
 const DIRECT_SELFIE_DRAW_RE = /画一?[张幅个][\p{L}\p{N}\s，,、的]{0,10}(?:你|照片|写真|立绘|(?<!截|地|蓝|草)图)/u;
 
 const RESHOOT_OR_MISSING_PART_RE = new RegExp(
-  `(?:重拍|补拍|图呢|照片呢|怎么没图|没发图|没看到(?:${BODY_PART_TRIGGER_NOUN_SOURCE}|图|照片|脚|腿|脸|批|逼|穴|下半身)|没(?:有)?(?:批|逼|穴|下半身)|(?:${BODY_PART_TRIGGER_NOUN_SOURCE}|下半身|下面|腿|脚|全身|批|逼|小?穴)呢|没拍到|只拍了(?:上半身|脸|头)|镜头拉远|(?:把|把你的)?${BODY_PART_TRIGGER_NOUN_SOURCE}(?:拍|露|伸|放|对准)|换(?:成|成拍)?${BODY_PART_TRIGGER_NOUN_SOURCE})`,
+  `(?:重拍|补拍|图呢|照片呢|怎么没图|没发图|衣服怎么穿上了|怎么(?:又|还)?穿(?:上|着)?衣服|没批我看什么|没看到(?:${BODY_PART_TRIGGER_NOUN_SOURCE}|图|照片|脚|腿|脸|批|逼|穴|下半身)|没(?:有)?(?:批|逼|穴|下半身)|(?:${BODY_PART_TRIGGER_NOUN_SOURCE}|下半身|下面|腿|脚|全身|批|逼|小?穴)呢|没拍到|只拍了(?:上半身|脸|头)|镜头拉远|(?:把|把你的)?${BODY_PART_TRIGGER_NOUN_SOURCE}(?:拍|露|伸|放|对准)|换(?:成|成拍)?${BODY_PART_TRIGGER_NOUN_SOURCE})`,
   'u',
 );
 
@@ -67,7 +70,7 @@ const GENERIC_RETRY_NUDGE_RE =
   /^(?:发图|发张图|发个图|发照片|给我看图|给我看照片|让我看看|看看图|来张图|看图|再发一张|重拍|补拍|图呢|照片呢)(?:[，,、\s]*(?:发图|给我看图|给我看|发出来|快发|看看))*[!！~～。\s]*$/u;
 
 const BOT_PHOTO_PROMISE_RE =
-  /(?:我这就|马上|立刻|重新|现|再给你|特意给你|专门给你|这就去)?(?:重拍|补拍|现拍|拍一?[张套份]|拍给你|发给你|换一?[套双条].{0,8}拍|仰拍|俯拍|特写大图)|(?:镜头|前置摄像头|快门).{0,16}(?:重拍|对焦|拉远|裁出画框|吞我图|发不出来|按冒烟)|(?:整双|那双|这双|把|连)?[\p{L}\p{N}]{0,10}(?:脚丫|脚趾|脚心|脚背|照片|自拍)[\s\S]{0,18}(?:摆在镜头|怼到镜头|拍得清清楚楚|露出来了|奉上)/u;
+  /(?:我这就|马上|立刻|重新|现|再给你|特意给你|专门给你|这就去)?(?:重拍|补拍|现拍|拍一?[张套份]|拍给你|发给你|换一?[套双条].{0,8}拍|仰拍|俯拍|特写大图|拍下来啦)|(?:深夜福利|热乎出炉)[\s\S]{0,16}(?:递到|奉上|给你)|(?:镜头|前置摄像头|快门).{0,16}(?:重拍|对焦|拉远|裁出画框|吞我图|发不出来|按冒烟)|(?:整双|那双|这双|把|连)?[\p{L}\p{N}]{0,10}(?:脚丫|脚趾|脚心|脚背|照片|自拍)[\s\S]{0,18}(?:摆在镜头|怼到镜头|拍得清清楚楚|露出来了|奉上)/u;
 
 const SOLO_GRANT_OVERRIDE_RE =
   /(?:单人照|只(?:拍|给|发)[\s\S]{0,6}(?:单人|我自己)|赏你一?[张套]|拍给你|发给你|拿去(?:看|用)|给你看一眼|偷偷看一眼|换给你看)/;
@@ -231,27 +234,34 @@ function inferAnimalCompanion(userContent: string): string | undefined {
 
 function inferSceneTags(userContent: string, nsfw: boolean): string {
   if (/卧室|床上|被窝|枕头|床照|私房/.test(userContent)) {
-    return 'cozy bedroom interior, warm bedside lamp light, soft rumpled sheets';
+    return nsfw
+      ? 'dim cozy bedroom, dark walnut headboard, warm amber bedside lamp glow, dark velvet cushions, rumpled sheets'
+      : 'cozy bedroom interior, dark walnut headboard, warm side window light, soft rumpled sheets';
   }
   if (/浴室|洗澡|泡澡|温泉|浴缸/.test(userContent)) {
-    return 'steamy bathroom, warm soft ambient lighting, water droplets';
+    return 'steamy warm wooden bathroom, soft amber ambient glow, water droplets';
   }
   if (/教室|课桌|学校|走廊/.test(userContent)) {
-    return 'sunlit school corridor, warm afternoon window light';
+    return 'sunlit dark-wood school corridor, warm afternoon side window light';
   }
   if (/海边|沙滩|大海|泳池/.test(userContent)) {
-    return 'sunny beach shoreline, sparkling ocean waves, bright daylight';
+    return 'sparkling turquoise ocean shoreline, vibrant cobalt-blue summer sky, warm sunlight';
   }
   if (/咖啡|下午茶|甜品/.test(userContent)) {
-    return 'cozy cafe interior, warm sunlight, wooden table';
+    return 'cozy dark-walnut cafe interior, warm side window sunlight, dark wooden table';
   }
   if (/阳台|天台|夜色|夜景/.test(userContent)) {
-    return 'night balcony, soft city bokeh lights, gentle evening breeze';
+    return 'twilight balcony, deep evening sky, warm golden bokeh city lights, gentle breeze';
   }
   return nsfw
-    ? 'dim cozy bedroom, warm soft ambient lamp light, shallow depth of field'
-    : 'soft natural indoor window light, cozy room background, shallow depth of field';
+    ? 'dim cozy bedroom, dark walnut headboard, warm amber bedside lamp glow, dark velvet cushions'
+    : 'rich dark walnut wood interior, warm side window sunlight, soft golden rim lighting';
 }
+
+const FULL_BODY_OUTFIT_OR_LOWER_CUE_RE = new RegExp(
+  `(?:穿搭|这身|那套|新衣服|换一?[套身]|衣柜|鞋|靴|下半身|腿呢|脚呢|批呢|没看到(?:脚|腿|批|逼|穴|下半身)|${GARMENT_TRIGGER_NOUN_SOURCE})`,
+  'u',
+);
 
 const EXPLICIT_NON_FULL_FRAMING_RE =
   /(?:四格|表情包|\bsticker\b|\bchibi\b|q版|二头身|大头|脸部特写|特写照|怼脸|头像|半身|上半身)/i;
@@ -302,6 +312,7 @@ export function inferOcSelfieSpecFromTurn(params: {
     return null;
   }
 
+  const isFollowupTurn = isFollowupOrGenericRetryTurn(userContent);
   const intentText = previousSameUserTurn?.trim()
     ? `${previousSameUserTurn.trim()}\n${userContent}`
     : userContent;
@@ -317,7 +328,16 @@ export function inferOcSelfieSpecFromTurn(params: {
   } else if (/全身|立绘|从头到脚|全身照/.test(userContent)) {
     framing = 'full';
     aspect = '2:3';
-  } else if (/大头|脸部特写|特写照|怼脸|头像/.test(userContent)) {
+  } else if (
+    EXPLICIT_LOWER_CLOSEUP_RE.test(userContent) &&
+    !FOOT_FOCUS_RE.test(userContent)
+  ) {
+    framing = 'lower';
+    aspect = '2:3';
+  } else if (
+    /大头|脸部特写|特写照|怼脸|头像/.test(userContent) &&
+    !FOOT_FOCUS_RE.test(userContent)
+  ) {
     framing = 'portrait';
     aspect = '1:1';
   } else if (/半身|上半身/.test(userContent)) {
@@ -340,7 +360,12 @@ export function inferOcSelfieSpecFromTurn(params: {
   const isChibiOrSticker = framing === 'chibi' || framing === 'sticker_pack';
   const rpTraits =
     autoChannelMode && !isChibiOrSticker
-      ? inferRoleplayAutoSceneTraits({ userContent, assistantReply, allowNsfw })
+      ? inferRoleplayAutoSceneTraits({
+          userContent,
+          assistantReply,
+          recentContextTurns,
+          allowNsfw,
+        })
       : undefined;
 
   const nsfw = Boolean(
@@ -387,8 +412,8 @@ export function inferOcSelfieSpecFromTurn(params: {
             resolvedOutfitId = matchedWardrobe.id;
           }
         } else if (
-          cand.source !== 'reply' ||
-          EXPLICIT_OUTFIT_CHANGE_ACTION_RE.test(cand.text)
+          cand.source !== 'reply' &&
+          (!nsfw || cand.source === 'user' || cand.source === 'prev')
         ) {
           const themeHit = inferThemeCostumeFallback(cand.text, nsfw);
           if (themeHit) {
@@ -406,8 +431,25 @@ export function inferOcSelfieSpecFromTurn(params: {
   }
 
   if (!framing) {
-    framing = 'full';
-    aspect = '2:3';
+    if (rpTraits?.framingOverride === 'lower') {
+      framing = 'lower';
+      aspect = '2:3';
+    } else {
+      const isAutoBedDuo = Boolean(autoChannelMode && duo && nsfw);
+      const wantsFullBodyShowcase = isAutoBedDuo
+        ? false
+        : Boolean(
+            FULL_BODY_OUTFIT_OR_LOWER_CUE_RE.test(intentText) ||
+              resolvedOutfitId ||
+              fallbackThemeOutfit ||
+              garmentMods.legwear ||
+              garmentMods.footwear ||
+              garmentMods.barefoot ||
+              (!autoChannelMode && !duo && nsfw),
+          );
+      framing = wantsFullBodyShowcase ? 'full' : 'upper';
+      aspect = '2:3';
+    }
   }
 
   const pose: string | undefined = rpTraits?.pose
@@ -422,15 +464,25 @@ export function inferOcSelfieSpecFromTurn(params: {
 
   const animal = inferAnimalCompanion(userContent);
   const scene = rpTraits?.sceneOverride ?? inferSceneTags(userContent, nsfw);
+  const effectiveAngle = angle ?? rpTraits?.angleOverride;
+  const resolvedShotOutfit = findShotOutfitPreset({
+    oc,
+    activeOutfit,
+    requestedOutfitId: resolvedOutfitId,
+    userContent,
+  });
 
   const baseSpec: SelfieSkillSpec = {
     ...(framing ? { framing } : {}),
     ...(aspect ? { aspect } : {}),
     style,
     ...(pose ? { pose } : {}),
-    ...(angle ? { angle } : {}),
+    ...(effectiveAngle ? { angle: effectiveAngle } : {}),
     ...(resolvedOutfitId ? { outfitId: resolvedOutfitId } : {}),
     scene,
+    ...(rpTraits?.actionOverride ? { action: rpTraits.actionOverride } : {}),
+    ...(rpTraits?.partnerActionOverride ? { partnerAction: rpTraits.partnerActionOverride } : {}),
+    ...(rpTraits?.sentenceOverride ? { sentence: rpTraits.sentenceOverride } : {}),
     ...(fallbackThemeOutfit ? { outfit: fallbackThemeOutfit } : {}),
     ...(garmentMods.legwear ? { legwear: garmentMods.legwear } : {}),
     ...(garmentMods.footwear ? { footwear: garmentMods.footwear } : {}),
@@ -447,7 +499,8 @@ export function inferOcSelfieSpecFromTurn(params: {
     previousSameUserTurn,
     recentContextTurns,
     assistantReply,
-    isFollowupTurn: isFollowupOrGenericRetryTurn(userContent),
+    isFollowupTurn,
+    effectiveCostumeHint: resolvedShotOutfit.costumeUpper,
   });
 }
 
@@ -464,7 +517,9 @@ export function buildOcChatStatusPrompt(params: {
   const lines = [
     '## 今日外貌与穿搭状态（供日常聊天自然参考）',
     `- 固定外貌特征：${coreAppearanceText}。`,
-    `- 今日初始穿搭（OOTD）：**${currentOutfit.name}**（${currentOutfit.summaryZh}）。群友平时问你今天穿什么按这套回答；若近期对话中你已应群友要求临时换装或更换丝袜/鞋袜（如换黑丝、白丝、水手服等），请顺承最新换装状态自然接话。`,
+    autoChannelMode
+      ? `- 今日初始穿搭（OOTD）：**${currentOutfit.name}**（${currentOutfit.summaryZh}）。日常开场可参考这套；若当前剧情中你已经宽衣解带或褪去衣物，请保持褪衣后的亲密状态顺承描写，除非对方明确要求，不要在亲密中途无故把日常外衣或鞋子重新穿回身上。`
+      : `- 今日初始穿搭（OOTD）：**${currentOutfit.name}**（${currentOutfit.summaryZh}）。群友平时问你今天穿什么按这套回答；若近期对话中你已应群友要求临时换装或更换丝袜/鞋袜（如换黑丝、白丝、水手服等），请顺承最新换装状态自然接话。`,
   ];
   if (photoRequested) {
     lines.push(

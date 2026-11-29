@@ -348,15 +348,17 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     expect(portrait.aspectRatio).toBe('1:1');
     expect(portrait.steps).toBe(28);
     expect(portrait.scale).toBe(5.0);
-    expect(portrait.cfgRescale).toBe(0);
+    expect(portrait.cfgRescale).toBeCloseTo(0.16, 2);
     expect(portrait.spoiler).toBe(false);
     expect(portrait.prompt.startsWith('1girl, solo,')).toBe(true);
     expect(portrait.prompt).not.toContain('nsfw');
     expect(portrait.prompt).toContain('portrait, close-up, upper body');
     expect(portrait.prompt).toContain('-1.2::hoodie, baseball cap::');
+    expect(portrait.prompt).toContain('artist:ashima (roro046)');
     expect(portrait.charCaptions).toHaveLength(1);
     expect(portrait.charCaptions[0]?.char_caption).toBe(`${oc.appearance}\n${oc.costumePortrait}`);
-    expect(portrait.negativePrompt).toBe(V5_SOLO_UC);
+    expect(portrait.negativePrompt).toContain('extra characters');
+    expect(portrait.negativePrompt).toContain('watercolor (medium)');
 
     // 2. Full body with animal -> OC_COSTUME_FULL + omit solo + animal ear/tail guard + cropped feet guard
     const catFull = compileOcSelfiePrompt({
@@ -611,7 +613,9 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     expect(capturedImageBody?.['aspect_ratio']).toBe('1:1');
     expect(capturedImageBody?.['steps']).toBe(28);
     expect(capturedImageBody?.['scale']).toBe(5);
-    expect('cfg_rescale' in (capturedImageBody ?? {})).toBe(false);
+    expect(capturedImageBody?.['sampler']).toBe('k_euler_ancestral');
+    expect(capturedImageBody?.['noise_schedule']).toBe('karras');
+    expect(Number(capturedImageBody?.['cfg_rescale'] ?? 0)).toBeGreaterThan(0);
     const sentChars = capturedImageBody?.['char_captions'] as Array<{ char_caption: string }>;
     expect(sentChars).toHaveLength(1);
     expect(sentChars[0]?.char_caption).toContain('thin silver-rimmed glasses');

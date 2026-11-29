@@ -80,6 +80,8 @@ describe('ImageClient', () => {
       aspect_ratio: '2:3',
       steps: 28,
       scale: 5,
+      sampler: 'k_euler_ancestral',
+      noise_schedule: 'karras',
     });
     expect('negative_prompt' in body1).toBe(false);
     expect('seed' in body1).toBe(false);
@@ -106,6 +108,8 @@ describe('ImageClient', () => {
       aspect_ratio: '3:2',
       steps: 20,
       scale: 6.5,
+      sampler: 'k_euler_ancestral',
+      noise_schedule: 'karras',
       cfg_rescale: 0.3,
       seed: 42,
       char_captions: [{ char_caption: 'girl, silver hair', centers: [{ x: 0.3, y: 0.5 }] }],

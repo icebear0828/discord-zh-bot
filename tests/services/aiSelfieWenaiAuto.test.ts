@@ -272,7 +272,7 @@ describe('NAI V5 anti-thigh-crop guardrails & #文爱区 auto-selfie channel mod
       assistantReply: '这次把手拿开，膝盖往两边分开让你看个够~',
       allowNsfw: true,
     });
-    expect(lowerFollowupSpec?.framing).toBe('full');
+    expect(lowerFollowupSpec?.framing).toBe('lower');
     expect(lowerFollowupSpec?.nsfw).toBe(true);
 
     // 2. Slang "涩图呢，无图言屌." & "图来，涩图发我" skip Sidecar Shot Planner (1 LLM call) and compile weighted head-to-toe full body + UC anti-crop
@@ -389,6 +389,12 @@ describe('NAI V5 anti-thigh-crop guardrails & #文爱区 auto-selfie channel mod
       expect(selfieAdminView.components.length).toBeLessThanOrEqual(5);
       expect(selfieAdminView.embeds[0]?.toJSON().description).toContain('<#wenai-chan>');
 
+      // Pin server & selfie overrides to V4.5 to prove #文爱区 STILL locks strictly to NAI V5 Full!
+      const preImgCfg = ctx.repos.guildConfig.getOrCreate('g1').imageGen;
+      ctx.repos.guildConfig.updateImageGen('g1', {
+        ...preImgCfg,
+        modelOverride: 'nai/nai-diffusion-4-5-full',
+      });
       // Set strict 60s cooldown so we prove #文爱区 bypasses cooldown for non-admin members!
       const cfg = ctx.repos.guildConfig.getOrCreate('g1');
       ctx.repos.guildConfig.updateAi('g1', {
@@ -396,6 +402,7 @@ describe('NAI V5 anti-thigh-crop guardrails & #文爱区 auto-selfie channel mod
         freeChatChannelIds: ['wenai-chan'],
         selfie: {
           ...cfg.ai.selfie,
+          modelOverride: 'nai/nai-diffusion-4-5-full',
           cooldownSec: 60,
           allowNsfw: true,
           autoChannelIds: ['wenai-chan'],
@@ -437,28 +444,40 @@ describe('NAI V5 anti-thigh-crop guardrails & #文爱区 auto-selfie channel mod
         )[0];
       };
 
-      // Turn 1 (t=0s): Casual greeting in #文爱区 -> SFW full-body image attached (no SPOILER_)
+      // Turn 1 (t=0s): Casual greeting in #文爱区 -> SFW cowboy-shot 2:3 + Style 4A + locked V5 Full (no SPOILER_)
       const r1 = await sendWenaiMsg('m-w-1', '小姬晚上好呀，今天累不累', 0);
       expect(r1.files).toHaveLength(1);
       expect(r1.files?.[0]?.name).toMatch(/^oc-selfie-\d+\.png$/);
+      expect(getImageCalls()[0]?.['model']).toBe('nai/nai-diffusion-5-full');
+      expect(String(getImageCalls()[0]?.['prompt'] ?? '')).toContain('artist:ashima (roro046)');
 
-      // Turn 2 (t=2s, within 60s cooldown!): Solo erotic RP -> R18 full-body SPOILER image attached (cooldown bypassed!)
+      // Turn 2 (t=2s, within 60s cooldown!): Solo erotic RP -> R18 SPOILER image + Style 2B Hardcore + locked V5 Full!
       const r2 = await sendWenaiMsg('m-w-2', '好涩啊 我又硬了', 2000);
       expect(r2.content).not.toContain('冷却');
       expect(r2.files).toHaveLength(1);
       expect(r2.files?.[0]?.name?.startsWith('SPOILER_')).toBe(true);
+      expect(getImageCalls()[1]?.['model']).toBe('nai/nai-diffusion-5-full');
       const img2Prompt = String(getImageCalls()[1]?.['prompt'] ?? '');
       expect(img2Prompt).toContain('nsfw, 1girl, solo');
       expect(img2Prompt).toContain('open pussy');
       expect(img2Prompt).toContain('hairless');
+      expect(img2Prompt).toContain('artist:kairunoburogu');
 
       // Turn 3 (t=4s, within 60s cooldown!): Duo cowgirl RP ("坐上来自己动吧") -> 2-character R18 cowgirl SPOILER image!
       const r3 = await sendWenaiMsg('m-w-3', '坐上来自己动吧', 4000);
       expect(r3.files).toHaveLength(1);
       expect(r3.files?.[0]?.name?.startsWith('SPOILER_')).toBe(true);
       const img3Body = getImageCalls()[2] ?? {};
+      expect(img3Body['model']).toBe('nai/nai-diffusion-5-full');
       expect(String(img3Body['prompt'] ?? '')).toContain('nsfw, 1girl, 1boy');
       expect(String(img3Body['prompt'] ?? '')).toContain('cowgirl');
+      expect(String(img3Body['prompt'] ?? '')).toContain('cowboy shot');
+      expect(String(img3Body['prompt'] ?? '')).toContain(
+        '1.35::vaginal, penis, penetration, pussy juice::',
+      );
+      expect(String(img3Body['prompt'] ?? '')).not.toContain('hands braced on his chest');
+      expect(String(img3Body['prompt'] ?? '')).toContain('-1.8::male face::');
+      expect(String(img3Body['prompt'] ?? '')).toContain('artist:kairunoburogu');
       const img3Chars = (img3Body['char_captions'] ?? []) as Array<{ char_caption: string }>;
       expect(img3Chars).toHaveLength(2);
       expect(img3Chars[0]?.char_caption).toContain('sheer black pantyhose');

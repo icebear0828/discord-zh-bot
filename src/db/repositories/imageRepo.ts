@@ -5,6 +5,10 @@ import {
   VALID_IMAGE_ASPECT_RATIOS,
   type ImageAspectRatio,
 } from '../../config/defaults.js';
+import {
+  isValidNaiStylePresetId,
+  type NaiStylePresetId,
+} from '../../services/image/naiStyleCatalog.js';
 import type { NaiCharCaption, NaiCharCaptionCenter } from '../../services/imageClient.js';
 
 export type ImageGenStatus = 'ok' | 'error';
@@ -71,6 +75,7 @@ export interface ImageUserPrefs {
   guildId: string;
   userId: string;
   model: string | null;
+  stylePreset: NaiStylePresetId | null;
   aspectRatio: ImageAspectRatio | null;
   steps: number | null;
   scale: number | null;
@@ -89,6 +94,7 @@ interface ImageUserPrefsRow {
   guild_id: string;
   user_id: string;
   model?: string | null;
+  style_preset?: string | null;
   aspect_ratio: string | null;
   steps: number | null;
   scale: number | null;
@@ -160,6 +166,7 @@ CREATE TABLE IF NOT EXISTS image_user_prefs (
   guild_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   model TEXT,
+  style_preset TEXT,
   aspect_ratio TEXT,
   steps INTEGER,
   scale REAL,
@@ -194,6 +201,9 @@ export function initImageSchema(db: Database.Database): void {
   }
   if (!cols.some((col) => col.name === 'model')) {
     db.exec('ALTER TABLE image_user_prefs ADD COLUMN model TEXT;');
+  }
+  if (!cols.some((col) => col.name === 'style_preset')) {
+    db.exec('ALTER TABLE image_user_prefs ADD COLUMN style_preset TEXT;');
   }
 }
 
@@ -279,6 +289,9 @@ function mapRow(row: ImageGenerationRow): ImageGenerationRecord {
 function mapUserPrefsRow(row: ImageUserPrefsRow): ImageUserPrefs {
   const model =
     typeof row.model === 'string' && row.model.trim() ? row.model.trim().slice(0, 120) : null;
+  const rawStyle = typeof row.style_preset === 'string' ? row.style_preset.trim() : '';
+  const stylePreset =
+    rawStyle && rawStyle !== 'none' && isValidNaiStylePresetId(rawStyle) ? rawStyle : null;
   const aspectRatio =
     row.aspect_ratio && (VALID_IMAGE_ASPECT_RATIOS as readonly string[]).includes(row.aspect_ratio)
       ? (row.aspect_ratio as ImageAspectRatio)
@@ -287,6 +300,7 @@ function mapUserPrefsRow(row: ImageUserPrefsRow): ImageUserPrefs {
     guildId: row.guild_id,
     userId: row.user_id,
     model,
+    stylePreset,
     aspectRatio,
     steps:
       row.steps !== null && Number.isFinite(row.steps)
@@ -440,6 +454,7 @@ export class ImageRepo {
       guildId,
       userId,
       model: null,
+      stylePreset: null,
       aspectRatio: null,
       steps: null,
       scale: null,
@@ -459,6 +474,14 @@ export class ImageRepo {
           ? patch.model.trim().slice(0, 120)
           : null
         : existing.model;
+    const nextStylePreset =
+      patch.stylePreset !== undefined
+        ? patch.stylePreset &&
+          patch.stylePreset !== 'none' &&
+          isValidNaiStylePresetId(patch.stylePreset)
+          ? patch.stylePreset
+          : null
+        : existing.stylePreset;
     const nextAspect =
       patch.aspectRatio !== undefined
         ? patch.aspectRatio &&
@@ -495,10 +518,11 @@ export class ImageRepo {
     this.db
       .prepare(
         `INSERT INTO image_user_prefs (
-          guild_id, user_id, model, aspect_ratio, steps, scale, batch_count, negative_prompt, spoiler, ephemeral, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          guild_id, user_id, model, style_preset, aspect_ratio, steps, scale, batch_count, negative_prompt, spoiler, ephemeral, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(guild_id, user_id) DO UPDATE SET
           model = excluded.model,
+          style_preset = excluded.style_preset,
           aspect_ratio = excluded.aspect_ratio,
           steps = excluded.steps,
           scale = excluded.scale,
@@ -512,6 +536,7 @@ export class ImageRepo {
         guildId,
         userId,
         nextModel,
+        nextStylePreset,
         nextAspect,
         nextSteps,
         nextScale,
@@ -526,6 +551,7 @@ export class ImageRepo {
       guildId,
       userId,
       model: nextModel,
+      stylePreset: nextStylePreset,
       aspectRatio: nextAspect,
       steps: nextSteps,
       scale: nextScale,

@@ -17,6 +17,7 @@ import {
   DEFAULT_RPG_CONFIG,
   DEFAULT_TICKET_CONFIG,
   DEFAULT_WELCOME_CONFIG,
+  LEGACY_DEFAULT_NAI_NEGATIVE_PROMPT,
   MAX_IMAGE_STEPS,
   VALID_IMAGE_ASPECT_RATIOS,
   type AiChannelOverride,
@@ -221,7 +222,9 @@ function sanitizeImageGenConfig(raw: string | undefined): ImageGenConfig {
         : DEFAULT_IMAGE_GEN_CONFIG.defaultPositivePrompt,
     defaultNegativePrompt:
       typeof obj['defaultNegativePrompt'] === 'string'
-        ? obj['defaultNegativePrompt'].trim().slice(0, 800)
+        ? obj['defaultNegativePrompt'].trim() === LEGACY_DEFAULT_NAI_NEGATIVE_PROMPT
+          ? DEFAULT_IMAGE_GEN_CONFIG.defaultNegativePrompt
+          : obj['defaultNegativePrompt'].trim().slice(0, 2500)
         : DEFAULT_IMAGE_GEN_CONFIG.defaultNegativePrompt,
     cooldownSec: sanitizeBoundedNumber(
       obj['cooldownSec'],

@@ -1,8 +1,12 @@
-import type { OcPosePreset } from '../../ocPoseCatalog.js';
+import type { OcCameraAngle, OcPosePreset } from '../../ocPoseCatalog.js';
+import {
+  classifyLowerCostumeTraits,
+  type LowerPantyMode,
+} from './selfieLowerBodyCropper.js';
 import type { SelfieSkillSpec } from './selfieTypesAndDefaults.js';
 
 export const BODY_PART_TRIGGER_NOUN_SOURCE =
-  '(?:小?脚丫?子?|玉足|足底|脚心|脚背|脚趾(?:头)?|脚踝|美腿|大长腿|长腿|细腿|白腿|腿照|腿部|大腿(?:根|内侧)|小腿|(?:你的|这双)腿|锁骨|香肩|美背|后背|腰线|小蛮腰|细腰|小肚子|小腹|肚脐(?:眼)?|马甲线|腋下|翘臀|臀部|屁股|美臀|白虎穴|嫩穴|小穴|蜜穴|骚穴|私处|阴部|下体|(?<!审|报|受)批(?!评|判|准|改|发|量|次|注|示|复|阅|文|件|条)|(?:你的)?逼|奶子|酥胸|乳头)';
+  '(?:小?脚丫?子?|玉足|足底|脚心|脚背|脚趾(?:头)?|脚踝|美腿|大长腿|长腿|细腿|白腿|腿照|腿部|大腿(?:根|内侧)|腿根|小腿|(?:你的|这双)腿|下半身|绝对领域|袜口|裙底|胖次|内裤|底裤|丁字裤|锁骨|香肩|美背|后背|腰线|小蛮腰|细腰|小肚子|小腹|肚脐(?:眼)?|马甲线|腋下|翘臀|臀部|屁股|美臀|结合处|交合处|白虎穴|嫩穴|小穴|蜜穴|骚穴|私处|阴部|下体|(?<!审|报|受)批(?!评|判|准|改|发|量|次|注|示|复|阅|文|件|条)|(?:你的)?逼|奶子|酥胸|乳头)';
 
 export const FOOT_FOCUS_RE =
   /(?:小?脚丫?子?|玉足|足底|脚心|脚趾(?:头)?|脚背|足部|踩镜头|足交|没看到脚|脚呢)/u;
@@ -14,13 +18,30 @@ export const BACK_FOCUS_RE = /(?:美背|后背|背影|脊背)/u;
 
 export const WAIST_FOCUS_RE = /(?:马甲线|小蛮腰|细腰|腰线|小肚子|小腹|肚脐(?:眼)?)/u;
 
+export const PANTIES_ASIDE_RE =
+  /(?:(?:拨开|扒开|拉开|撩开|勾开)[\p{L}\s，,的]{0,6}(?:内裤|胖次|底裤|丁字裤)|(?:把|将)?(?:内裤|胖次|底裤|丁字裤)[\p{L}\s，,]{0,6}(?:拨到?一?边|扒到?一?边|拨开|扒开|拉开))/iu;
+
+export const EXPLICIT_PANTY_NOUN_RE =
+  /(?:胖次|(?<!不穿|没穿|脱掉?|扒下?|褪下?)内裤|底裤|丁字裤|三角裤)/iu;
+
+export const PANTY_UPSKIRT_FOCUS_RE =
+  /(?:胖次|(?<!不穿|没穿|脱掉?|扒下?|褪下?)内裤|底裤|丁字裤|三角裤|裙底|掀(?:开|起)?[\p{L}]{0,4}裙)/iu;
+
 export const SPREAD_PUSSY_FOCUS_RE =
-  /(?:掰开|拨开|扒开|(?:分开|张开)[\p{L}\s，,]{0,6}(?:双?腿|小?穴|嫩穴|私处|批|逼|露)|(?:把|双|两)?腿[\p{L}]{0,2}(?:张开|分开|掰开)|M字(?:开腿|腿)|露(?:出)?(?:小?穴|嫩穴|白虎穴?|私处|阴部|批|逼))/iu;
+  /(?:(?<!内裤|胖次)(?:掰开|拨开|扒开)(?![\p{L}]{0,3}(?:内裤|胖次|底裤|丁字裤))|(?:分开|张开)[\p{L}\s，,]{0,6}(?:双?腿|小?穴|嫩穴|私处|批|逼|露)|(?:把|双|两)?腿[\p{L}]{0,2}(?:张开|分开|掰开)|M字(?:开腿|腿)|露(?:出)?(?:小?穴|嫩穴|白虎穴?|私处|阴部|批|逼))/iu;
 
 export const GENITAL_FOCUS_RE =
-  /(?:白虎(?!姬)|白虎穴|嫩穴|小穴|蜜穴|骚穴|私处|阴部|下体|(?<!审|报|受)批(?!评|判|准|改|发|量|次|注|示|复|阅|文|件|条)|(?:看|拍|露)[\p{L}]{0,4}逼|没看到(?:批|逼|穴|下面|下半身)|没有(?:批|逼|穴|下半身)|没(?:批|逼)|(?:下半身|下面|批|逼|小?穴)呢)/iu;
+  /(?:白虎(?!姬)|白虎穴|嫩穴|小穴|蜜穴|骚穴|私处|阴部|下体|(?<!审|报|受)批(?!评|判|准|改|发|量|次|注|示|复|阅|文|件|条)|(?:看|拍|露)[\p{L}]{0,4}逼|没看到(?:批|逼|穴|下面|下半身)|没有(?:批|逼|穴|下半身)|没(?:批|逼)|(?:下半身|下面|批|逼|小?穴)呢|衣服怎么穿上了|怎么(?:又|还)?穿(?:上|着)?衣服)/iu;
+
+export const DUO_COUPLING_CLOSEUP_RE =
+  /(?:交合处|结合处|连在一起的地方|吞进去(?:的地方|的样子)?|(?:插入|抽插|顶进)[\p{L}\s，,的]{0,8}(?:特写|近景|地方|样子))/iu;
 
 export const HIP_ASS_FOCUS_RE = /(?:翘臀|臀部|屁股|美臀|后庭)/u;
+
+export const EXPLICIT_LOWER_CLOSEUP_RE =
+  /(?:(?:下半身|下面|胯部|腿根|大腿(?:根|内侧)?|绝对领域|袜口|勒肉|丝袜|黑丝|白丝|裙摆|裙底|胖次|内裤|底裤|丁字裤|私处|小?穴|白虎穴?|嫩穴|蜜穴|批|逼|屁股|翘臀|美臀|结合处|交合处|插入)[\p{L}\s，,的]{0,8}(?:特写(?:照)?|近照|近景|微距|怼近)|(?:特写(?:照)?|近距离|怼近|拉近)[\p{L}\s，,的]{0,10}(?:下半身|下面|胯部|大腿|绝对领域|袜口|丝袜|黑丝|白丝|裙底|胖次|内裤|私处|小?穴|白虎|批|逼|屁股|翘臀|结合处|交合处)|(?:看看|看下|拍|发|来)(?:一?张|一下)?(?:你的|我们)?(?:下半身|绝对领域|大腿根|大腿内侧|裙底|胖次|内裤|底裤|丁字裤|交合处|结合处))/iu;
+
+const EXPLICIT_FULL_BODY_OVERRIDE_RE = /(?:全身|立绘|从头到脚)/u;
 
 const EXPLICIT_BAREFOOT_FOR_FEET_RE =
   /(?:光着?脚|赤足|裸足|不穿袜|没穿袜|光溜溜的小脚|脱掉?[\p{L}]{0,4}袜)/u;
@@ -30,6 +51,82 @@ const KEEP_SOCKS_FOR_FEET_RE =
 
 const ASSISTANT_EXPLICIT_FOOT_PROMISE_RE =
   /(?:专门|特意|对准|特写|怼到镜头|摆在镜头)[\p{L}\s]{0,12}(?:小?脚丫?子?|玉足|足底|脚心|脚趾)/u;
+
+export type DuoCouplingPosition = 'missionary' | 'cowgirl' | 'doggystyle';
+
+export function inferDuoCouplingPosition(
+  corpus: string,
+  poseHint?: string,
+): DuoCouplingPosition {
+  if (
+    poseHint === 'duo_p013' ||
+    /(?:后入|从后面|从背后|跪趴|趴在|撅起|扶着[\p{L}]{0,3}(?:腰|臀)[\s\S]{0,10}(?:顶|插))/u.test(corpus)
+  ) {
+    return 'doggystyle';
+  }
+  if (
+    poseHint === 'duo_p023' ||
+    poseHint === 'duo_p018' ||
+    /(?:骑乘|女上位|坐上来|(?:跨坐|骑坐|坐)[\p{L}]{0,3}(?:你|我)(?:身|腰|腿|胯)?上|往下沉|自己[\p{L}]{0,4}动)/u.test(
+      corpus,
+    )
+  ) {
+    return 'cowgirl';
+  }
+  return 'missionary';
+}
+
+export function buildDuoCouplingLowerFields(position: DuoCouplingPosition): {
+  angle?: OcCameraAngle;
+  action: string;
+  partnerAction: string;
+  sentence: string;
+} {
+  if (position === 'cowgirl') {
+    return {
+      angle: 'low',
+      action:
+        'straddling on top, squatting over viewer, slender waist, wide hips sinking down, thighs spread apart, knees braced on bed, crotch focus, 1.35::vaginal, penis, penetration, pussy juice::, pink pussy, hairless, uncensored, source#sex, cowgirl position',
+      partnerAction:
+        'pov, lying on back, pelvis, erect penis entering from below, hands resting on her outer thighs, head out of frame, faceless male, target#sex',
+      sentence:
+        'Low-angle close-up POV looking up from her slender waist to mid-thighs as she straddles on top, clearly showing her glistening hairless pink pussy sinking down around his erect penis at the point of penetration with heads and chests out of frame,',
+    };
+  }
+  if (position === 'doggystyle') {
+    return {
+      action:
+        'on all fours, from behind, arched lower back, slender waist, plump bare ass raised, thighs apart, ass focus, crotch focus, 1.35::vaginal, penis, penetration, pussy from behind, pussy juice::, pink pussy, hairless, uncensored, target#sex, doggystyle',
+      partnerAction:
+        'pov, behind girl, muscular hips, hands gripping her slender waist, erect penis penetrating from behind, head out of frame, faceless male, source#sex',
+      sentence:
+        'Close-up POV from behind framing her arched slender waist, plump bare ass, and parted thighs filling the frame, clearly showing his erect penis penetrating her glistening hairless pink pussy from behind as his hands grip her waist with heads out of frame,',
+    };
+  }
+  return {
+    angle: 'high',
+    action:
+      'lying on back on rumpled sheets, slender waist, flat lower abdomen, navel, legs lifted and spread wide, thighs apart, hands out of frame, crotch focus, 1.35::vaginal, penis, penetration, open pussy, pussy juice::, pink pussy, hairless, uncensored, target#sex, missionary',
+    partnerAction:
+      'pov, between her legs, lower abdomen, erect penis penetrating from below, hands out of frame, head out of frame, faceless male, source#sex',
+    sentence:
+      'Overhead close-up POV on rumpled sheets with her slender waist and navel extending cleanly from the top edge of the frame down to her wide-parted thighs, clearly showing his erect penis penetrating deeply into her glistening hairless pink pussy,',
+  };
+}
+
+export function resolveLowerPantyMode(intentText: string, effectiveNsfw: boolean): LowerPantyMode {
+  if (!effectiveNsfw) return 'none';
+  if (PANTIES_ASIDE_RE.test(intentText)) return 'aside';
+  if (
+    EXPLICIT_PANTY_NOUN_RE.test(intentText) &&
+    !GENITAL_FOCUS_RE.test(intentText) &&
+    !SPREAD_PUSSY_FOCUS_RE.test(intentText) &&
+    !/(?:脱光|全裸|一丝不挂|不穿内裤|没穿内裤|真空)/u.test(intentText)
+  ) {
+    return 'panties';
+  }
+  return 'none';
+}
 
 export function hasMatchedCatalogPoseKeyword(
   ocPoses: readonly OcPosePreset[],
@@ -102,9 +199,11 @@ export function enforceGenitalFocusGuardrail(
   if (!spec.nsfw) {
     return spec;
   }
+  const keepFull = EXPLICIT_FULL_BODY_OVERRIDE_RE.test(focusCorpus);
+  const targetFraming = keepFull ? 'full' : 'lower';
   const next: SelfieSkillSpec = {
     ...spec,
-    framing: 'full',
+    framing: targetFraming,
     aspect: spec.aspect && spec.aspect !== '1:1' ? spec.aspect : '2:3',
   };
 
@@ -117,22 +216,44 @@ export function enforceGenitalFocusGuardrail(
   }
 
   if (next.duo) {
+    if (!keepFull && (!next.action || !next.partnerAction)) {
+      const pos = inferDuoCouplingPosition(focusCorpus, next.pose);
+      const fields = buildDuoCouplingLowerFields(pos);
+      if (fields.angle) {
+        next.angle = fields.angle;
+      } else {
+        delete next.angle;
+      }
+      next.action = fields.action;
+      next.partnerAction = fields.partnerAction;
+      next.sentence = fields.sentence;
+    }
     return next;
   }
 
   delete next.pose;
-  next.angle = next.angle ?? 'front';
+  const isSpreadPussy = SPREAD_PUSSY_FOCUS_RE.test(focusCorpus);
+  next.angle = next.angle ?? (keepFull || isSpreadPussy ? 'front' : 'high');
 
-  if (SPREAD_PUSSY_FOCUS_RE.test(focusCorpus)) {
+  if (PANTIES_ASIDE_RE.test(focusCorpus) && !keepFull) {
     next.action =
-      'lying on back on soft bed, legs spread wide, m legs, knees bent apart, spreading own pussy with fingers, open pussy, pink pussy, hairless, pussy focus, uncensored, lower body focus, heavy blush, parted lips, misty eyes, looking at viewer';
+      'lying on back on rumpled sheets, 1.25::legs spread wide, thighs apart::, slender waist, flat lower abdomen, navel, one hand pulling lace panties aside, panties aside, crotch focus, pussy focus, 1.35::open pussy, pink pussy, pussy juice::, clitoris, hairless, uncensored';
     next.sentence =
-      'Reclining back on soft sheets with both legs parted wide toward the camera, the blushing girl gently uses her fingers to part and present her smooth hairless pink pussy clearly in full view,';
+      'Overhead close-up framing with her slender waist and navel extending cleanly from the top edge of the frame down to her wide-parted thighs, as her slender fingers pull her delicate white lace panties aside to reveal her glistening smooth hairless pink pussy,';
+  } else if (isSpreadPussy) {
+    next.action = keepFull
+      ? 'lying on back on soft bed, legs spread wide, m legs, knees bent apart, spreading own pussy with fingers, open pussy, pink pussy, hairless, pussy focus, uncensored, lower body focus, heavy blush, parted lips, misty eyes, looking at viewer'
+      : 'sitting reclined on rumpled sheets, 1.3::m legs, knees bent wide apart, spreading own pussy::, both hands reaching from sides, slender fingers parting labia wide open, slender waist, navel, crotch focus, pussy focus, 1.35::open pussy, pink pussy, pussy juice::, clitoris, hairless, uncensored';
+    next.sentence = keepFull
+      ? 'Reclining back on soft sheets with both legs parted wide toward the camera, the blushing girl gently uses her fingers to part and present her smooth hairless pink pussy clearly in full view,'
+      : 'Close-up framing on rumpled sheets with her slender waist and navel at the top edge of the frame and both knees parted wide apart, as both hands reach in cleanly from either side to part and present her glistening smooth hairless pink pussy wide open,';
   } else {
-    next.action =
-      'sitting on soft bed, leaning back on hands, m legs, legs spread apart, bottomless, open pussy, pink pussy, hairless, pussy focus, uncensored, heavy blush, shy alluring gaze, looking at viewer';
-    next.sentence =
-      'Seated leaning back on soft bedding with her knees parted open toward the camera, the blushing girl clearly reveals her smooth hairless pink pussy and slender legs from head to toe,';
+    next.action = keepFull
+      ? 'sitting on soft bed, leaning back on hands, m legs, legs spread apart, bottomless, open pussy, pink pussy, hairless, pussy focus, uncensored, heavy blush, shy alluring gaze, looking at viewer'
+      : 'lying on back on rumpled sheets, 1.3::legs lifted and spread wide, thighs apart::, slender waist, flat lower abdomen, navel, wide hips, hands out of frame, crotch focus, pussy focus, 1.35::open pussy, pink pussy, pussy juice::, clitoris, hairless, uncensored';
+    next.sentence = keepFull
+      ? 'Seated leaning back on soft bedding with her knees parted open toward the camera, the blushing girl clearly reveals her smooth hairless pink pussy and slender legs from head to toe,'
+      : 'Overhead close-up framing on rumpled sheets with her slender waist and navel extending cleanly from the top edge of the frame down between her wide-spread symmetrical thighs, clearly showcasing her glistening smooth hairless pink pussy with hands out of frame,';
   }
 
   return next;
@@ -191,14 +312,18 @@ export function applyDeterministicBodyPartFocus(params: {
   recentContextTurns?: readonly string[];
   assistantReply: string;
   isFollowupTurn: boolean;
+  effectiveCostumeHint?: string;
 }): SelfieSkillSpec {
-  const { spec } = params;
+  const { spec, effectiveCostumeHint = '' } = params;
   const { focusCorpus, hasCatalogPoseKeyword, isChibiOrSticker } = buildBodyFocusCorpus(params);
 
   if (
     !isChibiOrSticker &&
     spec.nsfw &&
-    (SPREAD_PUSSY_FOCUS_RE.test(focusCorpus) || GENITAL_FOCUS_RE.test(focusCorpus))
+    (PANTIES_ASIDE_RE.test(focusCorpus) ||
+      SPREAD_PUSSY_FOCUS_RE.test(focusCorpus) ||
+      GENITAL_FOCUS_RE.test(focusCorpus) ||
+      (spec.duo && DUO_COUPLING_CLOSEUP_RE.test(focusCorpus)))
   ) {
     return enforceGenitalFocusGuardrail(spec, focusCorpus);
   }
@@ -210,27 +335,121 @@ export function applyDeterministicBodyPartFocus(params: {
     });
   }
 
-  if (spec.duo || hasCatalogPoseKeyword || isChibiOrSticker || spec.framing === 'portrait') {
+  if (
+    !isChibiOrSticker &&
+    !spec.duo &&
+    !EXPLICIT_FULL_BODY_OVERRIDE_RE.test(focusCorpus) &&
+    (EXPLICIT_PANTY_NOUN_RE.test(focusCorpus) ||
+      (PANTY_UPSKIRT_FOCUS_RE.test(focusCorpus) &&
+        (!spec.nsfw || !/(?:色图|涩图|黄图|果照|裸照|下面|小?穴|白虎|批|逼|脱)/iu.test(focusCorpus))))
+  ) {
+    if (!EXPLICIT_PANTY_NOUN_RE.test(focusCorpus) && spec.nsfw) {
+      return enforceGenitalFocusGuardrail(spec, focusCorpus);
+    }
+    const next: SelfieSkillSpec = {
+      ...spec,
+      framing: 'lower',
+      aspect: spec.aspect && spec.aspect !== '1:1' ? spec.aspect : '2:3',
+      angle: spec.angle ?? 'low',
+    };
+    delete next.pose;
+    if (!next.action) {
+      next.action =
+        'standing, lifted skirt, wind-lifted pleated skirt hem, hands out of frame, panties focus, hip focus, white lace panties, slender waist, shapely thighs, crease';
+    }
+    if (!next.sentence) {
+      next.sentence =
+        'Low-angle close-up framing with her slender waist at the top edge of the frame down to mid-thighs as her pleated skirt hem lifts slightly to reveal her delicate white lace panties and smooth thighs in crisp detail with hands out of frame,';
+    }
+    return next;
+  }
+
+  if (spec.duo || (hasCatalogPoseKeyword && spec.framing !== 'lower') || isChibiOrSticker || spec.framing === 'portrait') {
     return spec;
   }
 
   if (HIP_ASS_FOCUS_RE.test(focusCorpus)) {
+    const keepFull = EXPLICIT_FULL_BODY_OVERRIDE_RE.test(focusCorpus);
     const next: SelfieSkillSpec = {
       ...spec,
-      framing: 'full',
+      framing: keepFull ? 'full' : 'lower',
       aspect: spec.aspect && spec.aspect !== '1:1' ? spec.aspect : '2:3',
-      angle: spec.angle ?? 'three_quarter',
+      ...(keepFull ? { angle: spec.angle ?? 'three_quarter' } : spec.angle ? { angle: spec.angle } : {}),
     };
     delete next.pose;
     if (!next.action) {
       next.action = next.nsfw
-        ? 'on all fours on bed, top-down bottom-up, arched back, ass up, presenting ass, bare ass, pussy from behind, hairless, uncensored, looking back over shoulder at viewer, heavy blush'
-        : 'standing from behind, contrapposto, hip popped, emphasizes hip curve, looking back over shoulder at viewer, playful blush';
+        ? keepFull
+          ? 'on all fours on bed, top-down bottom-up, arched back, ass up, presenting ass, bare ass, pussy from behind, hairless, uncensored, looking back over shoulder at viewer, heavy blush'
+          : 'from behind, kneeling upright on rumpled sheets, arched lower back, spinal groove, slender waist, wide hips, thighs slightly apart, ass focus, hip focus, bare ass, hands out of frame, 1.3::pussy from behind, pink pussy::, hairless, uncensored'
+        : keepFull
+          ? 'standing from behind, contrapposto, hip popped, emphasizes hip curve, looking back over shoulder at viewer, playful blush'
+          : 'from behind, standing, slight hip tilt, slender waist, ass focus, hip focus, hands out of frame, smooth thighs';
     }
     if (!next.sentence) {
       next.sentence = next.nsfw
-        ? 'Kneeling on soft sheets with her back deeply arched and hips raised toward the camera, the blushing girl glances back over her shoulder presenting her bare hips and hairless pussy from behind,'
-        : 'Turned away from the camera in a graceful stance that highlights her hips and legs, the girl glances playfully back over her shoulder,';
+        ? keepFull
+          ? 'Kneeling on soft sheets with her back deeply arched and hips raised toward the camera, the blushing girl glances back over her shoulder presenting her bare hips and hairless pussy from behind,'
+          : 'Close-up framing from behind with her slender arched lower back and spinal groove extending cleanly from the top edge of the frame down to her plump bare ass, parted thighs, and glistening hairless pink pussy with hands out of frame,'
+        : keepFull
+          ? 'Turned away from the camera in a graceful stance that highlights her hips and legs, the girl glances playfully back over her shoulder,'
+          : 'Close-up framing from behind with her slender waist extending from the top edge of the frame down across her hips and upper thighs with hands out of frame,';
+    }
+    return next;
+  }
+
+  if (
+    (EXPLICIT_LOWER_CLOSEUP_RE.test(focusCorpus) || spec.framing === 'lower') &&
+    !EXPLICIT_FULL_BODY_OVERRIDE_RE.test(focusCorpus)
+  ) {
+    const next: SelfieSkillSpec = {
+      ...spec,
+      framing: 'lower',
+      aspect: spec.aspect && spec.aspect !== '1:1' ? spec.aspect : '2:3',
+      angle: spec.angle ?? 'front',
+    };
+    delete next.pose;
+    const combinedCostumeHint = [next.legwear ?? '', next.outfit ?? '', effectiveCostumeHint]
+      .filter(Boolean)
+      .join(', ');
+    const { legwearKind, bottomKind } = classifyLowerCostumeTraits(
+      next.legwear ? `${effectiveCostumeHint}, ${next.legwear}` : combinedCostumeHint,
+    );
+    const effectiveLegwearKind = next.legwear
+      ? classifyLowerCostumeTraits(next.legwear).legwearKind
+      : legwearKind;
+
+    if (!next.action) {
+      if (next.nsfw) {
+        next.action =
+          'lying on back on soft rumpled sheets, m legs, thighs spread wide apart, slender waist, navel, wide hips, hands out of frame, crotch focus, pussy focus, 1.35::open pussy, pink pussy, pussy juice::, clitoris, hairless, uncensored';
+      } else if (effectiveLegwearKind === 'pantyhose') {
+        next.action =
+          'standing, contrapposto, slight hip tilt, hands out of frame, hip focus, pantyhose thighs, nylon sheen, slender waist, smooth thighs';
+      } else if (effectiveLegwearKind === 'thighhighs') {
+        next.action =
+          bottomKind === 'skirt'
+            ? 'standing, contrapposto, slight hip tilt, hands out of frame, hip focus, zettai ryouiki, skindentation, pleated skirt hem, thighhigh cuffs, slender waist, smooth thighs'
+            : 'standing, contrapposto, slight hip tilt, hands out of frame, hip focus, thighhigh cuffs, skindentation, slender waist, smooth thighs';
+      } else {
+        next.action =
+          'standing, contrapposto, slight hip tilt, hands out of frame, hip focus, slender waist, smooth bare thighs';
+      }
+    }
+    if (!next.sentence) {
+      if (next.nsfw) {
+        next.sentence =
+          'Close-up framing from her slender waist and navel down to her wide-parted mid-thighs filling the frame, showcasing her bare hips and smooth hairless pink pussy with her head, chest, and hands out of frame,';
+      } else if (effectiveLegwearKind === 'pantyhose') {
+        next.sentence =
+          'Close-up framing from her slender waist down to mid-thighs filling the frame, showcasing the smooth sheen of her tights-clad hips and thighs in crisp detail with her head, chest, and hands out of frame,';
+      } else if (effectiveLegwearKind === 'thighhighs') {
+        next.sentence =
+          'Close-up framing from her slender waist down to mid-thighs filling the frame, showcasing her soft bare thigh skin and symmetrical thighhigh cuffs in crisp detail with her head, chest, and hands out of frame,';
+      } else {
+        next.sentence =
+          'Close-up framing from her slender waist down to mid-thighs filling the frame, showcasing her hips and smooth bare upper thighs in crisp detail with her head, chest, and hands out of frame,';
+      }
     }
     return next;
   }

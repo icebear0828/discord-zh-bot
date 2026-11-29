@@ -1,8 +1,13 @@
-import { MAX_IMAGE_BATCH_COUNT, MAX_IMAGE_STEPS } from '../../config/defaults.js';
+import {
+  IMAGE_MODEL_V5_FULL,
+  MAX_IMAGE_BATCH_COUNT,
+  MAX_IMAGE_STEPS,
+} from '../../config/defaults.js';
 import type { GuildConfigRepo } from '../../db/repositories/guildConfigRepo.js';
 import type { ImageRepo } from '../../db/repositories/imageRepo.js';
 import { ImageApiError, ImageClient, type NaiCharCaption } from '../imageClient.js';
 import type { ImagePromptProcessor } from '../imagePromptProcessor.js';
+import { applyNaiStylePresetToPrompt } from './naiStyleCatalog.js';
 import type { ImageCooldownAndQueue } from './imageCooldownAndQueue.js';
 import {
   DEFAULT_IMG2IMG_NOISE,
@@ -97,7 +102,9 @@ export async function runGenerateBatch(
     1.0,
     Math.min(10.0, Number((input.scale ?? userPrefs.scale ?? imageCfg.defaultScale).toFixed(1))),
   );
-  const cfgRescale = Math.max(
+  const effectiveStylePreset =
+    input.stylePreset !== undefined ? input.stylePreset : userPrefs.stylePreset;
+  let effectiveCfgRescale = Math.max(
     0,
     Math.min(1.0, Number((input.cfgRescale ?? imageCfg.defaultCfgRescale).toFixed(2))),
   );
@@ -184,6 +191,23 @@ export async function runGenerateBatch(
         if (processed.useCoords !== undefined) {
           finalUseCoords = processed.useCoords;
         }
+        if (effectiveStylePreset && effectiveStylePreset !== 'none') {
+          const styled = applyNaiStylePresetToPrompt({
+            styleId: effectiveStylePreset,
+            finalPrompt,
+            finalNegativePrompt,
+            charCount: finalCharCaptions.length,
+          });
+          finalPrompt = styled.prompt;
+          finalNegativePrompt = styled.negativePrompt;
+          if (
+            input.cfgRescale === undefined &&
+            effectiveCfgRescale === 0 &&
+            styled.cfgRescale !== undefined
+          ) {
+            effectiveCfgRescale = styled.cfgRescale;
+          }
+        }
       } catch (err) {
         deps.scheduler.rollbackDrawCooldown(cooldownKey, nowMs, prevTimestamp);
         const apiErr =
@@ -225,7 +249,7 @@ export async function runGenerateBatch(
             aspectRatio,
             steps,
             scale,
-            cfgRescale,
+            cfgRescale: effectiveCfgRescale,
             seed: itemSeed ?? undefined,
             charCaptions: finalCharCaptions.length > 0 ? finalCharCaptions : undefined,
             useCoords: finalUseCoords ? true : undefined,
@@ -425,11 +449,12 @@ export async function runGenerateOcSelfie(
   const finalNegativePrompt = input.negativePrompt.trim().slice(0, MAX_NEGATIVE_PROMPT_LENGTH);
   const finalCharCaptions = [...input.charCaptions];
   const spoiler = Boolean(imageCfg.forceSpoiler || input.spoiler);
-  const effectiveModel =
-    input.model?.trim() ||
-    cfg.ai.selfie.modelOverride?.trim() ||
-    imageCfg.modelOverride?.trim() ||
-    deps.imageClient.getDefaultModel();
+  const effectiveModel = isAutoSelfieChannel
+    ? input.model?.trim() || IMAGE_MODEL_V5_FULL
+    : input.model?.trim() ||
+      cfg.ai.selfie.modelOverride?.trim() ||
+      imageCfg.modelOverride?.trim() ||
+      deps.imageClient.getDefaultModel();
 
   return new Promise<GenerateImageResult>((resolve) => {
     const execute = async (): Promise<void> => {

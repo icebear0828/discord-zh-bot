@@ -13,11 +13,14 @@ import {
   IMAGE_MODEL_CHOICES,
   IMAGE_MODEL_V45_FULL,
   IMAGE_MODEL_V5_FULL,
-  VALID_IMAGE_BATCH_COUNTS,
   type ImageAspectRatio,
 } from '../config/defaults.js';
 import type { ImageGenerationRecord } from '../db/repositories/imageRepo.js';
 import type { NaiCharCaption } from '../services/imageClient.js';
+import {
+  formatNaiStyleShortLabel,
+  NAI_STYLE_PRESET_CHOICES,
+} from '../services/image/naiStyleCatalog.js';
 import type { ImageBatchItem } from '../services/imageService.js';
 import { COLORS, type AppContext } from './embeds.js';
 import {
@@ -343,14 +346,6 @@ export function buildImageResultMessage(params: {
   }).primary;
 }
 
-const BATCH_COUNT_LABELS: Readonly<Record<number, string>> = {
-  1: '1️⃣ 单张',
-  2: '2️⃣ 2连',
-  3: '3️⃣ 3连',
-  4: '4️⃣ 4连',
-  5: '5️⃣ 5连',
-};
-
 export function buildUserImageMenuView(
   ctx: AppContext,
   guildId: string,
@@ -365,6 +360,7 @@ export function buildUserImageMenuView(
     guildId,
     userId: actor.id,
     model: null,
+    stylePreset: null,
     aspectRatio: null,
     steps: null,
     scale: null,
@@ -417,11 +413,12 @@ export function buildUserImageMenuView(
       : model === IMAGE_MODEL_V5_FULL
         ? '🚀 V5 旗舰画质（耗Opus体力池）'
         : '自定义模型';
+  const styleLabel = formatNaiStyleShortLabel(userPrefs.stylePreset);
   const description = [
     `🎨 **独立 AI 绘图工作台**（自动记忆你的个人设置，与 \`@Bot\` 群聊完全隔离）`,
     '',
     `🔌 **服务状态**：${configured ? '✅ 已就绪' : '⚠️ 未配置网关'} ｜ **当前模型**：\`${model}\`（${userModel ? '个人锁定 · ' : '跟随默认 · '}${modelStatusNote}）`,
-    `📐 **你的画幅比例**：**${ratio}** ｜ **步数 / CFG / 连续张数**：**${steps}** / **${scale}** / **${batchCount} 张**`,
+    `🖌️ **主力画风预设**：**${styleLabel}** ｜ **画幅比例**：**${ratio}** ｜ **步数 / CFG / 张数**：**${steps}** / **${scale}** / **${batchCount} 张**`,
     `🙈 **出图方式**：${effectiveEphemeral ? '私密出图（仅自己可见）' : '频道公开出图'} ｜ **遮罩**：${imgCfg.forceSpoiler ? '🔞 全局强制开启' : effectiveSpoiler ? '🔞 已开启' : '👁️ 关闭'}`,
     `🔞 **默认预设策略**：${imgCfg.defaultPositivePrompt ? `自动前置 \`${truncateText(imgCfg.defaultPositivePrompt, 60)}\`` : '原样直通'} ｜ **Rescale**：**${imgCfg.defaultCfgRescale}**`,
     `👥 **角色分栏支持**：弹窗支持 \`Character 1~6\` 独立栏、\`@x,y\`/\`@B3\` 站位及完整多栏文本一键粘贴拆分`,
@@ -453,16 +450,6 @@ export function buildUserImageMenuView(
                 ? '📲 9:16 竖'
                 : '🎬 16:9 宽',
         opt.value === ratio ? ButtonStyle.Primary : ButtonStyle.Secondary,
-      ),
-    ),
-  );
-
-  const batchRow = buttonRow(
-    ...VALID_IMAGE_BATCH_COUNTS.map((cnt) =>
-      makeButton(
-        `img:pref_count:${cnt}`,
-        BATCH_COUNT_LABELS[cnt] ?? `${cnt}张`,
-        cnt === batchCount ? ButtonStyle.Primary : ButtonStyle.Secondary,
       ),
     ),
   );
@@ -499,7 +486,22 @@ export function buildUserImageMenuView(
     makeButton('img:open_prefs_modal', '🎛️ 步数/CFG/张数/负面词', ButtonStyle.Secondary),
   );
 
-  const components: MenuComponentRow[] = [ratioRow, batchRow, actionRow];
+  const styleSelect = new StringSelectMenuBuilder()
+    .setCustomId('img:pref_style')
+    .setPlaceholder(`🖌️ 选择主力画风预设（当前：${styleLabel}）...`)
+    .addOptions(
+      NAI_STYLE_PRESET_CHOICES.map((opt) =>
+        new StringSelectMenuOptionBuilder()
+          .setLabel(opt.selectLabel)
+          .setValue(opt.id)
+          .setDescription(opt.description),
+      ),
+    );
+  const styleSelectRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+    styleSelect,
+  );
+
+  const components: MenuComponentRow[] = [ratioRow, styleSelectRow, actionRow];
 
   if (recentList.length > 0) {
     const historySelect = new StringSelectMenuBuilder()

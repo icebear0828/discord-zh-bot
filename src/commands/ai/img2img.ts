@@ -189,6 +189,7 @@ export const img2imgCommand: CommandDefinition = {
         channelId: interaction.channelId,
         userId: interaction.user.id,
         ...(shared.model ? { model: shared.model } : {}),
+        ...(shared.stylePreset ? { stylePreset: shared.stylePreset } : {}),
         prompt,
         count: shared.count,
         aspectRatio: shared.aspectRatio ?? dl.inferredAspectRatio ?? undefined,

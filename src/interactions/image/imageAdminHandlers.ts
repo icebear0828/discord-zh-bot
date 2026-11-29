@@ -218,7 +218,7 @@ export async function tryHandleAdminImageModal(
     const defaultNegativePrompt = interaction.fields
       .getTextInputValue('defaultNegativePrompt')
       .trim()
-      .slice(0, 800);
+      .slice(0, 2500);
     const defaultCfgRescale = parseNumberInRange(
       interaction.fields.getTextInputValue('defaultCfgRescale'),
       0,

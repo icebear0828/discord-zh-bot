@@ -263,8 +263,10 @@ export function cycleImageModelOverride(
 }
 
 export const DEFAULT_NAI_POSITIVE_PROMPT = 'nsfw';
-export const DEFAULT_NAI_NEGATIVE_PROMPT =
+export const LEGACY_DEFAULT_NAI_NEGATIVE_PROMPT =
   '2::extra characters, extra fingers, extra toes, logo, watermark, signature, deformed, ::, lowres, blurry, out of focus, overexposed, washed out, harsh spotlight, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, too many watermarks, negative space, blank page, @_@, mismatched pupils, bad anatomy, censored, mosaic censoring, bar censor, light censor, pointillism censor';
+export const DEFAULT_NAI_NEGATIVE_PROMPT =
+  '2::extra characters, extra fingers, extra toes, logo, watermark, signature, deformed, ::, lowres, blurry, 2::extra digits, fewer digits, fused fingers, mutated hands, poorly drawn hands, claw, extra arms, extra legs, fused legs, duplicate object, hair over eyes, obscured eyes, text, 3d, realistic, photorealistic, anime screencap, flat color, simple shading, retro artstyle, 1990s (style), 2000s (style)::, out of focus, overexposed, washed out, harsh spotlight, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, too many watermarks, negative space, blank page, @_@, bad anatomy, bad hands, long neck, twisted neck, mismatched pupils, censored, mosaic censoring, bar censor, light censor, pointillism censor';
 
 export interface ImageGenConfig {
   modelOverride: string | null;

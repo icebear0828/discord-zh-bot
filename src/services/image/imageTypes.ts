@@ -1,6 +1,7 @@
 import { VALID_IMAGE_ASPECT_RATIOS, type ImageAspectRatio } from '../../config/defaults.js';
 import type { ImageGenerationRecord } from '../../db/repositories/imageRepo.js';
 import type { ImageErrorCode, NaiCharCaption } from '../imageClient.js';
+import type { NaiStylePresetId } from './naiStyleCatalog.js';
 
 export interface GenerateOcSelfieInput {
   guildId: string;
@@ -36,6 +37,7 @@ export interface GenerateImageInput {
   authorName?: string;
   authorAvatarUrl?: string;
   model?: string | null;
+  stylePreset?: NaiStylePresetId | null;
   prompt: string;
   aspectRatio?: ImageAspectRatio;
   negativePrompt?: string;
@@ -112,7 +114,7 @@ export interface QueuedImageJob {
 
 export const MAX_PROMPT_LENGTH = 4000;
 export const MAX_CHAR_PROMPT_LENGTH = 3000;
-export const MAX_NEGATIVE_PROMPT_LENGTH = 1000;
+export const MAX_NEGATIVE_PROMPT_LENGTH = 3000;
 export const MAX_SEED_VALUE = 2_147_483_647;
 export const DEFAULT_IMG2IMG_STRENGTH = 0.6;
 export const DEFAULT_IMG2IMG_NOISE = 0;

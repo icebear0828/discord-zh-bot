@@ -87,6 +87,9 @@ function parseOptionalFraming(raw: unknown): OcSelfieFraming | undefined {
   if (v === 'upper' || v === 'upper_body' || v === 'cowboy' || v === 'cowboy_shot' || v === 'half_body') {
     return 'upper';
   }
+  if (v === 'lower' || v === 'lower_body' || v === 'crotch_focus') {
+    return 'lower';
+  }
   if (v === 'full' || v === 'full_body' || v === 'fullbody' || v === 'standing') {
     return 'full';
   }

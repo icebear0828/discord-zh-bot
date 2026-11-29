@@ -1,0 +1,327 @@
+import { mergeNegativePrompts, stripExtraCharactersFromNegative } from './prompt/naiPromptMerger.js';
+import { hasMultiCharacterOrViewCue } from './prompt/naiPromptMerger.js';
+
+export const NAI_STYLE_PRESET_IDS = [
+  'none',
+  'style_04a',
+  'style_04b',
+  'style_01',
+  'style_03a',
+  'style_03b',
+  'style_02b',
+  'style_02a',
+] as const;
+
+export type NaiStylePresetId = (typeof NAI_STYLE_PRESET_IDS)[number];
+
+export interface NaiStylePresetChoice {
+  readonly id: NaiStylePresetId;
+  readonly shortLabel: string;
+  readonly selectLabel: string;
+  readonly slashName: string;
+  readonly description: string;
+  readonly scope: 'NONE' | 'SFW' | 'R18';
+  readonly artistString: string;
+  readonly hardcoreArtistString?: string;
+  readonly cfgRescaleWarm: number;
+  readonly cfgRescaleBright: number;
+  readonly ucPrefixWarm: string;
+  readonly ucPrefixBright: string;
+  readonly tailGuardWarm: string;
+  readonly tailGuardBright: string;
+  readonly extraUcTerms: string;
+}
+
+export const NAI_STYLE_PRESET_CHOICES: readonly NaiStylePresetChoice[] = [
+  {
+    id: 'none',
+    shortLabel: '原串直通',
+    selectLabel: '📄 原串直通（不额外加画师串）',
+    slashName: '📄 原串直通 (不附加画师串)',
+    description: '完全保留你输入的原始画风与画师串，不自动注入预设画师',
+    scope: 'NONE',
+    artistString: '',
+    cfgRescaleWarm: 0,
+    cfgRescaleBright: 0,
+    ucPrefixWarm: '',
+    ucPrefixBright: '',
+    tailGuardWarm: '',
+    tailGuardBright: '',
+    extraUcTerms: '',
+  },
+  {
+    id: 'style_04a',
+    shortLabel: '4A 冷瓷丝光',
+    selectLabel: '✨ 4A 冷瓷丝光商业风（Ashima×Dino×Ask · 日常推荐）',
+    slashName: '✨ 4A 冷瓷丝光商业风 (Ashima×Dino×Ask · SFW)',
+    description: '超精微冷瓷肌理与通透发丝丝光，极衬浅发红瞳与精细时装',
+    scope: 'SFW',
+    artistString:
+      '0.62::artist:ashima (roro046)::, 0.48::artist:dino (dinoartforame)::, 0.42::artist:ask (askzy)::, year 2024',
+    cfgRescaleWarm: 0.1,
+    cfgRescaleBright: 0.16,
+    ucPrefixWarm: '0.55::overexposed, blown highlights, washed out::',
+    ucPrefixBright: '0.95::overexposed, bright white glare, blown highlights, washed out::',
+    tailGuardWarm: '-1.3::white background, flat shading, powdery matte texture, orange eyeshadow::',
+    tailGuardBright:
+      '-1.3::white background, pale sky, washed out, flat shading, powdery matte texture, orange eyeshadow::',
+    extraUcTerms: 'watercolor (medium), pastel (medium), colored pencil (medium), sketchy, extra ears',
+  },
+  {
+    id: 'style_04b',
+    shortLabel: '4B 水光甜美',
+    selectLabel: '🌸 4B 水光天使环甜美风（Ashima×千代一夜×Anmi）',
+    slashName: '🌸 4B 水光天使环甜美风 (Ashima×千代×Anmi · SFW)',
+    description: '晶莹水光眼眸与天使环高光发丝，甜美清透商业插画感',
+    scope: 'SFW',
+    artistString:
+      '0.66::artist:ashima (roro046)::, 0.48::artist:qiandaiyiyu::, 0.36::artist:anmi::, year 2024',
+    cfgRescaleWarm: 0.1,
+    cfgRescaleBright: 0.14,
+    ucPrefixWarm: '0.55::overexposed, blown highlights, washed out::',
+    ucPrefixBright: '0.75::overexposed, blown highlights, washed out::',
+    tailGuardWarm: '-1.3::white background, flat shading, powdery matte texture, orange eyeshadow::',
+    tailGuardBright:
+      '-1.3::white background, pale sky, flat shading, powdery matte texture, orange eyeshadow::',
+    extraUcTerms: 'watercolor (medium), pastel (medium), colored pencil (medium), sketchy, extra ears',
+  },
+  {
+    id: 'style_01',
+    shortLabel: '1号 剧场暖金',
+    selectLabel: '🎬 1号 剧场版暖金勾边风（米山舞×Ask）',
+    slashName: '🎬 1号 剧场暖金勾边风 (米山舞×Ask · SFW)',
+    description: '统一暖暗面部光影面与暖金发丝勾边，电影级张力与深邃眼神',
+    scope: 'SFW',
+    artistString: '0.88::artist:yoneyama mai::, 0.68::artist:ask (askzy)::, year 2024',
+    cfgRescaleWarm: 0.18,
+    cfgRescaleBright: 0.32,
+    ucPrefixWarm: '0.8::overexposed, blown highlights::',
+    ucPrefixBright: '1.5::overexposed, bright white glare, lens flare, blown highlights, washed out::',
+    tailGuardWarm: '',
+    tailGuardBright: '-1.5::white background, bright white sky, green tint, white flowers::',
+    extraUcTerms: '',
+  },
+  {
+    id: 'style_03a',
+    shortLabel: '3A 史诗BD',
+    selectLabel: '⚔️ 3A 奇幻史诗王道 BD 封面风（小山广和×Bunbun×Rella）',
+    slashName: '⚔️ 3A 奇幻史诗BD封面风 (小山广和×Bunbun×Rella)',
+    description: 'Type-Moon 剧场版级锐利双色块光影切割与魔法粒子摄影感',
+    scope: 'SFW',
+    artistString:
+      '0.70::artist:koyama hirokazu::, 0.48::artist:bunbun::, 0.32::artist:rella::, year 2024',
+    cfgRescaleWarm: 0.16,
+    cfgRescaleBright: 0.2,
+    ucPrefixWarm: '0.75::overexposed, blown highlights, washed out::',
+    ucPrefixBright: '0.95::overexposed, blown highlights, washed out, dull colors::',
+    tailGuardWarm: '-1.4::white background, flat front lighting, dull colors, tv screencap::',
+    tailGuardBright:
+      '-1.5::white background, bright white clouds, pale sky, dark murky face, flat tv screencap::',
+    extraUcTerms:
+      'subtitle, tv broadcast, watercolor (medium), pastel (medium), western oil portrait',
+  },
+  {
+    id: 'style_03b',
+    shortLabel: '3B 青春BD',
+    selectLabel: '🌤️ 3B 青春新番海报 BD 风（Ogipote×伊右群×Dino）',
+    slashName: '🌤️ 3B 青春新番海报BD风 (Ogipote×伊右群×Dino)',
+    description: 'CloverWorks 青春新番 BD 封面通透色彩与清亮眼神发丝',
+    scope: 'SFW',
+    artistString:
+      '0.66::artist:ogipote::, 0.48::artist:imigimuru::, 0.38::artist:dino (dinoartforame)::, year 2024',
+    cfgRescaleWarm: 0.18,
+    cfgRescaleBright: 0.2,
+    ucPrefixWarm: '0.95::overexposed, blown highlights, washed out, dull colors::',
+    ucPrefixBright: '1.05::overexposed, blown highlights, washed out, dull colors::',
+    tailGuardWarm: '-1.4::white background, pale washed-out sky, flat cel shading, tiny distant figure::',
+    tailGuardBright:
+      '-1.5::heterochromia, tiny distant figure, empty sky above head, white background, flat cel shading::',
+    extraUcTerms:
+      'heterochromia, subtitle, tv broadcast, watercolor (medium), pastel (medium), western oil portrait',
+  },
+  {
+    id: 'style_02b',
+    shortLabel: '2B R18丝缎',
+    selectLabel: '🔞 2B R18 晶莹冷艳丝缎风（Ashima×Hiten×千代×Kairu · 瑟瑟推荐）',
+    slashName: '🔞 2B R18晶莹冷艳丝缎风 (Ashima×Hiten×千代×Kairu)',
+    description: '70%高颜值冷白丝缎主锚 + 30%无码水光肉感辅锚，自动适配轻解与真枪实弹',
+    scope: 'R18',
+    artistString:
+      '0.78::artist:ashima (roro046)::, 0.52::artist:hiten (hitenkei)::, 0.48::artist:qiandaiyiyu::, year 2024',
+    hardcoreArtistString:
+      '0.76::artist:ashima (roro046)::, 0.48::artist:hiten (hitenkei)::, 0.35::artist:qiandaiyiyu::, 0.30::artist:kairunoburogu::, year 2024',
+    cfgRescaleWarm: 0.2,
+    cfgRescaleBright: 0.2,
+    ucPrefixWarm:
+      '1.15::overexposed, harsh spotlight, bright white glare, lens flare, blown highlights, washed out::',
+    ucPrefixBright:
+      '1.15::overexposed, harsh spotlight, bright white glare, lens flare, blown highlights, washed out::',
+    tailGuardWarm: '',
+    tailGuardBright: '',
+    extraUcTerms: '',
+  },
+  {
+    id: 'style_02a',
+    shortLabel: '2A R18暗调',
+    selectLabel: '🔞 2A R18 剧场暗面水光风（米山舞×Ask×Mignon×Hews）',
+    slashName: '🔞 2A R18剧场暗面水光风 (米山舞×Ask×Mignon×Hews)',
+    description: '剧场暗调暖光勾勒汗湿水光肌肤张力，自动适配私房诱惑与无码结合',
+    scope: 'R18',
+    artistString:
+      '0.78::artist:yoneyama mai::, 0.55::artist:ask (askzy)::, 0.45::artist:mignon::, year 2024',
+    hardcoreArtistString:
+      '0.76::artist:yoneyama mai::, 0.50::artist:ask (askzy)::, 0.42::artist:mignon::, 0.28::artist:hews::, year 2024',
+    cfgRescaleWarm: 0.2,
+    cfgRescaleBright: 0.2,
+    ucPrefixWarm:
+      '1.15::overexposed, harsh spotlight, bright white glare, lens flare, blown highlights, washed out::',
+    ucPrefixBright:
+      '1.15::overexposed, harsh spotlight, bright white glare, lens flare, blown highlights, washed out::',
+    tailGuardWarm: '',
+    tailGuardBright: '',
+    extraUcTerms: '',
+  },
+];
+
+const STYLE_MAP = new Map<NaiStylePresetId, NaiStylePresetChoice>(
+  NAI_STYLE_PRESET_CHOICES.map((c) => [c.id, c]),
+);
+
+const HARDCORE_EXPLICIT_PROMPT_RE =
+  /\b(?:pussy|open\s+pussy|pink\s+pussy|vaginal|penis|penetration|sex|cowgirl|doggystyle|missionary|mating\s+press|cum|fellatio|paizuri)\b/i;
+
+const BRIGHT_DAYLIGHT_PROMPT_RE =
+  /\b(?:sunlit|sunny|beach|ocean|seaside|daylight|clouds?|sky|corridor|terrace|outdoor|garden|conservatory)\b/i;
+
+const EXISTING_ARTIST_TAG_RE = /\bartist\s*:/i;
+
+export function isValidNaiStylePresetId(raw: unknown): raw is NaiStylePresetId {
+  return typeof raw === 'string' && STYLE_MAP.has(raw.trim() as NaiStylePresetId);
+}
+
+export function resolveNaiStylePreset(
+  raw: string | null | undefined,
+): NaiStylePresetChoice | undefined {
+  if (!raw) return undefined;
+  return STYLE_MAP.get(raw.trim() as NaiStylePresetId);
+}
+
+export function formatNaiStyleShortLabel(raw: string | null | undefined): string {
+  const found = resolveNaiStylePreset(raw);
+  if (!found || found.id === 'none') return '原串直通';
+  return found.shortLabel;
+}
+
+export interface SelfieAutoStyleSpec {
+  presetId: 'style_04a' | 'style_02b';
+  artistString: string;
+  cfgRescale: number;
+  ucPrefix: string;
+  tailGuard: string;
+  extraUcTerms: string;
+}
+
+/**
+ * Resolve verified artist string & exposure gear for OC selfies:
+ * - SFW -> Style 4A (Ashima x Dino x Ask cold-porcelain silky luster)
+ * - R18 -> Style 2B (Ashima x Hiten x Qiandai [x Kairu for hardcore vulva/coupling])
+ */
+export function resolveSelfieAutoStyleSpec(params: {
+  nsfw: boolean;
+  isDuo: boolean;
+  hasHardcoreExplicit: boolean;
+  brightDaylightScene: boolean;
+}): SelfieAutoStyleSpec {
+  if (params.nsfw) {
+    const preset = STYLE_MAP.get('style_02b')!;
+    const useHardcore = Boolean(params.isDuo || params.hasHardcoreExplicit);
+    return {
+      presetId: 'style_02b',
+      artistString:
+        useHardcore && preset.hardcoreArtistString
+          ? preset.hardcoreArtistString
+          : preset.artistString,
+      cfgRescale: preset.cfgRescaleWarm,
+      ucPrefix: preset.ucPrefixWarm,
+      tailGuard: preset.tailGuardWarm,
+      extraUcTerms: preset.extraUcTerms,
+    };
+  }
+
+  const preset = STYLE_MAP.get('style_04a')!;
+  const isBright = params.brightDaylightScene;
+  return {
+    presetId: 'style_04a',
+    artistString: preset.artistString,
+    cfgRescale: isBright ? preset.cfgRescaleBright : preset.cfgRescaleWarm,
+    ucPrefix: isBright ? preset.ucPrefixBright : preset.ucPrefixWarm,
+    tailGuard: isBright ? preset.tailGuardBright : preset.tailGuardWarm,
+    extraUcTerms: preset.extraUcTerms,
+  };
+}
+
+/**
+ * Apply a chosen `NaiStylePresetId` onto a processed `/draw` or `/img2img` prompt + negative prompt.
+ */
+export function applyNaiStylePresetToPrompt(params: {
+  styleId: string | null | undefined;
+  finalPrompt: string;
+  finalNegativePrompt: string;
+  charCount?: number;
+}): {
+  prompt: string;
+  negativePrompt: string;
+  cfgRescale?: number;
+} {
+  const preset = resolveNaiStylePreset(params.styleId);
+  if (!preset || preset.id === 'none') {
+    return {
+      prompt: params.finalPrompt,
+      negativePrompt: params.finalNegativePrompt,
+    };
+  }
+
+  const promptText = params.finalPrompt.trim();
+  const isHardcore = HARDCORE_EXPLICIT_PROMPT_RE.test(promptText);
+  const isBright = BRIGHT_DAYLIGHT_PROMPT_RE.test(promptText);
+  const hasExplicitNsfw =
+    isHardcore || /\b(?:nsfw|topless|bare\s+breasts?|nipples?|nude|naked)\b/i.test(promptText);
+
+  const chosenArtist =
+    isHardcore && preset.hardcoreArtistString ? preset.hardcoreArtistString : preset.artistString;
+  const tailGuard = isBright ? preset.tailGuardBright : preset.tailGuardWarm;
+  const ucPrefix = isBright ? preset.ucPrefixBright : preset.ucPrefixWarm;
+  const cfgRescale = isBright ? preset.cfgRescaleBright : preset.cfgRescaleWarm;
+
+  const alreadyHasArtist = EXISTING_ARTIST_TAG_RE.test(promptText);
+  let nextPrompt = promptText;
+  if (tailGuard && !nextPrompt.includes(tailGuard)) {
+    const trimmed = nextPrompt.replace(/,+\s*$/, '');
+    nextPrompt = `${trimmed},\n${tailGuard},`;
+  }
+  if (chosenArtist && !alreadyHasArtist) {
+    const trimmed = nextPrompt.replace(/,+\s*$/, '');
+    nextPrompt = `${trimmed},\n\n${chosenArtist}`;
+  }
+
+  const extraNegParts = [ucPrefix, preset.extraUcTerms].filter(Boolean).join(', ');
+  let nextNeg = extraNegParts
+    ? mergeNegativePrompts(extraNegParts, params.finalNegativePrompt)
+    : params.finalNegativePrompt;
+
+  if (hasExplicitNsfw) {
+    nextNeg = nextNeg
+      .replace(/(?:^|,\s*)nsfw(?=,|$)/gi, '')
+      .replace(/^,\s*|\s*,\s*$/g, '');
+  }
+
+  if (hasMultiCharacterOrViewCue(nextPrompt, params.charCount ?? 0)) {
+    nextNeg = stripExtraCharactersFromNegative(nextNeg);
+  }
+
+  return {
+    prompt: nextPrompt,
+    negativePrompt: nextNeg,
+    ...(cfgRescale > 0 ? { cfgRescale } : {}),
+  };
+}

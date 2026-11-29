@@ -5,6 +5,7 @@ import { isSafetyRefusalReply } from '../aiSafetyAndTokens.js';
 import {
   BACK_FOCUS_RE,
   buildBodyFocusCorpus,
+  DUO_COUPLING_CLOSEUP_RE,
   enforceFootFocusGuardrail,
   enforceGenitalFocusGuardrail,
   FOOT_FOCUS_RE,
@@ -12,6 +13,8 @@ import {
   hasMatchedCatalogPoseKeyword,
   HIP_ASS_FOCUS_RE,
   LEG_FOCUS_RE,
+  PANTIES_ASIDE_RE,
+  PANTY_UPSKIRT_FOCUS_RE,
   SPREAD_PUSSY_FOCUS_RE,
   WAIST_FOCUS_RE,
 } from './selfieBodyFocus.js';
@@ -46,7 +49,7 @@ const PLANNER_SYSTEM_PROMPT = [
   'Schema:',
   '{"framing":"portrait|upper|full|chibi","aspect":"2:3|3:2|1:1|9:16|16:9","angle":"front|three_quarter|high|low|side","action":"english danbooru tags","partnerAction":"optional duo tags","scene":"english background and lighting tags","sentence":"one concise natural English sentence ending with a comma","barefoot":false,"stripShoes":false}',
   'Rules:',
-  '1. CRITICAL: Default to "full" framing and "2:3" aspect so the character entire body from head to feet is visible in frame. ONLY use "upper" or "portrait" when the user explicitly requests a half-body, close-up, or headshot.',
+  '1. Default to "upper" (cowboy shot, 2:3 vertical) for casual selfies, table/cafe props, and intimate interaction so the face and expression are crisp and detailed; use "full" (2:3) when showcasing outfits, legwear, shoes, feet, or full-body standing/crouching poses; use "portrait" only for explicit headshots.',
   '2. For feet focus requests, include Danbooru tags such as "feet focus, soles, toes, presenting feet, foreshortening" in "action", set "barefoot": true unless stockings are active, and set "stripShoes": true if stockings should stay on without shoes.',
   '3. Put ONLY pose, gesture, expression, gaze, held objects, and camera interaction in "action" and "sentence". NEVER repeat hair color, eye color, or clothing descriptions (character appearance and outfit are injected separately).',
   '4. "sentence" MUST contain zero double-quote characters inside and MUST end with a trailing comma.',
@@ -94,6 +97,9 @@ export function shouldRunSidecarShotPlanner(params: {
   if (baseSpec.framing === 'sticker_pack') {
     return false;
   }
+  if (baseSpec.framing === 'lower' && !EXTRA_CUSTOM_PROP_CUE_RE.test(userContent)) {
+    return false;
+  }
   if (
     autoChannelMode &&
     !hasExplicitSelfieRequest(userContent, previousSameUserTurn, recentContextTurns)
@@ -114,8 +120,11 @@ export function shouldRunSidecarShotPlanner(params: {
   if (
     !isChibiOrSticker &&
     baseSpec.nsfw &&
-    (SPREAD_PUSSY_FOCUS_RE.test(focusCorpus) ||
+    (PANTIES_ASIDE_RE.test(focusCorpus) ||
+      PANTY_UPSKIRT_FOCUS_RE.test(focusCorpus) ||
+      SPREAD_PUSSY_FOCUS_RE.test(focusCorpus) ||
       GENITAL_FOCUS_RE.test(focusCorpus) ||
+      DUO_COUPLING_CLOSEUP_RE.test(focusCorpus) ||
       HIP_ASS_FOCUS_RE.test(focusCorpus)) &&
     !EXTRA_CUSTOM_PROP_CUE_RE.test(userContent)
   ) {
@@ -174,6 +183,7 @@ function parsePlannerFraming(raw: unknown): OcSelfieFraming | undefined {
   const v = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
   if (v === 'portrait' || v === 'close_up' || v === 'closeup') return 'portrait';
   if (v === 'upper' || v === 'upper_body' || v === 'cowboy_shot') return 'upper';
+  if (v === 'lower' || v === 'lower_body') return 'lower';
   if (v === 'full' || v === 'full_body' || v === 'fullbody') return 'full';
   if (v === 'chibi') return 'chibi';
   return undefined;
@@ -286,11 +296,21 @@ export async function planSpecificSelfieShot(params: {
   const plannedSentence = rawSentence ? `${rawSentence.replace(/[,。.]$/, '').trim()},` : '';
 
   const allowNonFullFraming = hasExplicitNonFullFramingRequest(userContent);
+  const lockedFullByBase = baseSpec.framing === 'full' && !allowNonFullFraming;
+  const lockedLowerByBase = baseSpec.framing === 'lower';
+  const resolvedFraming: OcSelfieFraming =
+    baseSpec.framing === 'chibi'
+      ? 'chibi'
+      : lockedLowerByBase
+        ? 'lower'
+        : lockedFullByBase
+          ? 'full'
+          : plannedFraming === 'portrait' && !allowNonFullFraming
+            ? (baseSpec.framing ?? 'upper')
+            : (plannedFraming ?? baseSpec.framing ?? 'upper');
   const merged: SelfieSkillSpec = {
     ...baseSpec,
-    ...(plannedFraming && allowNonFullFraming
-      ? { framing: plannedFraming }
-      : { framing: baseSpec.framing === 'chibi' ? 'chibi' : 'full' }),
+    framing: resolvedFraming,
     ...(plannedAspect
       ? {
           aspect:

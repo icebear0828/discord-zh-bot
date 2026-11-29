@@ -283,13 +283,13 @@ export function buildAdminImgPromptsModal(ctx: AppContext, guildId: string): Mod
 
   const negInput = new TextInputBuilder()
     .setCustomId('defaultNegativePrompt')
-    .setLabel(truncateText('默认负面附加词（合并，可留空，最多800字）', 45))
+    .setLabel(truncateText('默认负面附加词（合并，可留空，最多2500字）', 45))
     .setStyle(TextInputStyle.Paragraph)
-    .setMaxLength(800)
+    .setMaxLength(2500)
     .setPlaceholder('默认 Heavy UC + 反打码词')
     .setRequired(false);
   if (cfg.defaultNegativePrompt.trim()) {
-    negInput.setValue(truncateText(cfg.defaultNegativePrompt.trim(), 800));
+    negInput.setValue(truncateText(cfg.defaultNegativePrompt.trim(), 2500));
   }
 
   return new ModalBuilder()

@@ -693,12 +693,12 @@ describe('OC selfie Slice 2: Sidecar Shot Planner, anti-crop guardrails, selecti
 });
 
 describe('OC selfie Slice 3: full-body default framing & deterministic hairless lower-body NSFW focus (#393/#394/#395)', () => {
-  it('defaults both SFW and NSFW selfies to full-body (2:3) and only uses upper/portrait when explicitly requested', async () => {
+  it('applies smart framing: casual selfies default to upper (cowboy shot 2:3) while outfit/legwear/solo-NSFW showcase full-body (2:3 without wide shot)', async () => {
     resetPoseRotationState();
 
-    // 1. Generic SFW selfie -> full (2:3), rotates across full_std_* poses, wears costumeFull (boots visible)
-    const sfwPoseIds = new Set<string>();
-    for (let i = 0; i < 10; i++) {
+    // 1a. Casual SFW selfie ("看看照片") -> upper (cowboy shot 2:3) for crisp facial detail + Style 4A artist string
+    const casualPoseIds = new Set<string>();
+    for (let i = 0; i < 8; i++) {
       const sfwSpec = inferOcSelfieSpecFromTurn({
         oc: TEST_OC,
         activeOutfit: URBAN_BERET_OUTFIT,
@@ -706,7 +706,7 @@ describe('OC selfie Slice 3: full-body default framing & deterministic hairless 
         assistantReply: '拿去看吧~',
         allowNsfw: true,
       });
-      expect(sfwSpec?.framing).toBe('full');
+      expect(sfwSpec?.framing).toBe('upper');
       expect(sfwSpec?.aspect).toBe('2:3');
 
       const compiled = compileOcSelfiePrompt({
@@ -715,19 +715,37 @@ describe('OC selfie Slice 3: full-body default framing & deterministic hairless 
         spec: sfwSpec!,
         userContent: '看看照片',
         allowNsfw: true,
-        rotationScopeKey: 'sfw-full-default',
+        rotationScopeKey: 'sfw-upper-default',
       });
-      expect(compiled.framing).toBe('full');
+      expect(compiled.framing).toBe('upper');
       expect(compiled.aspectRatio).toBe('2:3');
-      expect(compiled.prompt).toContain('full body,');
-      expect(compiled.prompt).not.toContain('cowboy shot');
-      expect(compiled.prompt).not.toContain('upper body');
-      expect(compiled.prompt).toMatch(/-1\.[25]::[^:]*cropped feet[^:]*::/);
-      expect(compiled.charCaptions[0]?.char_caption).toContain('ankle boots');
-      expect(compiled.poseId?.startsWith('full_std_')).toBe(true);
-      if (compiled.poseId) sfwPoseIds.add(compiled.poseId);
+      expect(compiled.prompt).toContain('cowboy shot');
+      expect(compiled.prompt).toContain('artist:ashima (roro046)');
+      if (compiled.poseId) casualPoseIds.add(compiled.poseId);
     }
-    expect(sfwPoseIds.size).toBeGreaterThanOrEqual(6);
+    expect(casualPoseIds.size).toBeGreaterThanOrEqual(4);
+
+    // 1b. Outfit showcase ("看看今天的穿搭") -> full (2:3), wears costumeFull (boots visible), NO shrinking `wide shot`
+    const outfitSpec = inferOcSelfieSpecFromTurn({
+      oc: TEST_OC,
+      activeOutfit: URBAN_BERET_OUTFIT,
+      userContent: '看看今天的穿搭',
+      assistantReply: '今天穿的是这套哦~',
+      allowNsfw: true,
+    });
+    expect(outfitSpec?.framing).toBe('full');
+    const outfitCompiled = compileOcSelfiePrompt({
+      oc: TEST_OC,
+      activeOutfit: URBAN_BERET_OUTFIT,
+      spec: outfitSpec!,
+      userContent: '看看今天的穿搭',
+      allowNsfw: true,
+    });
+    expect(outfitCompiled.framing).toBe('full');
+    expect(outfitCompiled.aspectRatio).toBe('2:3');
+    expect(outfitCompiled.prompt).toContain('full body');
+    expect(outfitCompiled.prompt).not.toContain('wide shot');
+    expect(outfitCompiled.charCaptions[0]?.char_caption).toContain('ankle boots');
 
     // 2. Generic NSFW selfie ("来张涩图" / "来点色图") -> full (2:3), never upper_* or prone stomach-hiding poses,
     //    and injects BOTH upper-body breasts AND lower-body hairless pink pussy tags!
@@ -858,10 +876,10 @@ describe('OC selfie Slice 3: full-body default framing & deterministic hairless 
       );
       expect(res.ok).toBe(true);
       if (res.ok) {
-        expect(res.selfiePrompt?.framing).toBe('full');
+        expect(res.selfiePrompt?.framing).toBe('upper');
         expect(res.selfiePrompt?.aspectRatio).toBe('2:3');
-        expect(res.selfiePrompt?.prompt).toContain('full body');
-        expect(res.selfiePrompt?.prompt).not.toContain('cowboy shot');
+        expect(res.selfiePrompt?.prompt).toContain('cowboy shot');
+        expect(res.selfiePrompt?.prompt).not.toContain('wide shot');
       }
     } finally {
       db.close();
@@ -944,16 +962,35 @@ describe('OC selfie Slice 3: full-body default framing & deterministic hairless 
       expect(res.ok).toBe(true);
       expect(llmCalls).toBe(1);
       if (res.ok) {
-        expect(res.selfiePrompt?.framing).toBe('full');
+        expect(res.selfiePrompt?.framing).toBe('lower');
         expect(res.selfiePrompt?.aspectRatio).toBe('2:3');
         expect(res.selfiePrompt?.nsfw).toBe(true);
         expect(res.selfiePrompt?.spoiler).toBe(true);
+        expect(res.selfiePrompt?.prompt).toContain('1.35::lower body, close-up::');
         expect(res.selfiePrompt?.prompt).toContain('spreading own pussy');
         expect(res.selfiePrompt?.prompt).toContain('open pussy');
         expect(res.selfiePrompt?.prompt).toContain('pink pussy');
         expect(res.selfiePrompt?.prompt).toContain('hairless');
         expect(res.selfiePrompt?.prompt).toContain('pussy focus');
         expect(res.selfiePrompt?.prompt).not.toContain('cowboy shot');
+      }
+
+      // Explicit "全身" override keeps `full` framing even on spread-pussy request
+      const resFull = await aiSvc.generateReply(
+        {
+          guildId: 'g_spec',
+          channelId: 'c_spec',
+          userId: 'u_vip',
+          userName: '王',
+          messageId: 'm_395_spread_full',
+          userContent: '有没有全身掰开来的色图看看',
+        },
+        'bot1',
+      );
+      expect(resFull.ok).toBe(true);
+      if (resFull.ok) {
+        expect(resFull.selfiePrompt?.framing).toBe('full');
+        expect(resFull.selfiePrompt?.prompt).toContain('spreading own pussy');
       }
     } finally {
       db.close();

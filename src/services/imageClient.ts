@@ -54,6 +54,9 @@ export interface ImageGalleryMeta {
   skip?: boolean;
 }
 
+export const DEFAULT_NAI_SAMPLER = 'k_euler_ancestral';
+export const DEFAULT_NAI_NOISE_SCHEDULE = 'karras';
+
 export interface ImageGenerateRequest {
   model?: string;
   prompt: string;
@@ -62,6 +65,8 @@ export interface ImageGenerateRequest {
   steps: number;
   scale: number;
   cfgRescale?: number;
+  sampler?: string;
+  noiseSchedule?: string;
   seed?: number;
   charCaptions?: readonly NaiCharCaption[];
   useCoords?: boolean;
@@ -236,12 +241,16 @@ export class ImageClient {
     const timeoutMs = request.timeoutMs ?? this.config.timeoutMs;
     const maxRetries = Math.max(0, Math.min(8, this.config.maxRetries));
 
+    const sampler = (request.sampler ?? DEFAULT_NAI_SAMPLER).trim();
+    const noiseSchedule = (request.noiseSchedule ?? DEFAULT_NAI_NOISE_SCHEDULE).trim();
     const payload: Record<string, unknown> = {
       model,
       prompt: request.prompt,
       aspect_ratio: request.aspectRatio,
       steps: Math.round(request.steps),
       scale: Number(request.scale),
+      ...(sampler ? { sampler } : {}),
+      ...(noiseSchedule ? { noise_schedule: noiseSchedule } : {}),
     };
     const neg = request.negativePrompt?.trim();
     if (neg) {
