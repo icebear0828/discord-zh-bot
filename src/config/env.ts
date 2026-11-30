@@ -141,6 +141,11 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
 }
 
 export function loadEnv(): AppEnv {
-  dotenv.config();
+  const envFile = process.env.ENV_FILE?.trim();
+  if (envFile) {
+    dotenv.config({ path: envFile, override: true });
+  } else {
+    dotenv.config();
+  }
   return parseEnv(process.env);
 }

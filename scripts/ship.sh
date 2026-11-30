@@ -27,8 +27,10 @@ if [[ "${DEPLOY_ALLOW_DIRTY:-0}" != "1" ]] && [[ -n "$(git status --porcelain)" 
 fi
 
 # Security redline: ensure private files are never tracked in the public repository
-if git ls-files --error-unmatch data/ai-packs/oc-presets.json >/dev/null 2>&1 || git ls-files --error-unmatch .env >/dev/null 2>&1; then
-  echo "❌ [ship] Forbidden private file (.env or oc-presets.json) is tracked by git! Aborting." >&2
+TRACKED_FORBIDDEN="$(git ls-files 'data/ai-packs/oc-presets.json' '.env' '.env.*' | grep -v '^\.env\.example$' || true)"
+if [[ -n "$TRACKED_FORBIDDEN" ]]; then
+  echo "❌ [ship] Forbidden private file tracked by git:" >&2
+  echo "$TRACKED_FORBIDDEN" >&2
   exit 1
 fi
 
@@ -63,8 +65,16 @@ for pack_file in oc-presets.json input-sanitizer.json; do
   fi
 done
 
-echo "🔧 [ship] Pulling ${LOCAL_SHORT}, building dist + build-info.json, and restarting ${DEPLOY_SERVICE}..."
-ssh "$DEPLOY_SSH_HOST" "su - ${DEPLOY_REMOTE_USER} -c 'cd ${DEPLOY_REMOTE_DIR} && git fetch origin main && git checkout main && git reset --hard ${LOCAL_SHA} && pnpm run build' && systemctl restart ${DEPLOY_SERVICE}"
+echo "🔧 [ship] Pulling ${LOCAL_SHORT}, building dist + build-info.json, and restarting ${DEPLOY_SERVICE} (plus any enabled companion services)..."
+ssh "$DEPLOY_SSH_HOST" "
+  set -euo pipefail
+  su - ${DEPLOY_REMOTE_USER} -c 'cd ${DEPLOY_REMOTE_DIR} && git fetch origin main && git checkout main && git reset --hard ${LOCAL_SHA} && pnpm run build'
+  systemctl restart ${DEPLOY_SERVICE}
+  for extra_svc in \$(systemctl list-unit-files 'zh-discord-bot-*.service' --state=enabled --no-legend --no-pager | awk '{print \$1}'); do
+    echo \"   ↻ restarting companion service: \${extra_svc}\"
+    systemctl restart \"\${extra_svc}\"
+  done
+"
 
 echo "🩺 [ship] Verifying remote service health, commit SHA, and OC pack hash..."
 LOCAL_OC_HASH=""
@@ -76,6 +86,11 @@ sleep 2
 VERIFY_OUT="$(ssh "$DEPLOY_SSH_HOST" "
   set -euo pipefail
   STATUS=\$(systemctl is-active ${DEPLOY_SERVICE})
+  EXTRA_STATUSES=''
+  for extra_svc in \$(systemctl list-unit-files 'zh-discord-bot-*.service' --state=enabled --no-legend --no-pager | awk '{print \$1}'); do
+    es=\$(systemctl is-active \"\${extra_svc}\" || true)
+    EXTRA_STATUSES=\"\${EXTRA_STATUSES}\${extra_svc}=\${es} \"
+  done
   REMOTE_SHA=\$(su - ${DEPLOY_REMOTE_USER} -c 'git -C ${DEPLOY_REMOTE_DIR} rev-parse HEAD')
   BUILD_JSON=\$(cat ${DEPLOY_REMOTE_DIR}/dist/build-info.json)
   REMOTE_OC_HASH=''
@@ -83,13 +98,17 @@ VERIFY_OUT="$(ssh "$DEPLOY_SSH_HOST" "
     REMOTE_OC_HASH=\$(sha256sum '${DEPLOY_REMOTE_DIR}/data/ai-packs/oc-presets.json' | cut -c1-8)
   fi
   BOOT_LOG=\$(journalctl -u ${DEPLOY_SERVICE} -n 25 --no-pager | grep -E '\\[boot\\]|\\[bot\\]' | tail -n 2 || true)
-  printf 'STATUS=%s\nREMOTE_SHA=%s\nREMOTE_OC_HASH=%s\nBUILD_JSON=%s\nBOOT_LOG=%s\n' \"\$STATUS\" \"\$REMOTE_SHA\" \"\$REMOTE_OC_HASH\" \"\$(echo \"\$BUILD_JSON\" | tr -d '\n')\" \"\$BOOT_LOG\"
+  printf 'STATUS=%s\nEXTRA_STATUSES=%s\nREMOTE_SHA=%s\nREMOTE_OC_HASH=%s\nBUILD_JSON=%s\nBOOT_LOG=%s\n' \"\$STATUS\" \"\${EXTRA_STATUSES:-none}\" \"\$REMOTE_SHA\" \"\$REMOTE_OC_HASH\" \"\$(echo \"\$BUILD_JSON\" | tr -d '\n')\" \"\$BOOT_LOG\"
 ")"
 
 echo "$VERIFY_OUT"
 
 if ! grep -q "^STATUS=active$" <<<"$VERIFY_OUT"; then
   echo "❌ [ship] Service ${DEPLOY_SERVICE} is NOT active!" >&2
+  exit 1
+fi
+if grep -q "^EXTRA_STATUSES=.*=inactive\|^EXTRA_STATUSES=.*=failed\|^EXTRA_STATUSES=.*=activating" <<<"$VERIFY_OUT"; then
+  echo "❌ [ship] A companion service is NOT active!" >&2
   exit 1
 fi
 if ! grep -q "^REMOTE_SHA=${LOCAL_SHA}$" <<<"$VERIFY_OUT"; then
