@@ -16,6 +16,7 @@ import {
   inferGarmentModsFromText,
   inferThemeCostumeFallback,
   listOcOutfits,
+  matchesOutfitKeywords,
   matchWardrobeOutfitByKeywords,
 } from './selfieOutfitsAndOotd.js';
 import {
@@ -179,6 +180,7 @@ export function didAssistantRefuseDuo(replyText: string): boolean {
 
 const RESET_TO_OOTD_RE =
   /(?:换回|穿回)(?:今天?的?|今日|原来?的?|日常)(?:衣服|穿搭|那套)/u;
+const ASKING_TODAY_OOTD_RE = /(?:今天?的?|今日(?:的)?)(?:穿搭|衣服|ootd)/i;
 const EXPLICIT_OUTFIT_CHANGE_ACTION_RE =
   /(?:换上?|穿上?|套上?|脱掉?|扒下?|褪下?|穿好|换好|换成)/u;
 const REPLY_OUTFIT_REFUSAL_CLAUSE_RE =
@@ -415,11 +417,16 @@ export function inferOcSelfieSpecFromTurn(params: {
         continue;
       }
       if (!resolvedOutfitId && !fallbackThemeOutfit) {
-        const matchedWardrobe = matchWardrobeOutfitByKeywords(oc, cand.text);
+        const matchedWardrobe = matchWardrobeOutfitByKeywords(oc, cand.text, activeOutfit?.id);
         if (matchedWardrobe) {
+          const isReplyDescribingActiveOotd =
+            cand.source === 'reply' &&
+            (Boolean(activeOutfit && matchesOutfitKeywords(activeOutfit, cand.text)) ||
+              ASKING_TODAY_OOTD_RE.test(userContent));
           if (
             cand.source !== 'reply' ||
-            (matchedWardrobe.id !== activeOutfit?.id &&
+            (!isReplyDescribingActiveOotd &&
+              matchedWardrobe.id !== activeOutfit?.id &&
               EXPLICIT_OUTFIT_CHANGE_ACTION_RE.test(cand.text))
           ) {
             resolvedOutfitId = matchedWardrobe.id;

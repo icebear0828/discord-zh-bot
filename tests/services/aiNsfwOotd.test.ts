@@ -8,11 +8,13 @@ import {
   compileOcSelfiePrompt,
   DEFAULT_AI_SELFIE_CONFIG,
   getOutfitOotdPool,
+  inferOcSelfieSpecFromTurn,
   resolveActiveOcOutfit,
   sanitizeStoredAiSelfieConfig,
   type AiOcProfile,
   type OcOutfitPreset,
 } from '../../src/services/aiOcSelfie.js';
+import { matchWardrobeOutfitByKeywords } from '../../src/services/ai/selfie/selfieOutfitsAndOotd.js';
 import { sanitizeExternalOutfitPreset } from '../../src/services/ai/selfie/selfieExternalSanitizer.js';
 import {
   EXPLICIT_FULL_NUDE_REQUEST_RE,
@@ -509,5 +511,106 @@ describe('Dual-standard buildOcChatStatusPrompt for NSFW pool outfits', () => {
       `- 今日初始穿搭（OOTD）：**${SFW_OUTFIT_1.name}**（${SFW_OUTFIT_1.summaryZh}）。日常开场可参考这套；若当前剧情中你已经宽衣解带或褪去衣物`,
     );
     expect(autoPrompt).not.toContain('NSFW 情趣专场');
+  });
+});
+
+describe('OOTD reply hijack prevention (tie-breaking & active OOTD guard)', () => {
+  const SIGNATURE_SFW: OcOutfitPreset = {
+    id: 'crimson_signature',
+    name: '🌸 绯樱招牌振袖',
+    summaryZh: '招牌和风露肩振袖短裙',
+    ootdEligible: true,
+    ootdPool: 'sfw',
+    keywordsZh: ['振袖', '和服'],
+    costumePortrait: 'black sakura halter top, detached white sleeves,',
+    costumeUpper: 'black sakura halter top, detached white sleeves, crimson obi mini skirt,',
+    costumeFull:
+      'black sakura halter top, detached white sleeves, crimson obi mini skirt, white thighhighs,',
+    silhouetteGuard: '',
+  };
+
+  const OIRAN_MIKO_NSFW: OcOutfitPreset = {
+    id: 'crimson_oiran_miko',
+    name: '⛩️ 绯绳半褪凌乱巫女花魁振袖',
+    summaryZh: '半褪露肩白绯巫女花魁振袖、绯红丝绳与和风绸带',
+    ootdEligible: false,
+    ootdPool: 'nsfw',
+    keywordsZh: ['花魁', '巫女'],
+    costumePortrait: 'off-shoulder white and crimson oiran miko robe, red silk rope,',
+    costumeUpper: 'off-shoulder white and crimson oiran miko robe, red silk rope, crimson obi,',
+    costumeFull:
+      'off-shoulder white and crimson oiran miko robe, red silk rope, crimson obi, white tabi socks,',
+    costumeNsfw:
+      'loosened off-shoulder oiran miko robe wide open, red shibari silk rope, topless, bare breasts, pink nipples, bottomless, pink pussy, hairless, no panties,',
+    silhouetteGuard: '',
+  };
+
+  const HIJACK_TEST_OC: AiOcProfile = {
+    ...MIXED_WARDROBE_OC,
+    id: 'crimson_camellia',
+    outfits: [SIGNATURE_SFW, OIRAN_MIKO_NSFW],
+  };
+
+  it('prevents LLM reply describing active OOTD from hijacking crimson_oiran_miko to earlier crimson_signature', () => {
+    const reply = '今天特意换了套半褪露肩的巫女花魁振袖，锁骨和腰上还缠着绯红丝绳呢~';
+
+    // 1. Tie-breaking in matchWardrobeOutfitByKeywords favors preferredOutfitId (len 2 '花魁' vs len 2 '振袖')
+    const matched = matchWardrobeOutfitByKeywords(HIJACK_TEST_OC, reply, 'crimson_oiran_miko');
+    expect(matched?.id).toBe('crimson_oiran_miko');
+
+    // 2. Full turn inference + prompt compilation keeps crimson_oiran_miko
+    const spec = inferOcSelfieSpecFromTurn({
+      oc: HIJACK_TEST_OC,
+      activeOutfit: OIRAN_MIKO_NSFW,
+      userContent: '看看今天的穿搭',
+      assistantReply: reply,
+      allowNsfw: true,
+    });
+    expect(spec).not.toBeNull();
+    expect(spec?.outfitId).toBeUndefined();
+
+    const compiled = compileOcSelfiePrompt({
+      oc: HIJACK_TEST_OC,
+      activeOutfit: OIRAN_MIKO_NSFW,
+      spec: spec!,
+      userContent: '看看今天的穿搭',
+      allowNsfw: true,
+    });
+    expect(compiled.outfitId).toBe('crimson_oiran_miko');
+    expect(compiled.nsfw).toBe(false);
+    expect(compiled.charCaptions[0]?.char_caption).toContain('oiran miko robe');
+    expect(compiled.charCaptions[0]?.char_caption).not.toContain('black sakura halter top');
+  });
+
+  it('keeps active OOTD even when reply contains a longer keyword from another outfit while describing today OOTD', () => {
+    const ocWithLongerSfwKw: AiOcProfile = {
+      ...HIJACK_TEST_OC,
+      outfits: [
+        { ...SIGNATURE_SFW, keywordsZh: ['振袖和服', '振袖'] },
+        OIRAN_MIKO_NSFW,
+      ],
+    };
+
+    const spec = inferOcSelfieSpecFromTurn({
+      oc: ocWithLongerSfwKw,
+      activeOutfit: OIRAN_MIKO_NSFW,
+      userContent: '看看今天的穿搭',
+      assistantReply: '今天换了这件超性感的振袖和服花魁装给你看~',
+      allowNsfw: true,
+    });
+    expect(spec).not.toBeNull();
+    expect(spec?.outfitId).toBeUndefined();
+  });
+
+  it('still allows legitimate reply-driven outfit change when user asks to change outfits (not asking for today OOTD)', () => {
+    const spec = inferOcSelfieSpecFromTurn({
+      oc: HIJACK_TEST_OC,
+      activeOutfit: OIRAN_MIKO_NSFW,
+      userContent: '换一身衣服发张自拍给我看看',
+      assistantReply: '好吧好吧，这就帮你换上招牌和服给你拍一张~',
+      allowNsfw: true,
+    });
+    expect(spec).not.toBeNull();
+    expect(spec?.outfitId).toBe('crimson_signature');
   });
 });

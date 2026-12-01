@@ -193,9 +193,22 @@ export function composeOcAppearanceForOutfit(
   return oc.appearance;
 }
 
+export function matchesOutfitKeywords(outfit: OcOutfitPreset, rawText: string): boolean {
+  const contentLower = rawText.trim().toLowerCase();
+  if (!contentLower) return false;
+  for (const kw of outfit.keywordsZh ?? []) {
+    const kwLower = kw.trim().toLowerCase();
+    if (kwLower.length >= 2 && contentLower.includes(kwLower)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function matchWardrobeOutfitByKeywords(
   oc: AiOcProfile,
   rawText: string,
+  preferredOutfitId?: string,
 ): OcOutfitPreset | undefined {
   const contentLower = rawText.trim().toLowerCase();
   if (!contentLower) return undefined;
@@ -204,9 +217,17 @@ export function matchWardrobeOutfitByKeywords(
   for (const outfit of listOcOutfits(oc)) {
     for (const kw of outfit.keywordsZh ?? []) {
       const kwLower = kw.trim().toLowerCase();
-      if (kwLower.length >= 2 && contentLower.includes(kwLower) && kwLower.length > bestLen) {
+      if (kwLower.length < 2 || !contentLower.includes(kwLower)) continue;
+      if (kwLower.length > bestLen) {
         bestMatch = outfit;
         bestLen = kwLower.length;
+      } else if (
+        kwLower.length === bestLen &&
+        preferredOutfitId &&
+        outfit.id === preferredOutfitId &&
+        bestMatch?.id !== preferredOutfitId
+      ) {
+        bestMatch = outfit;
       }
     }
   }
@@ -226,7 +247,11 @@ export function findShotOutfitPreset(params: {
     if (byId) return byId;
   }
 
-  const byKeyword = matchWardrobeOutfitByKeywords(params.oc, params.userContent);
+  const byKeyword = matchWardrobeOutfitByKeywords(
+    params.oc,
+    params.userContent,
+    params.activeOutfit?.id,
+  );
   if (byKeyword) return byKeyword;
 
   return params.activeOutfit ?? outfits[0]!;
