@@ -57,7 +57,8 @@ async function runLlmE2E(): Promise<void> {
           position: 'depth',
           depth: 0,
           enabled: true,
-          content: '[格式提示：直接点名回敬目标对象，不加任何时间戳或名字前缀。]',
+          content:
+            '[格式提示：先在 <think>...</think> 标签内用一句话简短分析谁在挑衅、谁是自己人，随后在标签外直接点名回敬目标对象，正文不加任何时间戳或名字前缀。]',
         },
       ],
     });
@@ -212,8 +213,15 @@ async function runLlmE2E(): Promise<void> {
     if (/^\[[^\]]+\]\s*[:：]/.test(res4.replyText) || /^\[\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\]/.test(res4.replyText)) {
       throw new Error(`[E2E #4/5] 检测到未清除的前缀或时间戳: ${res4.replyText}`);
     }
+    if (/<\/?think>/i.test(res4.replyText)) {
+      throw new Error(`[E2E #4/5] 检测到未剥离的 <think> 标签: ${res4.replyText}`);
+    }
+    const trace4 = aiService.getLastChannelDebugTrace('e2e-guild', 'e2e-sandbox-chan');
+    if (!trace4?.extractedCot.trim()) {
+      throw new Error('[E2E #4/5] 未捕获到预期的 CoT 推理内容 (extractedCot 为空)');
+    }
     console.log(
-      `[E2E #4/5 沙盒频道@D0预设+点名回敬] OK (${Date.now() - t4}ms, mentions=${JSON.stringify(res4.allowedMentionUserIds)}, tokens=${res4.usage.promptTokens}+${res4.usage.completionTokens}=${res4.usage.totalTokens}) | 回复: ${res4.replyText.replace(/\s+/g, ' ').slice(0, 140)}`,
+      `[E2E #4/5 沙盒频道@D0预设+CoT推理剥离+点名回敬] OK (${Date.now() - t4}ms, cotChars=${trace4.extractedCot.length}, mentions=${JSON.stringify(res4.allowedMentionUserIds)}, tokens=${res4.usage.promptTokens}+${res4.usage.completionTokens}=${res4.usage.totalTokens}) | 回复: ${res4.replyText.replace(/\s+/g, ' ').slice(0, 140)}`,
     );
 
     // Call #5: Vision sanity check (tiny PNG)

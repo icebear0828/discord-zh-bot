@@ -4,6 +4,7 @@ import {
   type LlmEnvConfig,
 } from '../config/env.js';
 import {
+  extractReasoningFromMessageOrDelta,
   extractResponseContent,
   extractSseErrorStatus,
   extractTextFromContentField,
@@ -57,6 +58,7 @@ export interface LlmChatRequest {
 
 export interface LlmChatResponse {
   content: string;
+  reasoningContent?: string;
   model: string;
   attempts: number;
   usage?: LlmUsage;
@@ -293,7 +295,13 @@ export class LlmClient {
     timeoutMs: number,
     controller: AbortController,
     onTimedOut: () => void,
-  ): Promise<{ content: string; model?: string; usage?: LlmUsage; finishReason?: string }> {
+  ): Promise<{
+    content: string;
+    reasoningContent?: string;
+    model?: string;
+    usage?: LlmUsage;
+    finishReason?: string;
+  }> {
     const body = res.body;
     if (!body) {
       return { content: '' };
@@ -321,6 +329,7 @@ export class LlmClient {
     }, totalStreamTimeoutMs);
 
     const contentParts: string[] = [];
+    const reasoningParts: string[] = [];
     let resolvedModel: string | undefined;
     let usage: LlmUsage | undefined;
     let finishReason: string | undefined;
@@ -374,10 +383,18 @@ export class LlmClient {
         if (chunkText) {
           contentParts.push(chunkText);
         }
+        const chunkReasoning = extractReasoningFromMessageOrDelta(first.delta);
+        if (chunkReasoning) {
+          reasoningParts.push(chunkReasoning);
+        }
       } else if (isRecord(first.message)) {
         const msgText = extractTextFromContentField(first.message.content);
         if (msgText) {
           contentParts.push(msgText);
+        }
+        const msgReasoning = extractReasoningFromMessageOrDelta(first.message);
+        if (msgReasoning) {
+          reasoningParts.push(msgReasoning);
         }
       }
     };
@@ -413,8 +430,10 @@ export class LlmClient {
       reader.releaseLock();
     }
 
+    const reasoningContent = reasoningParts.join('').trim();
     return {
       content: contentParts.join('').trim(),
+      ...(reasoningContent ? { reasoningContent } : {}),
       model: resolvedModel,
       usage,
       finishReason,
@@ -528,7 +547,13 @@ export class LlmClient {
         }
 
         const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
-        let extracted: { content: string; model?: string; usage?: LlmUsage; finishReason?: string };
+        let extracted: {
+          content: string;
+          reasoningContent?: string;
+          model?: string;
+          usage?: LlmUsage;
+          finishReason?: string;
+        };
         if (contentType.includes('text/event-stream') && res.body) {
           extracted = await this.readSseStream(res, timeoutMs, controller, () => {
             timedOut = true;
@@ -594,6 +619,7 @@ export class LlmClient {
 
         return {
           content: extracted.content,
+          ...(extracted.reasoningContent ? { reasoningContent: extracted.reasoningContent } : {}),
           model: resolveReturnedModelName(model, extracted.model),
           attempts: attempt,
           ...(accumulatedUsage ? { usage: accumulatedUsage } : {}),

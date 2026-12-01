@@ -57,6 +57,7 @@ import { AiInputSanitizerStore } from './ai/aiInputSanitizer.js';
 import {
   AiChatArchiveWriter,
   formatArchiveDateKey,
+  mergeAssistantReasoning,
   type AiChatArchiveRecord,
   type AiChatArchiveTurnInput,
   type AiChatArchiveWriterOptions,
@@ -145,6 +146,7 @@ export {
 export {
   AiChatArchiveWriter,
   formatArchiveDateKey,
+  mergeAssistantReasoning,
   type AiChatArchiveRecord,
   type AiChatArchiveTurnInput,
   type AiChatArchiveWriterOptions,

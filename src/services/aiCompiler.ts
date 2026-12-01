@@ -94,15 +94,58 @@ export function stripCotBlocks(
     return { cleaned: rawText, extractedCot: '' };
   }
 
-  const tags = cotCfg.tags.map(escapeTagName).filter(Boolean);
-  if (tags.length === 0) {
-    return { cleaned: rawText, extractedCot: '' };
-  }
-
   let out = rawText;
   const extractedParts: string[] = [];
 
-  for (const tag of tags) {
+  // 1. Gemma-4 native thought channel (<|channel>thought\n...<channel|>) + orphan <channel|>
+  out = out.replace(/<\|channel>thought\b[^\n]*\n?([\s\S]*?)<channel\|>/gi, (_full, inner: string) => {
+    if (inner.trim()) {
+      extractedParts.push(inner.trim());
+    }
+    return '';
+  });
+  const channelCloseIdx = out.toLowerCase().indexOf('<channel|>');
+  if (channelCloseIdx >= 0 && !out.slice(0, channelCloseIdx).toLowerCase().includes('<|channel>')) {
+    const headCot = out.slice(0, channelCloseIdx).trim();
+    if (headCot) {
+      extractedParts.push(headCot);
+    }
+    out = out.slice(channelCloseIdx + '<channel|>'.length);
+  }
+
+  // 2. Special <|thought|>...<|/thought|> / </|thought|> / <|end_thought|> / paired <|thought|>...<|thought|>
+  out = out.replace(
+    /<\|thought\|>([\s\S]*?)(?:<\|\/thought\|>|<\/\|thought\|>|<\|end_thought\|>)/gi,
+    (_full, inner: string) => {
+      if (inner.trim()) {
+        extractedParts.push(inner.trim());
+      }
+      return '';
+    },
+  );
+  out = out.replace(/^\s*<\|thought\|>([\s\S]*?)<\|thought\|>/i, (_full, inner: string) => {
+    if (inner.trim()) {
+      extractedParts.push(inner.trim());
+    }
+    return '';
+  });
+  for (const closeToken of ['<|/thought|>', '</|thought|>', '<|end_thought|>']) {
+    const lowerOut = out.toLowerCase();
+    const closeIdx = lowerOut.indexOf(closeToken);
+    if (closeIdx >= 0 && !lowerOut.slice(0, closeIdx).includes('<|thought|>')) {
+      const headCot = out.slice(0, closeIdx).trim();
+      if (headCot) {
+        extractedParts.push(headCot);
+      }
+      out = out.slice(closeIdx + closeToken.length);
+    }
+  }
+
+  // 3. XML-style CoT tags (<think>, <thinking>, <thought>, plus custom preset tags)
+  const rawTagSet = new Set<string>(
+    [...cotCfg.tags, 'thought'].map((t) => escapeTagName(t).toLowerCase()).filter(Boolean),
+  );
+  for (const tag of rawTagSet) {
     const openRe = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'gi');
     out = out.replace(openRe, (_full, inner: string) => {
       if (inner.trim()) {

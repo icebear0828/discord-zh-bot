@@ -1,4 +1,5 @@
 import { compileBreaklimitMessages, stripCotBlocks } from '../aiCompiler.js';
+import { mergeAssistantReasoning } from './aiChatArchive.js';
 import { normalizeChatInputSegment } from './aiInputSanitizer.js';
 import {
   LlmError,
@@ -317,6 +318,10 @@ export async function generateAiReplyOp(
     const { cotStripped, tags, selfieSpec, cleanedText } = extractCleanedCompletion(
       response.content,
     );
+    const combinedReasoning = mergeAssistantReasoning(
+      response.reasoningContent,
+      cotStripped.extractedCot,
+    );
     const activePoses = deps.ocPresetStore?.listPoses() ?? listBuiltinOcPoses();
     const { compiledSelfiePrompt, plannerUsage } =
       selfieSkillEnabled && !hasPromptInjectionTag && !blockedNsfwSelfieInNormalChannel
@@ -360,7 +365,7 @@ export async function generateAiReplyOp(
       model: response.model,
       messages,
       rawResponse: response.content,
-      extractedCot: cotStripped.extractedCot,
+      extractedCot: combinedReasoning,
       cleanedReply: cleanedText,
       triggeredLorebookIds: compiled.triggeredLorebookIds,
       timestamp: Date.now(),
@@ -462,6 +467,7 @@ export async function generateAiReplyOp(
           personaName: resolved.card.personaName,
           requestMessages: effectiveRequestMessages,
           assistantReply: cleanedText,
+          ...(combinedReasoning ? { assistantReasoning: combinedReasoning } : {}),
           usage: replyUsage,
         });
       } catch {

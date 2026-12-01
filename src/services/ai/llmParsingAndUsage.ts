@@ -135,8 +135,61 @@ export function extractTextFromContentField(rawContent: unknown): string {
   return '';
 }
 
+function extractReasoningTextValue(raw: unknown): string {
+  if (typeof raw === 'string') {
+    return raw;
+  }
+  if (Array.isArray(raw)) {
+    const parts: string[] = [];
+    for (const item of raw) {
+      if (typeof item === 'string') {
+        parts.push(item);
+      } else if (isRecord(item)) {
+        if (typeof item.text === 'string') {
+          parts.push(item.text);
+        } else if (typeof item.thinking === 'string') {
+          parts.push(item.thinking);
+        } else if (typeof item.reasoning === 'string') {
+          parts.push(item.reasoning);
+        }
+      }
+    }
+    return parts.join('');
+  }
+  return '';
+}
+
+export function extractReasoningFromMessageOrDelta(record: Record<string, unknown>): string {
+  const fromReasoningContent = extractReasoningTextValue(record.reasoning_content);
+  if (fromReasoningContent) {
+    return fromReasoningContent;
+  }
+  const fromReasoning = extractReasoningTextValue(record.reasoning);
+  if (fromReasoning) {
+    return fromReasoning;
+  }
+  if (Array.isArray(record.content)) {
+    const thoughtParts: string[] = [];
+    for (const part of record.content) {
+      if (!isRecord(part)) continue;
+      if (part.type === 'thinking' && typeof part.thinking === 'string') {
+        thoughtParts.push(part.thinking);
+      } else if (part.type === 'reasoning') {
+        if (typeof part.text === 'string') {
+          thoughtParts.push(part.text);
+        } else if (typeof part.reasoning === 'string') {
+          thoughtParts.push(part.reasoning);
+        }
+      }
+    }
+    return thoughtParts.join('');
+  }
+  return '';
+}
+
 export function extractResponseContent(data: unknown): {
   content: string;
+  reasoningContent?: string;
   model?: string;
   usage?: LlmUsage;
   finishReason?: string;
@@ -169,7 +222,14 @@ export function extractResponseContent(data: unknown): {
   }
 
   const text = extractTextFromContentField(msg.content).trim();
-  return { content: text, model, usage, finishReason };
+  const reasoning = extractReasoningFromMessageOrDelta(msg).trim();
+  return {
+    content: text,
+    ...(reasoning ? { reasoningContent: reasoning } : {}),
+    model,
+    usage,
+    finishReason,
+  };
 }
 
 export function isContextTooLong(status: number, bodyText: string): boolean {

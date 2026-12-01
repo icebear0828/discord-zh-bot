@@ -21,7 +21,20 @@ export interface AiChatArchiveRecord {
   personaName: string;
   requestMessages: LlmChatMessage[];
   assistantReply: string;
+  assistantReasoning?: string;
   usage: AiReplyUsageInfo;
+}
+
+export function mergeAssistantReasoning(
+  apiReasoning?: string,
+  inlineCot?: string,
+): string {
+  const a = apiReasoning?.trim() ?? '';
+  const b = inlineCot?.trim() ?? '';
+  if (a && b) {
+    return a === b ? a : `${a}\n---\n${b}`;
+  }
+  return a || b;
 }
 
 export type AiChatArchiveTurnInput = Omit<AiChatArchiveRecord, 'timestamp'> & {
@@ -197,6 +210,7 @@ export class AiChatArchiveWriter {
     }
     const nowMs = this.nowFn();
     const timestamp = turn.timestamp ?? new Date(nowMs).toISOString();
+    const trimmedReasoning = turn.assistantReasoning?.trim();
     this.enqueue({
       timestamp,
       guildId: turn.guildId,
@@ -208,6 +222,7 @@ export class AiChatArchiveWriter {
       personaName: turn.personaName,
       requestMessages: turn.requestMessages,
       assistantReply: turn.assistantReply,
+      ...(trimmedReasoning ? { assistantReasoning: trimmedReasoning } : {}),
       usage: turn.usage,
     });
   }
@@ -230,6 +245,7 @@ export class AiChatArchiveWriter {
     const dateKey = formatArchiveDateKey(effectiveMs, this.timezone);
     const filePath = path.join(resolvedDir, `${dateKey}.jsonl`);
 
+    const trimmedReasoning = record.assistantReasoning?.trim();
     const sanitizedRecord: AiChatArchiveRecord = {
       timestamp: record.timestamp,
       guildId: record.guildId,
@@ -241,6 +257,7 @@ export class AiChatArchiveWriter {
       personaName: record.personaName,
       requestMessages: compactArchiveMessages(record.requestMessages),
       assistantReply: record.assistantReply,
+      ...(trimmedReasoning ? { assistantReasoning: trimmedReasoning } : {}),
       usage: record.usage,
     };
 

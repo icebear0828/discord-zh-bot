@@ -8,11 +8,13 @@ import { createDatabase } from '../../src/db/database.js';
 import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import { AiPackStore } from '../../src/services/aiPackStore.js';
+import { stripCotBlocks } from '../../src/services/aiCompiler.js';
 import * as aiServiceFacade from '../../src/services/aiService.js';
 import { AiService } from '../../src/services/aiService.js';
 import {
   AiChatArchiveWriter,
   formatArchiveDateKey,
+  mergeAssistantReasoning,
   type AiChatArchiveRecord,
 } from '../../src/services/ai/aiChatArchive.js';
 import { LlmClient, type LlmChatResponse } from '../../src/services/llmClient.js';
@@ -312,9 +314,180 @@ describe('AiChatArchiveWriter & aiReplyGenerator integration', () => {
       expect(record.assistantReply).toBe('我轻轻握住你的手：“今晚一直在等你回来呢。”');
       expect(record.assistantReply).not.toContain('<think>');
       expect(record.assistantReply).not.toContain('[MEMORY:');
+      expect(record.assistantReasoning).toBe('内部推理不入正文');
       expect(record.usage.promptTokens).toBe(210);
       expect(record.usage.completionTokens).toBe(35);
       expect(record.usage.totalTokens).toBe(245);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('captures assistantReasoning from SSE delta.reasoning_content, JSON reasoning_content, and <|thought|> / <|channel>thought CoT without changing Discord replies', async () => {
+    expect(
+      stripCotBlocks('<|thought|>\n内层思考A\n<|/thought|>\n可见正文A', {
+        enabled: true,
+        tags: ['think', 'thinking'],
+      }),
+    ).toEqual({
+      cleaned: '可见正文A',
+      extractedCot: '内层思考A',
+    });
+
+    expect(
+      stripCotBlocks('<|channel>thought\nGemma原生思考通道\n<channel|>可见正文B', {
+        enabled: true,
+        tags: ['think', 'thinking'],
+      }),
+    ).toEqual({
+      cleaned: '可见正文B',
+      extractedCot: 'Gemma原生思考通道',
+    });
+
+    expect(mergeAssistantReasoning('上游推理', '上游推理')).toBe('上游推理');
+    expect(mergeAssistantReasoning('上游推理', '内联推理')).toBe('上游推理\n---\n内联推理');
+    expect(mergeAssistantReasoning(undefined, '   ')).toBe('');
+
+    const rootDir = makeTempDir();
+    const archiveDir = path.join(rootDir, 'reasoning-archive');
+    const db = createDatabase(':memory:');
+
+    try {
+      const guildConfigRepo = new GuildConfigRepo(db);
+      const aiMemoryRepo = new AiMemoryRepo(db);
+      const fixedNow = Date.parse('2026-12-01T07:00:00.000Z');
+      const archiveWriter = new AiChatArchiveWriter({
+        enabled: true,
+        archiveDir,
+        timezone: 'Asia/Shanghai',
+        nowFn: () => fixedNow,
+      });
+
+      const encoder = new TextEncoder();
+      let turnIdx = 0;
+      const llmClient = new LlmClient(
+        {
+          baseUrl: 'https://llm.example.invalid/v1',
+          apiKey: 'mock-key',
+          model: 'paid/gemini-4-argon',
+          timeoutMs: 10_000,
+        },
+        {
+          fetchFn: async () => {
+            turnIdx++;
+            if (turnIdx === 1) {
+              // Turn 1: SSE delta.reasoning_content + clean delta.content
+              const sseFrames = [
+                'data: {"model":"gemini-4-argon","choices":[{"delta":{"reasoning_content":"SSE推理片段1：识别群友调侃语气。\\n"}}]}\n\n',
+                'data: {"choices":[{"delta":{"reasoning_content":"SSE推理片段2：短平快回敬。"}}]}\n\n',
+                'data: {"choices":[{"delta":{"content":"少来这套，先把欠我的奶茶补上。"},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":30,"total_tokens":130}}\n\n',
+                'data: [DONE]\n\n',
+              ];
+              return new Response(
+                new ReadableStream<Uint8Array>({
+                  start(controller) {
+                    for (const frame of sseFrames) {
+                      controller.enqueue(encoder.encode(frame));
+                    }
+                    controller.close();
+                  },
+                }),
+                { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } },
+              );
+            }
+            if (turnIdx === 2) {
+              // Turn 2: JSON message.reasoning_content + <|thought|>...<|/thought|> inline CoT
+              return new Response(
+                JSON.stringify({
+                  model: 'gemini-4-argon',
+                  choices: [
+                    {
+                      message: {
+                        role: 'assistant',
+                        reasoning_content: 'API字段推理：确认双人互动节奏',
+                        content: '<|thought|>标签内补充微表情设计<|/thought|>我偏过头轻哼了一声，耳尖却有点发烫。',
+                      },
+                      finish_reason: 'stop',
+                    },
+                  ],
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } },
+              );
+            }
+            // Turn 3: Plain reply with zero reasoning -> assistantReasoning omitted
+            return new Response(
+              JSON.stringify({
+                model: 'gemini-4-argon',
+                choices: [{ message: { role: 'assistant', content: '早安呀，今天天气真不错。' } }],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          },
+        },
+      );
+
+      const aiService = new AiService(
+        guildConfigRepo,
+        aiMemoryRepo,
+        llmClient,
+        fetch,
+        undefined,
+        undefined,
+        'Asia/Shanghai',
+        archiveWriter,
+      );
+
+      const r1 = await aiService.generateReply({
+        guildId: 'g-r',
+        channelId: 'c-r',
+        userId: 'u-r',
+        userName: '测试员',
+        messageId: 'mr-1',
+        userContent: '请我喝杯奶茶呗',
+      });
+      const r2 = await aiService.generateReply({
+        guildId: 'g-r',
+        channelId: 'c-r',
+        userId: 'u-r',
+        userName: '测试员',
+        messageId: 'mr-2',
+        userContent: '靠近盯着你看',
+      });
+      const r3 = await aiService.generateReply({
+        guildId: 'g-r',
+        channelId: 'c-r',
+        userId: 'u-r',
+        userName: '测试员',
+        messageId: 'mr-3',
+        userContent: '早安',
+      });
+
+      expect(r1.ok && r1.replyText).toBe('少来这套，先把欠我的奶茶补上。');
+      expect(r2.ok && r2.replyText).toBe('我偏过头轻哼了一声，耳尖却有点发烫。');
+      expect(r3.ok && r3.replyText).toBe('早安呀，今天天气真不错。');
+
+      await archiveWriter.flush();
+
+      const archiveFile = path.join(archiveDir, '2026-12-01.jsonl');
+      const rows = fs
+        .readFileSync(archiveFile, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as AiChatArchiveRecord);
+      expect(rows).toHaveLength(3);
+
+      expect(rows[0]?.assistantReply).toBe('少来这套，先把欠我的奶茶补上。');
+      expect(rows[0]?.assistantReasoning).toBe(
+        'SSE推理片段1：识别群友调侃语气。\nSSE推理片段2：短平快回敬。',
+      );
+
+      expect(rows[1]?.assistantReply).toBe('我偏过头轻哼了一声，耳尖却有点发烫。');
+      expect(rows[1]?.assistantReasoning).toBe(
+        'API字段推理：确认双人互动节奏\n---\n标签内补充微表情设计',
+      );
+
+      expect(rows[2]?.assistantReply).toBe('早安呀，今天天气真不错。');
+      expect(rows[2]?.assistantReasoning).toBeUndefined();
     } finally {
       db.close();
     }

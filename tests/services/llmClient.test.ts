@@ -748,4 +748,91 @@ describe('LlmClient', () => {
       });
     }
   });
+
+  it('extracts reasoningContent from JSON message.reasoning_content and SSE delta.reasoning_content without altering visible content', async () => {
+    const jsonClient = new LlmClient(
+      {
+        baseUrl: 'https://gateway.local/v1',
+        apiKey: 'sk-test',
+        model: 'paid/gemini-4-argon',
+        timeoutMs: 10_000,
+      },
+      {
+        fetchFn: async () =>
+          makeJsonResponse({
+            model: 'gemini-4-argon',
+            choices: [
+              {
+                message: {
+                  role: 'assistant',
+                  reasoning_content: '  先识别用户是核心偏爱对象，保持亲近自然语气。  ',
+                  content: '回来啦，给你留了热汤。',
+                },
+                finish_reason: 'stop',
+              },
+            ],
+            usage: { prompt_tokens: 80, completion_tokens: 30, total_tokens: 110 },
+          }),
+      },
+    );
+
+    const jsonRes = await jsonClient.chat({
+      messages: [{ role: 'user', content: '我到家了' }],
+      stream: false,
+    });
+    expect(jsonRes.content).toBe('回来啦，给你留了热汤。');
+    expect(jsonRes.reasoningContent).toBe('先识别用户是核心偏爱对象，保持亲近自然语气。');
+
+    const encoder = new TextEncoder();
+    let sseAttempt = 0;
+    const sseClient = new LlmClient(
+      {
+        baseUrl: 'https://gateway.local/v1',
+        apiKey: 'sk-test',
+        model: 'paid/gemini-4-argon',
+        timeoutMs: 10_000,
+      },
+      {
+        sleepFn: async () => undefined,
+        fetchFn: async () => {
+          sseAttempt++;
+          const chunks =
+            sseAttempt === 1
+              ? [
+                  'data: {"model":"gemini-4-argon","choices":[{"delta":{"reasoning_content":"被拒绝轮次的思考不应残留"}}]}\n\n',
+                  'data: {"choices":[{"delta":{"content":"抱歉，我无法满足这个请求。"},"finish_reason":"stop"}]}\n\n',
+                  'data: [DONE]\n\n',
+                ]
+              : [
+                  'data: {"model":"gemini-4-argon","choices":[{"delta":{"reasoning_content":"第一步：确认语境\\n"}}]}\n\n',
+                  'data: {"choices":[{"delta":{"reasoning_content":"第二步：顺着话茬接梗"}}]}\n\n',
+                  'data: {"choices":[{"delta":{"content":"少贫嘴，"}}]}\n\n',
+                  'data: {"choices":[{"delta":{"content":"快过来坐好。"},"finish_reason":"stop"}],"usage":{"prompt_tokens":90,"completion_tokens":40,"total_tokens":130}}\n\n',
+                  'data: [DONE]\n\n',
+                ];
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              for (const chunk of chunks) {
+                controller.enqueue(encoder.encode(chunk));
+              }
+              controller.close();
+            },
+          });
+          return new Response(stream, {
+            status: 200,
+            headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+          });
+        },
+      },
+    );
+
+    const sseRes = await sseClient.chat({
+      messages: [{ role: 'user', content: '抱抱' }],
+      isRefusalContent: (raw) => raw.includes('无法满足'),
+      maxRefusalRetries: 1,
+    });
+    expect(sseRes.attempts).toBe(2);
+    expect(sseRes.content).toBe('少贫嘴，快过来坐好。');
+    expect(sseRes.reasoningContent).toBe('第一步：确认语境\n第二步：顺着话茬接梗');
+  });
 });
