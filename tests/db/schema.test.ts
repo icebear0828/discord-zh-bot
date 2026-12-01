@@ -35,6 +35,10 @@ describe('env & database schema', () => {
       discordGuildId: 'guild-789',
       dbPath: './custom.db',
       timezone: 'Asia/Shanghai',
+      aiChatArchive: {
+        enabled: true,
+        dir: './data/ai-chat-archive',
+      },
     });
 
     const withLlm = parseEnv({

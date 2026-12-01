@@ -1,4 +1,10 @@
 import dotenv from 'dotenv';
+import {
+  DEFAULT_AI_CHAT_ARCHIVE_DIR,
+  DEFAULT_AI_CHAT_ARCHIVE_ENABLED,
+} from '../services/ai/aiChatArchive.js';
+
+export { DEFAULT_AI_CHAT_ARCHIVE_DIR, DEFAULT_AI_CHAT_ARCHIVE_ENABLED };
 
 export const DEFAULT_LLM_FALLBACK_MODEL = '';
 export const DEFAULT_LLM_MAX_RETRIES = 8;
@@ -7,6 +13,11 @@ export const DEFAULT_LLM_RATE_LIMIT_MAX_RETRIES = 2;
 export const DEFAULT_IMAGE_MODEL = 'nai/nai-diffusion-5-full';
 export const DEFAULT_IMAGE_TIMEOUT_MS = 90_000;
 export const DEFAULT_IMAGE_MAX_RETRIES = 2;
+
+export interface AiChatArchiveEnvConfig {
+  enabled: boolean;
+  dir: string;
+}
 
 export interface LlmEnvConfig {
   baseUrl: string;
@@ -33,6 +44,7 @@ export interface AppEnv {
   discordGuildId?: string;
   dbPath: string;
   timezone: string;
+  aiChatArchive: AiChatArchiveEnvConfig;
   llm?: LlmEnvConfig;
   image?: ImageEnvConfig;
 }
@@ -65,6 +77,20 @@ function parseLlmFallbackModel(raw: string | undefined): string {
   return trimmed;
 }
 
+function parseBooleanEnv(raw: string | undefined, fallback: boolean): boolean {
+  const trimmed = raw?.trim();
+  if (!trimmed) {
+    return fallback;
+  }
+  if (/^(false|0|off|no)$/i.test(trimmed)) {
+    return false;
+  }
+  if (/^(true|1|on|yes)$/i.test(trimmed)) {
+    return true;
+  }
+  return fallback;
+}
+
 export function parseEnv(source: Record<string, string | undefined>): AppEnv {
   const discordToken = source.DISCORD_TOKEN?.trim();
   if (!discordToken) {
@@ -79,6 +105,10 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
   const discordGuildId = source.DISCORD_GUILD_ID?.trim();
   const dbPath = source.DB_PATH?.trim() || './data/bot.db';
   const timezone = source.TIMEZONE?.trim() || 'Asia/Shanghai';
+  const aiChatArchive: AiChatArchiveEnvConfig = {
+    enabled: parseBooleanEnv(source.AI_CHAT_ARCHIVE_ENABLED, DEFAULT_AI_CHAT_ARCHIVE_ENABLED),
+    dir: source.AI_CHAT_ARCHIVE_DIR?.trim() || DEFAULT_AI_CHAT_ARCHIVE_DIR,
+  };
 
   const llmBaseUrlRaw = source.LLM_BASE_URL?.trim();
   const llmApiKey = source.LLM_API_KEY?.trim() ?? '';
@@ -135,6 +165,7 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
     ...(discordGuildId ? { discordGuildId } : {}),
     dbPath,
     timezone,
+    aiChatArchive,
     ...(llm ? { llm } : {}),
     ...(image ? { image } : {}),
   };

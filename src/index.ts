@@ -37,7 +37,7 @@ import { WorldEventService } from './services/worldEventService.js';
 import { SocialPetService } from './services/socialPetService.js';
 import { LlmClient } from './services/llmClient.js';
 import { AiPackStore } from './services/aiPackStore.js';
-import { AiService } from './services/aiService.js';
+import { AiChatArchiveWriter, AiService } from './services/aiService.js';
 import { ImageClient } from './services/imageClient.js';
 import { DefaultImagePromptProcessor } from './services/imagePromptProcessor.js';
 import { ImageService } from './services/imageService.js';
@@ -92,6 +92,12 @@ function main(): void {
     imageClient,
     imagePromptProcessor,
   );
+  const chatArchiveWriter = new AiChatArchiveWriter({
+    enabled: env.aiChatArchive.enabled,
+    archiveDir: env.aiChatArchive.dir,
+    timezone: env.timezone,
+  });
+  void chatArchiveWriter.init();
   const aiService = new AiService(
     guildConfigRepo,
     aiMemoryRepo,
@@ -100,6 +106,7 @@ function main(): void {
     aiPackStore,
     () => imageService.isConfigured(),
     env.timezone,
+    chatArchiveWriter,
   );
 
   const creditLoanService = new CreditLoanService(
@@ -262,8 +269,10 @@ function main(): void {
     console.log(`[bot] 收到 ${signal}，正在安全关闭...`);
     schedulers.stop();
     void client.destroy();
-    db.close();
-    process.exit(0);
+    void chatArchiveWriter.flush().finally(() => {
+      db.close();
+      process.exit(0);
+    });
   };
 
   process.on('SIGINT', () => shutdown('SIGINT'));

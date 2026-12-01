@@ -249,6 +249,7 @@ export async function generateAiReplyOp(
     };
 
     let response: LlmChatResponse;
+    let effectiveRequestMessages = messages;
     try {
       response = await deps.llmClient.chat({
         ...baseRequest,
@@ -287,6 +288,7 @@ export async function generateAiReplyOp(
         maxRefusalRetries: 2,
       });
       fallbackUsed = true;
+      effectiveRequestMessages = fallbackMessages;
       const mergedUsage = mergeLlmUsage(primaryFailedUsage, fallbackResponse.usage);
       response = {
         ...fallbackResponse,
@@ -402,6 +404,11 @@ export async function generateAiReplyOp(
       outputPricePer1MUsd: aiCfg.outputPricePer1MUsd,
     });
 
+    const replyUsage = {
+      ...usageCalc,
+      latencyMs,
+    };
+
     try {
       deps.aiMemoryRepo.recordUsageLog({
         guildId: input.guildId,
@@ -422,6 +429,30 @@ export async function generateAiReplyOp(
       // Best-effort usage persistence
     }
 
+    if (
+      deps.chatArchive &&
+      cleanedText.length > 0 &&
+      !isSafetyRefusalReply(cleanedText) &&
+      !isSafetyRefusalReply(finalReplyText)
+    ) {
+      try {
+        deps.chatArchive.enqueueTurn({
+          guildId: input.guildId,
+          channelId: input.channelId,
+          userId: input.userId,
+          model: response.model,
+          presetId: resolved.preset.id,
+          cardId: resolved.card.id,
+          personaName: resolved.card.personaName,
+          requestMessages: effectiveRequestMessages,
+          assistantReply: cleanedText,
+          usage: replyUsage,
+        });
+      } catch {
+        // Best-effort chat archive persistence
+      }
+    }
+
     return {
       ok: true,
       replyText: finalReplyText,
@@ -432,10 +463,7 @@ export async function generateAiReplyOp(
       model: response.model,
       ...(fallbackUsed ? { fallbackUsed: true } : {}),
       attempts: response.attempts,
-      usage: {
-        ...usageCalc,
-        latencyMs,
-      },
+      usage: replyUsage,
     };
   } catch (err) {
     const latencyMs = Math.max(0, Date.now() - startedAt);

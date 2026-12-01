@@ -5,6 +5,7 @@ import type { GuildConfigRepo } from '../../db/repositories/guildConfigRepo.js';
 import type { LlmChatMessage, LlmClient, LlmErrorCode } from '../llmClient.js';
 import type { AiPackStore } from './packs/packDiskStore.js';
 import type { CharacterCardPack, PresetPack } from './packs/packTypesAndBuiltins.js';
+import type { AiChatArchiveWriter } from './aiChatArchive.js';
 import type { AiInputSanitizerStore } from './aiInputSanitizer.js';
 import type { AiOcPresetStore } from './selfie/selfiePresetStore.js';
 import type { CompiledOcSelfiePrompt } from './selfie/selfieTypesAndDefaults.js';
@@ -176,6 +177,7 @@ export interface AiServiceRuntimeDeps {
   packStore?: AiPackStore;
   ocPresetStore?: AiOcPresetStore;
   inputSanitizerStore?: AiInputSanitizerStore;
+  chatArchive?: AiChatArchiveWriter;
   isImageGenAvailable?: () => boolean;
   timezone: string;
   debugTraces: Map<string, ChannelDebugTrace>;

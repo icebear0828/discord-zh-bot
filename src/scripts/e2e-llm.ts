@@ -6,7 +6,7 @@ import { createDatabase } from '../db/database.js';
 import { AiMemoryRepo } from '../db/repositories/aiMemoryRepo.js';
 import { GuildConfigRepo } from '../db/repositories/guildConfigRepo.js';
 import { AiPackStore, createBuiltinDefaultPreset } from '../services/aiPackStore.js';
-import { AiService } from '../services/aiService.js';
+import { AiChatArchiveWriter, AiService } from '../services/aiService.js';
 import { LlmClient } from '../services/llmClient.js';
 
 // 1x1 transparent PNG (67 bytes) for real Vision API E2E check
@@ -21,6 +21,11 @@ async function runLlmE2E(): Promise<void> {
 
   const db = createDatabase(':memory:');
   const tmpPacksDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-e2e-llm-'));
+  const chatArchiveWriter = new AiChatArchiveWriter({
+    enabled: env.aiChatArchive.enabled,
+    archiveDir: env.aiChatArchive.dir,
+    timezone: env.timezone,
+  });
   try {
     const guildConfigRepo = new GuildConfigRepo(db);
     const aiMemoryRepo = new AiMemoryRepo(db);
@@ -65,6 +70,7 @@ async function runLlmE2E(): Promise<void> {
       packStore,
       undefined,
       env.timezone,
+      chatArchiveWriter,
     );
 
     if (packStore.getCard('community')) {
@@ -239,8 +245,10 @@ async function runLlmE2E(): Promise<void> {
       `[E2E #5/5 人物档案+识图] OK (${Date.now() - t5}ms) | 回复: ${res5.replyText.replace(/\s+/g, ' ').slice(0, 100)}`,
     );
 
+    await chatArchiveWriter.flush();
     console.log('[E2E-LLM] 真实 LLM 网关全套检查（连续 5 次调用）全部成功！');
   } finally {
+    await chatArchiveWriter.flush();
     db.close();
     fs.rmSync(tmpPacksDir, { recursive: true, force: true });
   }

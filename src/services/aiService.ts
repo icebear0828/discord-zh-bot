@@ -54,6 +54,13 @@ import {
 } from './ai/aiMemoryRegexProfileOps.js';
 import { AiInputSanitizerStore } from './ai/aiInputSanitizer.js';
 import {
+  AiChatArchiveWriter,
+  formatArchiveDateKey,
+  type AiChatArchiveRecord,
+  type AiChatArchiveTurnInput,
+  type AiChatArchiveWriterOptions,
+} from './ai/aiChatArchive.js';
+import {
   clearChannelOverrideOp,
   downloadTextAttachmentOp,
   exportCardOp,
@@ -134,6 +141,14 @@ export {
   mergeConversationHistory,
 } from './ai/aiHistoryAndVision.js';
 
+export {
+  AiChatArchiveWriter,
+  formatArchiveDateKey,
+  type AiChatArchiveRecord,
+  type AiChatArchiveTurnInput,
+  type AiChatArchiveWriterOptions,
+};
+
 export class AiService {
   private readonly debugTraces = new Map<string, ChannelDebugTrace>();
   private readonly ocPresetStore?: AiOcPresetStore;
@@ -148,6 +163,7 @@ export class AiService {
     private readonly packStore?: AiPackStore,
     private readonly isImageGenAvailable?: () => boolean,
     private readonly timezone = 'Asia/Shanghai',
+    private readonly chatArchive?: AiChatArchiveWriter,
   ) {
     if (packStore) {
       this.ocPresetStore = new AiOcPresetStore(
@@ -165,6 +181,7 @@ export class AiService {
       ...(this.packStore ? { packStore: this.packStore } : {}),
       ...(this.ocPresetStore ? { ocPresetStore: this.ocPresetStore } : {}),
       ...(this.inputSanitizerStore ? { inputSanitizerStore: this.inputSanitizerStore } : {}),
+      ...(this.chatArchive ? { chatArchive: this.chatArchive } : {}),
       ...(this.isImageGenAvailable ? { isImageGenAvailable: this.isImageGenAvailable } : {}),
       timezone: this.timezone,
       debugTraces: this.debugTraces,

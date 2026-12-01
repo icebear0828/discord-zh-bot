@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadEnv } from '../src/config/env.js';
+import { loadEnv, parseEnv } from '../src/config/env.js';
 
 describe('loadEnv multi-instance ENV_FILE support', () => {
   const originalEnv = { ...process.env };
@@ -58,5 +58,43 @@ describe('loadEnv multi-instance ENV_FILE support', () => {
     expect(env.llm?.apiKey).toBe('test-api-key');
     expect(env.llm?.model).toBe('test-compare-model');
     expect(env.llm?.fallbackModel).toBe('');
+    expect(env.aiChatArchive).toEqual({
+      enabled: true,
+      dir: './data/ai-chat-archive',
+    });
+  });
+
+  it('parses AI_CHAT_ARCHIVE_ENABLED and AI_CHAT_ARCHIVE_DIR with safe defaults', () => {
+    const base = {
+      DISCORD_TOKEN: 'tok',
+      DISCORD_CLIENT_ID: '123456789012345678',
+    };
+
+    expect(parseEnv(base).aiChatArchive).toEqual({
+      enabled: true,
+      dir: './data/ai-chat-archive',
+    });
+
+    for (const falsy of ['false', 'FALSE', '0', 'off', 'no', '  off  ']) {
+      expect(
+        parseEnv({
+          ...base,
+          AI_CHAT_ARCHIVE_ENABLED: falsy,
+          AI_CHAT_ARCHIVE_DIR: '  /tmp/custom-archive  ',
+        }).aiChatArchive,
+      ).toEqual({
+        enabled: false,
+        dir: '/tmp/custom-archive',
+      });
+    }
+
+    for (const truthy of ['true', 'TRUE', '1', 'on', 'yes']) {
+      expect(
+        parseEnv({
+          ...base,
+          AI_CHAT_ARCHIVE_ENABLED: truthy,
+        }).aiChatArchive.enabled,
+      ).toBe(true);
+    }
   });
 });
