@@ -6,11 +6,72 @@ import {
   EMPTY_AI_REPLY_FALLBACK,
   type ExtractedMemoryTag,
   type MentionParticipant,
+  type RawContextMessage,
   type ResolveOutgoingMentionsResult,
 } from './aiTypes.js';
 
 export function stripBotMention(text: string, botId: string): string {
-  return text.replace(new RegExp(`<@!?${botId}>`, 'g'), '').trim();
+  return text.replace(new RegExp(`<@!?${escapeRegExp(botId)}>`, 'g'), '').trim();
+}
+
+export function createOtherBotTurnFilter(
+  allMessages: ReadonlyArray<RawContextMessage>,
+  botId: string,
+): (msg: RawContextMessage) => boolean {
+  const otherBotIds = new Set<string>();
+  const otherBotNames = new Set<string>();
+  const otherBotRepliedHumanMsgIds = new Set<string>();
+
+  for (const m of allMessages) {
+    if (m.isBot && m.authorId !== botId) {
+      otherBotIds.add(m.authorId);
+      const trimmedName = m.authorName.trim();
+      if (trimmedName) {
+        otherBotNames.add(trimmedName);
+      }
+      if (m.replyToMessageId) {
+        otherBotRepliedHumanMsgIds.add(m.replyToMessageId);
+      }
+    }
+  }
+
+  const selfMentionRe = botId ? new RegExp(`<@!?${escapeRegExp(botId)}>`) : null;
+  const otherNameMentionRe =
+    otherBotNames.size > 0
+      ? new RegExp(
+          `@(?:${[...otherBotNames].map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`,
+          'iu',
+        )
+      : null;
+
+  return (msg: RawContextMessage): boolean => {
+    if (msg.isBot) {
+      return msg.authorId !== botId;
+    }
+
+    const targetsSelf =
+      msg.replyToAuthorId === botId || Boolean(selfMentionRe && selfMentionRe.test(msg.content));
+    if (targetsSelf) {
+      return false;
+    }
+
+    if (msg.replyToAuthorId && otherBotIds.has(msg.replyToAuthorId)) {
+      return true;
+    }
+    if (otherBotRepliedHumanMsgIds.has(msg.id)) {
+      return true;
+    }
+    if (otherNameMentionRe?.test(msg.content)) {
+      return true;
+    }
+
+    for (const match of msg.content.matchAll(/<@!?(\d+)>/g)) {
+      if (match[1] && match[1] !== botId && otherBotIds.has(match[1])) {
+        return true;
+      }
+    }
+    return false;
+  };
 }
 
 function resolveScopeHint(category: string): AiMemoryScopeType {

@@ -37,6 +37,7 @@ export const BUILTIN_PROTECTED_TERMS: readonly string[] = [
   '冰吊王',
   '冰冰冰',
   '白虎姬',
+  '白毛姬',
   '卖屁股',
   '\u725b\u903c', // niubi
   '\u61f5\u903c', // mengbi

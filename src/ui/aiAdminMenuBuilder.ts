@@ -78,8 +78,8 @@ export function buildAdminAiView(
   const enabledRegexCount = ai.regexRules.filter((r) => r.enabled).length;
   const usage24h = ctx.services.ai.getUsageSummary(guildId, 24);
   const externalOcProfiles = ctx.services.ai.listOcProfiles();
-  const activeOc = ctx.services.ai.resolveActiveOcProfile(ai.selfie);
-  const activeOutfit = ctx.services.ai.resolveActiveOcOutfit(ai.selfie);
+  const activeOc = ctx.services.ai.resolveActiveOcProfile(ai.selfie, guildId);
+  const activeOutfit = ctx.services.ai.resolveActiveOcOutfit(ai.selfie, Date.now(), guildId);
   const wardrobeOutfits = listOcOutfits(activeOc);
   const poseCatalogCount = ctx.services.ai.listOcPoses().length;
   const imageConfigured = Boolean(ctx.services.image?.isConfigured());
@@ -127,7 +127,7 @@ export function buildAdminAiView(
       `🧥 **角色衣柜与姿势库**：共 **${wardrobeOutfits.length}** 套穿搭（👗日常清纯 ${sfwCount} 套 / 🔞NSFW 专场 ${nsfwCount} 套） ｜ **${poseCatalogCount}** 组 4 档分级姿势 × 5 视角`,
       `⏱️ **单人拍照冷却**：**${selfie.cooldownSec}s**（管理员与自动跟图频道免冷却，与 \`/画图\` 频道白名单解耦）`,
       `✨ **每轮自动跟图频道**：${(selfie.autoChannelIds?.length ?? 0) > 0 ? `${selfie.autoChannelIds!.map((id) => `<#${id}>`).join('、')}（按对话剧情每轮自动配图）` : '未开启（可在下方频道框选择如 `#文爱区`）'}`,
-      `🔞 **分级与遮罩策略**：${selfie.allowNsfw ? '日常默认 SFW；索要涩图或自动跟图频道进入亲密剧情时启用 R18 无码词并**自动打模糊遮罩**' : '🔒 严格 SFW（始终拦截裸露色情标签）'}`,
+      `🔞 **分级与遮罩策略**：${selfie.allowNsfw ? '仅限自动跟图频道（如 `#文爱区`）允许 R18 无码词并**自动打模糊遮罩**；普通频道强制 SFW 并拦截 R18 索图' : '🔒 严格 SFW（始终拦截裸露色情标签）'}`,
       ...(externalOcProfiles.length > 0
         ? [`📦 **本地私有自设库**：已加载 **${externalOcProfiles.length}** 套私有 OC 预设`]
         : ['📦 **本地私有自设库**：未检测到 `data/ai-packs/oc-presets.json`，当前使用自定义自设']),

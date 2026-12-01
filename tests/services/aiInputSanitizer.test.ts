@@ -179,6 +179,12 @@ describe('aiInputSanitizer: deterministic input-only softening', () => {
         }),
       } as unknown as LlmClient;
 
+      const initCfg = guildConfigRepo.getOrCreate('g1');
+      guildConfigRepo.updateAi('g1', {
+        ...initCfg.ai,
+        selfie: { ...initCfg.ai.selfie, autoChannelIds: ['c1'] },
+      });
+
       const aiService = new AiService(
         guildConfigRepo,
         aiMemoryRepo,

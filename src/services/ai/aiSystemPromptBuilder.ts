@@ -6,14 +6,18 @@ import {
   normalizeChatInputSegment,
   type AiInputSanitizerStore,
 } from './aiInputSanitizer.js';
-import { resolveActiveOcOutfit, resolveActiveOcProfile } from './selfie/selfieOutfitsAndOotd.js';
+import {
+  inferCardPreferredOcId,
+  resolveActiveOcOutfit,
+  resolveActiveOcProfile,
+} from './selfie/selfieOutfitsAndOotd.js';
 import {
   buildOcChatStatusPrompt,
   hasExplicitSelfieRequest,
 } from './selfie/selfieTurnInference.js';
 import { resolveEffectiveBindingOp } from './aiPackBindingOps.js';
 import { containsPromptInjectionMemoryTag, formatAiMinuteTimestamp } from './aiSafetyAndTokens.js';
-import { stripBotMention } from './aiTextAndMentions.js';
+import { createOtherBotTurnFilter, stripBotMention } from './aiTextAndMentions.js';
 import type {
   AiServiceRuntimeDeps,
   PreviewCompiledPromptInput,
@@ -246,7 +250,11 @@ export function previewCompiledPromptOp(
 
   const selfieSkillEnabled = Boolean(aiCfg.selfie?.enabled && deps.isImageGenAvailable?.());
   const previewNowMs = input.messageTimestamp ?? Date.now();
-  const previewOc = resolveActiveOcProfile(aiCfg.selfie, deps.ocPresetStore?.listProfiles() ?? []);
+  const previewOc = resolveActiveOcProfile(
+    aiCfg.selfie,
+    deps.ocPresetStore?.listProfiles() ?? [],
+    inferCardPreferredOcId(resolved.card),
+  );
   const previewOutfit = resolveActiveOcOutfit({
     oc: previewOc,
     selfieCfg: aiCfg.selfie,
@@ -336,9 +344,12 @@ export function resolvePreviousSameUserTurnText(params: {
     channelWindow = [],
   } = params;
 
+  const isOtherBotTurn = createOtherBotTurnFilter([...channelWindow, ...replyChain], botId);
+
   const isEligibleHumanMsg = (m: RawContextMessage): boolean => {
     if (m.id === currentMessageId || m.createdTimestamp <= resetAt) return false;
     if (m.isBot || m.authorId === botId) return false;
+    if (isOtherBotTurn(m)) return false;
     const stripped = stripBotMention(m.content, botId);
     return Boolean(stripped && !containsPromptInjectionMemoryTag(stripped));
   };

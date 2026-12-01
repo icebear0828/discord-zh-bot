@@ -7,10 +7,14 @@ import {
   type LlmErrorCode,
   type LlmUsage,
 } from '../llmClient.js';
-import { resolveActiveOcOutfit, resolveActiveOcProfile } from './selfie/selfieOutfitsAndOotd.js';
+import {
+  inferCardPreferredOcId,
+  resolveActiveOcOutfit,
+  resolveActiveOcProfile,
+} from './selfie/selfieOutfitsAndOotd.js';
 import { listBuiltinOcPoses } from './selfie/selfiePresetStore.js';
 import { resolveTurnSelfiePromptOp } from './selfie/selfieShotPlanner.js';
-import { extractSelfieSkillTag } from './selfie/selfieTagParser.js';
+import { extractSelfieSkillTag, hasExplicitUserNsfwIntent } from './selfie/selfieTagParser.js';
 import {
   buildOcChatStatusPrompt,
   extractRecentSelfieContextTurns,
@@ -141,12 +145,24 @@ export async function generateAiReplyOp(
   const isAutoSelfieChannel = Boolean(
     selfieSkillEnabled && aiCfg.selfie.autoChannelIds?.includes(input.channelId),
   );
+  const effectiveAllowNsfw = Boolean(aiCfg.selfie.allowNsfw && isAutoSelfieChannel);
+  const turnNsfwIntentText = prevSameUserTurn.trim()
+    ? `${prevSameUserTurn.trim()}\n${rawUserText}`
+    : rawUserText;
+  const blockedNsfwSelfieInNormalChannel = Boolean(
+    selfieSkillEnabled && !isAutoSelfieChannel && hasExplicitUserNsfwIntent(turnNsfwIntentText),
+  );
   const photoRequested =
     selfieSkillEnabled &&
     !hasPromptInjectionTag &&
+    !blockedNsfwSelfieInNormalChannel &&
     hasExplicitSelfieRequest(rawUserText, prevSameUserTurn, recentSelfieTurns);
   const turnNowMs = input.messageTimestamp ?? Date.now();
-  const activeOc = resolveActiveOcProfile(aiCfg.selfie, deps.ocPresetStore?.listProfiles() ?? []);
+  const activeOc = resolveActiveOcProfile(
+    aiCfg.selfie,
+    deps.ocPresetStore?.listProfiles() ?? [],
+    inferCardPreferredOcId(resolved.card),
+  );
   const activeOutfit = resolveActiveOcOutfit({
     oc: activeOc,
     selfieCfg: aiCfg.selfie,
@@ -303,7 +319,7 @@ export async function generateAiReplyOp(
     );
     const activePoses = deps.ocPresetStore?.listPoses() ?? listBuiltinOcPoses();
     const { compiledSelfiePrompt, plannerUsage } =
-      selfieSkillEnabled && !hasPromptInjectionTag
+      selfieSkillEnabled && !hasPromptInjectionTag && !blockedNsfwSelfieInNormalChannel
         ? await resolveTurnSelfiePromptOp({
             llmClient: deps.llmClient,
             model: response.model,
@@ -315,7 +331,7 @@ export async function generateAiReplyOp(
             previousSameUserTurn: prevSameUserTurn,
             recentContextTurns: recentSelfieTurns,
             assistantReply: cleanedText,
-            allowNsfw: aiCfg.selfie.allowNsfw,
+            allowNsfw: effectiveAllowNsfw,
             autoChannelMode: isAutoSelfieChannel,
             forceSpoiler: cfg.imageGen.forceSpoiler,
             rotationScopeKey: `${input.guildId}:${input.channelId}`,

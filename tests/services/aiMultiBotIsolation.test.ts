@@ -1,0 +1,312 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { createDatabase } from '../../src/db/database.js';
+import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
+import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
+import { BUILTIN_PROTECTED_TERMS } from '../../src/services/ai/aiInputSanitizer.js';
+import { resolvePreviousSameUserTurnText } from '../../src/services/ai/aiSystemPromptBuilder.js';
+import type { RawContextMessage } from '../../src/services/ai/aiTypes.js';
+import {
+  AiOcPresetStore,
+  compileOcSelfiePrompt,
+  DEFAULT_AI_SELFIE_CONFIG,
+  getOutfitOotdPool,
+  hasExplicitSelfieRequest,
+  listOcOutfits,
+  resolveActiveOcOutfit,
+  resolveActiveOcProfile,
+  type AiOcProfile,
+} from '../../src/services/aiOcSelfie.js';
+import { shouldRunSidecarShotPlanner } from '../../src/services/ai/selfie/selfieShotPlanner.js';
+import { extractRecentSelfieContextTurns } from '../../src/services/ai/selfie/selfieTurnInference.js';
+import { AiPackStore } from '../../src/services/aiPackStore.js';
+import { AiService } from '../../src/services/aiService.js';
+import { LlmClient } from '../../src/services/llmClient.js';
+
+const BOT_BAIMAOJI_ID = '1466703302187028628';
+const BOT_BAIHUJI_ID = '1574506097375445062';
+
+describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
+  it('excludes another bot promises and human turns addressed to another bot from selfie follow-up inference', () => {
+    const channelWindow: RawContextMessage[] = [
+      {
+        id: 'm1',
+        authorId: 'u1',
+        authorName: '路人甲',
+        isBot: false,
+        content: '@白虎姬 给我发张黑丝全身照看看',
+        createdTimestamp: 1000,
+        hasImages: false,
+      },
+      {
+        id: 'm2',
+        authorId: BOT_BAIHUJI_ID,
+        authorName: '白虎姬',
+        isBot: true,
+        content: '哼，我这就现拍一张黑丝全身照赏你！',
+        createdTimestamp: 2000,
+        hasImages: true,
+        replyToMessageId: 'm1',
+        replyToAuthorId: 'u1',
+        replyToAuthorName: '路人甲',
+      },
+      {
+        id: 'm3',
+        authorId: 'u1',
+        authorName: '路人甲',
+        isBot: false,
+        content: '怎么没拍到脚丫',
+        createdTimestamp: 3000,
+        hasImages: false,
+        replyToMessageId: 'm2',
+        replyToAuthorId: BOT_BAIHUJI_ID,
+        replyToAuthorName: '白虎姬',
+      },
+    ];
+
+    const recentForBaimaoji = extractRecentSelfieContextTurns({
+      currentMessageId: 'm4',
+      botId: BOT_BAIMAOJI_ID,
+      resetAt: 0,
+      channelWindow,
+    });
+    const prevUserForBaimaoji = resolvePreviousSameUserTurnText({
+      userId: 'u1',
+      currentMessageId: 'm4',
+      botId: BOT_BAIMAOJI_ID,
+      resetAt: 0,
+      channelWindow,
+    });
+
+    expect(recentForBaimaoji).toEqual([]);
+    expect(prevUserForBaimaoji).toBe('');
+    expect(hasExplicitSelfieRequest('看看', prevUserForBaimaoji, recentForBaimaoji)).toBe(false);
+    expect(hasExplicitSelfieRequest('脚呢', prevUserForBaimaoji, recentForBaimaoji)).toBe(false);
+  });
+
+  it('preserves selfie follow-up turns that actually belong to this bot in a dual-bot channel', () => {
+    const channelWindow: RawContextMessage[] = [
+      {
+        id: 'm1',
+        authorId: 'u1',
+        authorName: '冰吊王',
+        isBot: false,
+        content: `<@${BOT_BAIMAOJI_ID}> 姐，拍张穿搭自拍给我看看`,
+        createdTimestamp: 1000,
+        hasImages: false,
+      },
+      {
+        id: 'm2',
+        authorId: BOT_BAIMAOJI_ID,
+        authorName: '白毛姬',
+        isBot: true,
+        content: '哎呀，真是拿你没办法，姐姐这就现拍一张发给你。',
+        createdTimestamp: 2000,
+        hasImages: false,
+        replyToMessageId: 'm1',
+        replyToAuthorId: 'u1',
+        replyToAuthorName: '冰吊王',
+      },
+      {
+        id: 'm3',
+        authorId: BOT_BAIHUJI_ID,
+        authorName: '白虎姬',
+        isBot: true,
+        content: '才不拍给你看呢！',
+        createdTimestamp: 2500,
+        hasImages: false,
+      },
+    ];
+
+    const recentForBaimaoji = extractRecentSelfieContextTurns({
+      currentMessageId: 'm4',
+      botId: BOT_BAIMAOJI_ID,
+      resetAt: 0,
+      channelWindow,
+    });
+    const prevUserForBaimaoji = resolvePreviousSameUserTurnText({
+      userId: 'u1',
+      currentMessageId: 'm4',
+      botId: BOT_BAIMAOJI_ID,
+      resetAt: 0,
+      channelWindow,
+    });
+
+    expect(recentForBaimaoji).toHaveLength(2);
+    expect(recentForBaimaoji[0]).toContain('现拍一张发给你');
+    expect(prevUserForBaimaoji).toContain('拍张穿搭自拍给我看看');
+    expect(hasExplicitSelfieRequest('看看', prevUserForBaimaoji, recentForBaimaoji)).toBe(true);
+  });
+
+  it('maps auto OC preset to baimaoji_sister when card is baimaoji-sister instead of falling back to crimson_camellia', async () => {
+    const mockProfiles: AiOcProfile[] = [
+      {
+        id: 'crimson_camellia',
+        name: '🌺 红椿金樱和风少女',
+        description: '白虎姬自设',
+        visualSummaryZh: '红瞳少女',
+        appearance: 'girl, crimson eyes, mole under left eye,',
+        costumePortrait: 'black halter top,',
+        costumeUpper: 'black halter top, mini skirt,',
+        costumeFull: 'black halter top, mini skirt, sandals,',
+        silhouetteGuard: '',
+        defaultThemeHint: 'veranda',
+      },
+      {
+        id: 'baimaoji_sister',
+        name: '🌙 银月琥珀慵懒御姐',
+        description: '白毛姬专属御姐自设',
+        visualSummaryZh: '铂金银白大波浪长发、鎏金琥珀眼眸、丰腴高挑御姐',
+        appearance: 'girl, mature female, platinum silver-white wavy hair, golden-amber eyes,',
+        costumePortrait: 'black velvet halter qipao,',
+        costumeUpper: 'black velvet halter qipao, high slit,',
+        costumeFull: 'black velvet halter qipao, high slit, stiletto heels,',
+        silhouetteGuard: '-1.2::crimson eyes, mole under eye::,',
+        defaultThemeHint: 'lounge',
+      },
+    ];
+
+    const autoForSister = resolveActiveOcProfile(
+      { ...DEFAULT_AI_SELFIE_CONFIG, ocPreset: 'auto' },
+      mockProfiles,
+      'baimaoji_sister',
+    );
+    expect(autoForSister.id).toBe('baimaoji_sister');
+
+    const autoDefault = resolveActiveOcProfile(
+      { ...DEFAULT_AI_SELFIE_CONFIG, ocPreset: 'auto' },
+      mockProfiles,
+    );
+    expect(autoDefault.id).toBe('crimson_camellia');
+
+    // End-to-end through AiService when activeCardId === 'baimaoji-sister'
+    const db = createDatabase(':memory:');
+    const guildConfigRepo = new GuildConfigRepo(db);
+    const aiMemoryRepo = new AiMemoryRepo(db);
+    const packStore = new AiPackStore(path.resolve('./data/ai-packs'));
+    packStore.ensureInitialized();
+
+    const capturedSystemPrompts: string[] = [];
+    const mockLlm = new LlmClient(
+      {
+        baseUrl: 'https://example.invalid/v1',
+        apiKey: 'k',
+        model: 'gemma-4-31b-rp-v0.2',
+        fallbackModel: '',
+        timeoutMs: 5000,
+        maxRetries: 0,
+        rateLimitMaxRetries: 0,
+      },
+      {
+        fetchFn: async (_url, init) => {
+          const body = JSON.parse(String(init?.body ?? '{}')) as {
+            messages?: Array<{ role: string; content: string }>;
+          };
+          const sys = (body.messages ?? [])
+            .filter((m) => m.role === 'system')
+            .map((m) => m.content)
+            .join('\n');
+          capturedSystemPrompts.push(sys);
+          return new Response(
+            JSON.stringify({
+              model: 'gemma-4-31b-rp-v0.2',
+              choices: [{ message: { role: 'assistant', content: '行吧，姐姐拍一张给你瞧瞧。' }, finish_reason: 'stop' }],
+              usage: { prompt_tokens: 100, completion_tokens: 12, total_tokens: 112 },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
+      },
+    );
+
+    const fakeOcStore = {
+      listProfiles: () => mockProfiles,
+      listPoses: () => [],
+      getProfile: (id: string) => mockProfiles.find((p) => p.id === id),
+      getFilePath: () => '',
+    } as unknown as AiOcPresetStore;
+
+    const aiService = new AiService(
+      guildConfigRepo,
+      aiMemoryRepo,
+      mockLlm,
+      fetch,
+      packStore,
+      () => true,
+      'Asia/Shanghai',
+      undefined,
+      fakeOcStore,
+    );
+    aiService.setGuildActiveCard('g-sister', 'baimaoji-sister');
+
+    expect(aiService.resolveActiveOcProfile(undefined, 'g-sister').id).toBe('baimaoji_sister');
+
+    const reply = await aiService.generateReply(
+      {
+        guildId: 'g-sister',
+        channelId: 'c1',
+        userId: 'u1',
+        userName: 'icebear',
+        messageId: 'msg-1',
+        userContent: '白毛姬给我发张全身自拍看看',
+      },
+      BOT_BAIMAOJI_ID,
+    );
+    expect(reply.ok).toBe(true);
+    if (reply.ok) {
+      expect(reply.selfiePrompt?.charCaptions[0]?.char_caption).toContain('golden-amber eyes');
+      expect(reply.selfiePrompt?.charCaptions[0]?.char_caption).not.toContain('crimson eyes');
+    }
+    expect(capturedSystemPrompts[0]).toContain('鎏金琥珀眼眸');
+    expect(capturedSystemPrompts[0]).not.toContain('红瞳少女');
+  });
+
+  it('protects 白毛姬 in input sanitizer and strips 白毛姬 filler in shot planner', () => {
+    expect(BUILTIN_PROTECTED_TERMS).toContain('白毛姬');
+    expect(
+      shouldRunSidecarShotPlanner({
+        baseSpec: { framing: 'upper', aspect: '2:3', style: 'anime', nsfw: false },
+        userContent: '白毛姬给我发张自拍看看',
+        assistantReply: '拿去看吧。',
+      }),
+    ).toBe(false);
+  });
+
+  it('loads baimaoji_sister 14-outfit mature wardrobe from private oc-presets.json when present', () => {
+    const ocPackPath = path.resolve('./data/ai-packs/oc-presets.json');
+    if (!fs.existsSync(ocPackPath)) return;
+
+    const store = new AiOcPresetStore(ocPackPath);
+    const sister = store.getProfile('baimaoji_sister');
+    expect(sister).toBeDefined();
+    expect(sister!.baseAppearance).toContain('mature female');
+    expect(sister!.baseAppearance).toContain('amber');
+    expect(sister!.baseAppearance).not.toContain('crimson-red eyes');
+    expect(sister!.baseAppearance).not.toContain('mole under left eye');
+
+    const outfits = listOcOutfits(sister!);
+    expect(outfits).toHaveLength(14);
+    expect(outfits.filter((o) => getOutfitOotdPool(o) === 'sfw')).toHaveLength(6);
+    const nsfwOutfits = outfits.filter((o) => getOutfitOotdPool(o) === 'nsfw');
+    expect(nsfwOutfits).toHaveLength(8);
+    for (const o of nsfwOutfits) {
+      expect(o.costumeNsfw).toBeTruthy();
+    }
+
+    const activeOutfit = resolveActiveOcOutfit({
+      oc: sister!,
+      selfieCfg: { ...DEFAULT_AI_SELFIE_CONFIG, ocPreset: 'baimaoji_sister', outfitMode: 'ootd' },
+    });
+    const compiledSfw = compileOcSelfiePrompt({
+      oc: sister!,
+      activeOutfit,
+      spec: { framing: 'full', style: 'anime', nsfw: false },
+      userContent: '白毛姬发张全身照看看',
+      allowNsfw: true,
+    });
+    expect(compiledSfw.charCaptions[0]?.char_caption).toContain('mature female');
+    expect(compiledSfw.charCaptions[0]?.char_caption).not.toContain('crimson-red eyes');
+    expect(compiledSfw.prompt).toContain('-1.2::');
+  });
+});

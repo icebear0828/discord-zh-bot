@@ -2147,8 +2147,7 @@ describe('aiService helpers & AiMemoryRepo', () => {
               choices: [
                 {
                   message: {
-                    content:
-                      '换个角度拍给你看。\n[SELFIE: {"framing":"upper","pose":"nsfw_tease","angle":"high","scene":"warm bedroom lamp","nsfw":true}]',
+                    content: '换个角度拍给你看。',
                   },
                 },
               ],
@@ -2157,6 +2156,12 @@ describe('aiService helpers & AiMemoryRepo', () => {
           ),
       },
     );
+
+    const initCfg = guildConfigRepo.getOrCreate('g1');
+    guildConfigRepo.updateAi('g1', {
+      ...initCfg.ai,
+      selfie: { ...initCfg.ai.selfie, autoChannelIds: ['c1'] },
+    });
 
     const aiService = new AiService(
       guildConfigRepo,

@@ -33,6 +33,7 @@ export {
 export {
   composeOcAppearanceForOutfit,
   getOutfitOotdPool,
+  inferCardPreferredOcId,
   listOcOutfits,
   resolveActiveOcOutfit,
   resolveActiveOcProfile,

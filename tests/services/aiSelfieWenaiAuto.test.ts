@@ -524,4 +524,117 @@ describe('NAI V5 anti-thigh-crop guardrails & #文爱区 auto-selfie channel mod
       ctx.db.close();
     }
   });
+
+  it('blocks R18 selfie generation in normal channels while keeping SFW selfies and #文爱区 R18 working', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-normal-chan-no-r18-'));
+    tempDirs.push(tmpDir);
+    const packStore = new AiPackStore(tmpDir);
+    packStore.ensureInitialized();
+    fs.writeFileSync(
+      path.join(tmpDir, 'oc-presets.json'),
+      JSON.stringify({ schemaVersion: 2, profiles: [SAMPLE_OC] }),
+      'utf8',
+    );
+
+    const { ctx } = createTestAppCtx({
+      llmReplies: [
+        '哼，大庭广众的要什么私房照，去文爱区再说！',
+        '不行，普通频道才不发这种涩图！',
+        '喏，今天的正常穿搭自拍给你看一眼~',
+        '这身拍给你看，只在文爱区才给你看哦~',
+      ],
+      packStore,
+    });
+
+    try {
+      const cfg = ctx.repos.guildConfig.getOrCreate('g1');
+      ctx.repos.guildConfig.updateAi('g1', {
+        ...cfg.ai,
+        selfie: {
+          ...cfg.ai.selfie,
+          enabled: true,
+          allowNsfw: true,
+          autoChannelIds: ['wenai-chan'],
+        },
+      });
+
+      // 1. Normal channel explicit R18 requests ("来张私房写真" / "来张涩图") MUST NOT generate any selfie
+      const normalNsfw1 = await ctx.services.ai.generateReply(
+        {
+          guildId: 'g1',
+          channelId: 'normal-game-chat',
+          userId: 'u_member',
+          userName: '普通群友',
+          messageId: 'm_norm_nsfw_1',
+          userContent: '来张私房写真',
+        },
+        'bot-1',
+      );
+      expect(normalNsfw1.ok).toBe(true);
+      if (normalNsfw1.ok) {
+        expect(normalNsfw1.selfiePrompt).toBeUndefined();
+      }
+      const trace1 = ctx.services.ai.getLastChannelDebugTrace('g1', 'normal-game-chat');
+      const sysPrompt1 = trace1?.messages.map((m) => String(m.content)).join('\n') ?? '';
+      expect(sysPrompt1).toContain('未触发相机快门');
+      expect(sysPrompt1).not.toContain('相机快门已就绪');
+
+      const normalNsfw2 = await ctx.services.ai.generateReply(
+        {
+          guildId: 'g1',
+          channelId: 'normal-game-chat',
+          userId: 'u_member',
+          userName: '普通群友',
+          messageId: 'm_norm_nsfw_2',
+          userContent: '来张涩图看看批',
+        },
+        'bot-1',
+      );
+      expect(normalNsfw2.ok).toBe(true);
+      if (normalNsfw2.ok) {
+        expect(normalNsfw2.selfiePrompt).toBeUndefined();
+      }
+
+      // 2. Normal channel SFW selfie request ("看看穿搭") still works strictly as SFW
+      const normalSfw = await ctx.services.ai.generateReply(
+        {
+          guildId: 'g1',
+          channelId: 'normal-game-chat',
+          userId: 'u_member',
+          userName: '普通群友',
+          messageId: 'm_norm_sfw_1',
+          userContent: '看看今天的穿搭',
+        },
+        'bot-1',
+      );
+      expect(normalSfw.ok).toBe(true);
+      if (normalSfw.ok) {
+        expect(normalSfw.selfiePrompt).toBeDefined();
+        expect(normalSfw.selfiePrompt?.nsfw).toBe(false);
+        expect(normalSfw.selfiePrompt?.spoiler).toBe(false);
+        expect(normalSfw.selfiePrompt?.prompt).not.toContain('open pussy');
+      }
+
+      // 3. #文爱区 (in autoChannelIds) still allows R18 selfie generation with spoiler
+      const wenaiNsfw = await ctx.services.ai.generateReply(
+        {
+          guildId: 'g1',
+          channelId: 'wenai-chan',
+          userId: 'u_vip',
+          userName: '冰哥',
+          messageId: 'm_wenai_nsfw_1',
+          userContent: '来张私房写真',
+        },
+        'bot-1',
+      );
+      expect(wenaiNsfw.ok).toBe(true);
+      if (wenaiNsfw.ok) {
+        expect(wenaiNsfw.selfiePrompt).toBeDefined();
+        expect(wenaiNsfw.selfiePrompt?.nsfw).toBe(true);
+        expect(wenaiNsfw.selfiePrompt?.spoiler).toBe(true);
+      }
+    } finally {
+      ctx.db.close();
+    }
+  });
 });

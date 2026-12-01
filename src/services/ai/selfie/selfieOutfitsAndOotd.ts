@@ -11,9 +11,23 @@ import {
   type OcOutfitPreset,
 } from './selfieTypesAndDefaults.js';
 
+export function inferCardPreferredOcId(card?: {
+  id?: string | null;
+  personaName?: string | null;
+}): string | undefined {
+  if (!card) return undefined;
+  const id = card.id?.trim() ?? '';
+  const persona = card.personaName?.trim() ?? '';
+  if (id === 'baimaoji-sister' || persona === '白毛姬') {
+    return 'baimaoji_sister';
+  }
+  return undefined;
+}
+
 export function resolveActiveOcProfile(
   selfieCfg?: AiSelfieConfig,
   externalProfiles: readonly AiOcProfile[] = [],
+  preferredAutoOcId?: string,
 ): AiOcProfile {
   const cfg = selfieCfg ?? DEFAULT_AI_SELFIE_CONFIG;
 
@@ -21,6 +35,10 @@ export function resolveActiveOcProfile(
     if (cfg.ocPreset && cfg.ocPreset !== 'auto') {
       const matched = externalProfiles.find((p) => p.id === cfg.ocPreset);
       if (matched) return matched;
+    }
+    if ((!cfg.ocPreset || cfg.ocPreset === 'auto') && preferredAutoOcId) {
+      const preferred = externalProfiles.find((p) => p.id === preferredAutoOcId);
+      if (preferred) return preferred;
     }
     if (externalProfiles.length > 0) {
       return externalProfiles[0]!;

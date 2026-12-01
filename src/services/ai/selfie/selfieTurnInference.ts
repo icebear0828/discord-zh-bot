@@ -1,6 +1,6 @@
 import type { ImageAspectRatio } from '../../../config/defaults.js';
 import { BUILTIN_OC_POSES, type OcCameraAngle, type OcPosePreset } from '../../ocPoseCatalog.js';
-import { stripBotMention } from '../aiTextAndMentions.js';
+import { createOtherBotTurnFilter, stripBotMention } from '../aiTextAndMentions.js';
 import { isSafetyRefusalReply } from '../aiSafetyAndTokens.js';
 import type { RawContextMessage } from '../aiTypes.js';
 import type {
@@ -202,9 +202,12 @@ export function extractRecentSelfieContextTurns(params: {
     channelWindow = [],
     maxTurns = 6,
   } = params;
+  const allContextMsgs = [...channelWindow, ...replyChain];
+  const isOtherBotTurn = createOtherBotTurnFilter(allContextMsgs, botId);
   const byId = new Map<string, RawContextMessage>();
-  for (const m of [...channelWindow, ...replyChain]) {
+  for (const m of allContextMsgs) {
     if (m.id === currentMessageId || m.createdTimestamp <= resetAt) continue;
+    if (isOtherBotTurn(m)) continue;
     if ((m.isBot || m.authorId === botId) && m.hasEmbeds) continue;
     byId.set(m.id, m);
   }

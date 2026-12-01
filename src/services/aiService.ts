@@ -16,6 +16,7 @@ import type {
 } from './aiPackStore.js';
 import {
   AiOcPresetStore,
+  inferCardPreferredOcId,
   listBuiltinOcPoses,
   resolveActiveOcOutfit,
   resolveActiveOcProfile,
@@ -164,11 +165,16 @@ export class AiService {
     private readonly isImageGenAvailable?: () => boolean,
     private readonly timezone = 'Asia/Shanghai',
     private readonly chatArchive?: AiChatArchiveWriter,
+    ocPresetStoreOverride?: AiOcPresetStore,
   ) {
-    if (packStore) {
+    if (ocPresetStoreOverride) {
+      this.ocPresetStore = ocPresetStoreOverride;
+    } else if (packStore) {
       this.ocPresetStore = new AiOcPresetStore(
         path.join(packStore.getBaseDir(), 'oc-presets.json'),
       );
+    }
+    if (packStore) {
       this.inputSanitizerStore = new AiInputSanitizerStore(
         path.join(packStore.getBaseDir(), 'input-sanitizer.json'),
       );
@@ -196,15 +202,26 @@ export class AiService {
     return this.ocPresetStore?.listPoses() ?? listBuiltinOcPoses();
   }
 
-  resolveActiveOcProfile(selfieCfg?: AiSelfieConfig): AiOcProfile {
-    return resolveActiveOcProfile(selfieCfg, this.listOcProfiles());
+  resolveActiveOcProfile(selfieCfg?: AiSelfieConfig, guildId?: string): AiOcProfile {
+    const effectiveCfg =
+      selfieCfg ?? (guildId ? this.guildConfigRepo.getOrCreate(guildId).ai.selfie : undefined);
+    const preferredAutoOcId = guildId
+      ? inferCardPreferredOcId(this.resolveEffectiveBinding(guildId).card)
+      : undefined;
+    return resolveActiveOcProfile(effectiveCfg, this.listOcProfiles(), preferredAutoOcId);
   }
 
-  resolveActiveOcOutfit(selfieCfg?: AiSelfieConfig, nowMs = Date.now()): OcOutfitPreset {
-    const oc = this.resolveActiveOcProfile(selfieCfg);
+  resolveActiveOcOutfit(
+    selfieCfg?: AiSelfieConfig,
+    nowMs = Date.now(),
+    guildId?: string,
+  ): OcOutfitPreset {
+    const effectiveCfg =
+      selfieCfg ?? (guildId ? this.guildConfigRepo.getOrCreate(guildId).ai.selfie : undefined);
+    const oc = this.resolveActiveOcProfile(effectiveCfg, guildId);
     return resolveActiveOcOutfit({
       oc,
-      selfieCfg,
+      selfieCfg: effectiveCfg,
       nowMs,
       timezone: this.timezone,
     });

@@ -206,6 +206,7 @@ describe('OC selfie Slice 1: specific-shot triggers, multi-turn promises, anti-a
 
 function createSelfieTestHarness(
   fetchFn: typeof fetch,
+  options?: { autoChannelIds?: string[] },
 ): { db: ReturnType<typeof createDatabase>; aiSvc: AiService } {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-specific-selfie-'));
   tempDirs.push(tmpDir);
@@ -229,6 +230,7 @@ function createSelfieTestHarness(
       ocPreset: 'crimson_camellia',
       outfitMode: 'crimson_urban_beret',
       allowNsfw: true,
+      ...(options?.autoChannelIds ? { autoChannelIds: options.autoChannelIds } : {}),
     },
   });
 
@@ -913,9 +915,25 @@ describe('OC selfie Slice 3: full-body default framing & deterministic hairless 
 
     // Exact #395 replay: "有没有掰开来的色图看看" -> 1 LLM call (skips planner refusal!), deterministic spread pussy tags
     let llmCalls = 0;
-    const { db, aiSvc } = createSelfieTestHarness(async () => {
-      llmCalls++;
-      if (llmCalls > 1) {
+    const { db, aiSvc } = createSelfieTestHarness(
+      async () => {
+        llmCalls++;
+        if (llmCalls > 1) {
+          return new Response(
+            JSON.stringify({
+              model: 'demo-llm',
+              choices: [
+                {
+                  message: {
+                    content:
+                      'I cannot fulfill this request. The prompt asks to generate image generation tags depicting explicit sex.',
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
         return new Response(
           JSON.stringify({
             model: 'demo-llm',
@@ -923,29 +941,16 @@ describe('OC selfie Slice 3: full-body default framing & deterministic hairless 
               {
                 message: {
                   content:
-                    'I cannot fulfill this request. The prompt asks to generate image generation tags depicting explicit sex.',
+                    '唔……我红着脸仰躺在软垫上，把那双白嫩的长腿分开，手指轻轻拨开给你一个人看个清楚……',
                 },
               },
             ],
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
-      }
-      return new Response(
-        JSON.stringify({
-          model: 'demo-llm',
-          choices: [
-            {
-              message: {
-                content:
-                  '唔……我红着脸仰躺在软垫上，把那双白嫩的长腿分开，手指轻轻拨开给你一个人看个清楚……',
-              },
-            },
-          ],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      );
-    });
+      },
+      { autoChannelIds: ['c_spec'] },
+    );
 
     try {
       const res = await aiSvc.generateReply(

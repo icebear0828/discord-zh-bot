@@ -567,6 +567,7 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
         ...cfg.ai.selfie,
         enabled: true,
         cooldownSec: 60,
+        autoChannelIds: ['wenai-chan'],
       },
     });
 
@@ -662,7 +663,7 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
       fakeClient,
       {
         id: 'msg-selfie-3',
-        channelId: 'general-chat',
+        channelId: 'wenai-chan',
         content: '<@bot-1> 来张R18涩图自拍看看',
         createdTimestamp: Date.now() + 12_000,
         author: { id: 'u2', bot: false, username: 'u2' },

@@ -194,7 +194,7 @@ export async function tryHandleAiMenuStringSelect(
     }
 
     const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
-    const activeOc = ctx.services.ai.resolveActiveOcProfile(cfg.ai.selfie);
+    const activeOc = ctx.services.ai.resolveActiveOcProfile(cfg.ai.selfie, guildId);
     const outfits = listOcOutfits(activeOc);
     const chosen = interaction.values[0] ?? '';
 
@@ -210,7 +210,7 @@ export async function tryHandleAiMenuStringSelect(
         outfitMode: nextMode,
       };
       ctx.repos.guildConfig.updateAi(guildId, { ...cfg.ai, selfie: nextSelfie });
-      const activeOutfit = ctx.services.ai.resolveActiveOcOutfit(nextSelfie);
+      const activeOutfit = ctx.services.ai.resolveActiveOcOutfit(nextSelfie, Date.now(), guildId);
       const modeLabel =
         nextMode === 'ootd_nsfw'
           ? '🔞 NSFW 专场每日轮换'

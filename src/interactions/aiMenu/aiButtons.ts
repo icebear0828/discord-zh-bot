@@ -253,7 +253,7 @@ export async function tryHandleAiMenuButton(
       if (currentMode === 'ootd_nsfw' || currentMode === 'ootd_all' || currentMode === 'ootd') {
         nextMode = currentMode;
       } else {
-        const activeOc = ctx.services.ai.resolveActiveOcProfile(cfg.ai.selfie);
+        const activeOc = ctx.services.ai.resolveActiveOcProfile(cfg.ai.selfie, guildId);
         const lockedOutfit = listOcOutfits(activeOc).find((o) => o.id === currentMode);
         const lockedPool = lockedOutfit
           ? ((lockedOutfit as { ootdPool?: 'sfw' | 'nsfw'; ootdEligible: boolean }).ootdPool ??
@@ -271,7 +271,7 @@ export async function tryHandleAiMenuButton(
         ...cfg.ai,
         selfie: nextSelfie,
       });
-      const nextOutfit = ctx.services.ai.resolveActiveOcOutfit(nextSelfie);
+      const nextOutfit = ctx.services.ai.resolveActiveOcOutfit(nextSelfie, Date.now(), guildId);
       const modeLabel =
         nextMode === 'ootd_nsfw'
           ? '🔞 NSFW 专场每日轮换'
