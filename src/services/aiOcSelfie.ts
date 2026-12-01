@@ -32,6 +32,7 @@ export {
 
 export {
   composeOcAppearanceForOutfit,
+  getOutfitOotdPool,
   listOcOutfits,
   resolveActiveOcOutfit,
   resolveActiveOcProfile,

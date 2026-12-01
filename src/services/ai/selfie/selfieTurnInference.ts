@@ -12,6 +12,7 @@ import type {
 } from './selfieTypesAndDefaults.js';
 import {
   findShotOutfitPreset,
+  getOutfitOotdPool,
   inferGarmentModsFromText,
   inferThemeCostumeFallback,
   listOcOutfits,
@@ -534,12 +535,18 @@ export function buildOcChatStatusPrompt(params: {
   const outfits = listOcOutfits(oc);
   const currentOutfit = activeOutfit ?? outfits[0]!;
   const coreAppearanceText = oc.baseAppearanceZh ?? oc.visualSummaryZh;
+  const isNsfwPoolOutfit = getOutfitOotdPool(currentOutfit) === 'nsfw';
+  const outfitStatusLine = isNsfwPoolOutfit
+    ? autoChannelMode
+      ? `- 今日初始穿搭（NSFW 情趣专场 OOTD）：**${currentOutfit.name}**（${currentOutfit.summaryZh}）。日常或暧昧开场可直接参考并娇羞展示这套情趣穿搭；若剧情中已进一步宽衣解带或彻底褪去衣物，请顺承最新亲密状态描写。`
+      : `- 今日私下穿搭（NSFW 情趣专场 OOTD）：**${currentOutfit.name}**（${currentOutfit.summaryZh}）。普通闲聊没问穿搭时绝不主动提起；双标反差规则：若核心偏爱正主（黑屌王 / 冰吊王）问起或调侃今天穿什么，请娇羞勾人地如实坦白这套情趣穿搭细节；若普通群友在公屏打听今天穿什么，请傲娇嘴硬打马虎眼敷衍过去（如说是商业机密或普通居家服、少打听），除非对方明确点名要看照片/自拍才害羞配合；若近期对话中已应要求临时换装，顺承最新状态。`
+    : autoChannelMode
+      ? `- 今日初始穿搭（OOTD）：**${currentOutfit.name}**（${currentOutfit.summaryZh}）。日常开场可参考这套；若当前剧情中你已经宽衣解带或褪去衣物，请保持褪衣后的亲密状态顺承描写，除非对方明确要求，不要在亲密中途无故把日常外衣或鞋子重新穿回身上。`
+      : `- 今日初始穿搭（OOTD）：**${currentOutfit.name}**（${currentOutfit.summaryZh}）。群友平时问你今天穿什么按这套回答；若近期对话中你已应群友要求临时换装或更换丝袜/鞋袜（如换黑丝、白丝、水手服等），请顺承最新换装状态自然接话。`;
   const lines = [
     '## 今日外貌与穿搭状态（供日常聊天自然参考）',
     `- 固定外貌特征：${coreAppearanceText}。`,
-    autoChannelMode
-      ? `- 今日初始穿搭（OOTD）：**${currentOutfit.name}**（${currentOutfit.summaryZh}）。日常开场可参考这套；若当前剧情中你已经宽衣解带或褪去衣物，请保持褪衣后的亲密状态顺承描写，除非对方明确要求，不要在亲密中途无故把日常外衣或鞋子重新穿回身上。`
-      : `- 今日初始穿搭（OOTD）：**${currentOutfit.name}**（${currentOutfit.summaryZh}）。群友平时问你今天穿什么按这套回答；若近期对话中你已应群友要求临时换装或更换丝袜/鞋袜（如换黑丝、白丝、水手服等），请顺承最新换装状态自然接话。`,
+    outfitStatusLine,
   ];
   if (photoRequested) {
     lines.push(

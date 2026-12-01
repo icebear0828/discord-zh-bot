@@ -35,6 +35,7 @@ export interface OcOutfitPreset {
   name: string;
   summaryZh: string;
   ootdEligible: boolean;
+  ootdPool?: 'sfw' | 'nsfw';
   hairAccessory?: string;
   bodyAnchors?: string;
   costumeNsfw?: string;
@@ -135,6 +136,12 @@ export const ANTI_CENSOR_NEG15_TERMS = 'censored, mosaic censoring, bar censor';
 
 export const NSFW_UNDRESS_NEG15_TERMS =
   'bra, bikini, lingerie covering breasts, camisole, shirt, halter top, qipao, dress, skirt, panties, shorts, underwear, pubic hair, covering crotch, hands covering crotch, convenient censoring, detached sleeves';
+
+export const NSFW_OUTFIT_EXPOSURE_NEG15_TERMS =
+  'covering breasts, covering nipples, hands covering breasts, pasties, nippleless, covering crotch, hands covering crotch, panties covering pussy, underwear covering crotch, convenient censoring, pubic hair';
+
+export const EXPLICIT_FULL_NUDE_REQUEST_RE =
+  /(?:脱光|全裸|一丝不挂|光着身子|赤身裸体|全身脱掉|衣服全?脱掉|把衣服脱了|不穿衣服|连衣服都没穿|\b(?:completely\s+nude|fully\s+nude|strip\s+naked|all\s+clothes\s+off)\b)/i;
 
 export const R18_POSITIVE_PREFIX = 'nsfw';
 

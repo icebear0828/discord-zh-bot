@@ -8,6 +8,7 @@ import {
   IMAGE_MODEL_V45_FULL,
 } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
+import { listOcOutfits } from '../../services/aiOcSelfie.js';
 import { cloneDefaultAiRegexRules } from '../../services/aiRegex.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import type { MenuActor } from '../../ui/menuShared.js';
@@ -247,10 +248,23 @@ export async function tryHandleAiMenuButton(
     }
 
     if (action === 'ai_reroll_selfie_ootd') {
+      const currentMode = cfg.ai.selfie.outfitMode?.trim() || 'ootd';
+      let nextMode: 'ootd' | 'ootd_nsfw' | 'ootd_all';
+      if (currentMode === 'ootd_nsfw' || currentMode === 'ootd_all' || currentMode === 'ootd') {
+        nextMode = currentMode;
+      } else {
+        const activeOc = ctx.services.ai.resolveActiveOcProfile(cfg.ai.selfie);
+        const lockedOutfit = listOcOutfits(activeOc).find((o) => o.id === currentMode);
+        const lockedPool = lockedOutfit
+          ? ((lockedOutfit as { ootdPool?: 'sfw' | 'nsfw'; ootdEligible: boolean }).ootdPool ??
+            (lockedOutfit.ootdEligible === false ? 'nsfw' : 'sfw'))
+          : 'sfw';
+        nextMode = lockedPool === 'nsfw' ? 'ootd_nsfw' : 'ootd';
+      }
       const nextOffset = ((cfg.ai.selfie.ootdOffset ?? 0) + 1) % 10_000;
       const nextSelfie = {
         ...cfg.ai.selfie,
-        outfitMode: 'ootd',
+        outfitMode: nextMode,
         ootdOffset: nextOffset,
       };
       ctx.repos.guildConfig.updateAi(guildId, {
@@ -258,6 +272,12 @@ export async function tryHandleAiMenuButton(
         selfie: nextSelfie,
       });
       const nextOutfit = ctx.services.ai.resolveActiveOcOutfit(nextSelfie);
+      const modeLabel =
+        nextMode === 'ootd_nsfw'
+          ? '🔞 NSFW 专场每日轮换'
+          : nextMode === 'ootd_all'
+            ? '🎲 全衣柜混排轮换'
+            : '📅 日常清纯每日轮换';
       await interaction.update(
         buildMenuMessage(
           ctx,
@@ -266,7 +286,7 @@ export async function tryHandleAiMenuButton(
           { page: 'admin_ai', tab: 'selfie' },
           {
             type: 'success',
-            text: `已换上新的今日穿搭（OOTD）：**${nextOutfit.name}**（明天将继续自动按日轮换）。`,
+            text: `已换上新的今日穿搭（${modeLabel}）：**${nextOutfit.name}**（明天将继续自动按日轮换）。`,
           },
         ),
       );

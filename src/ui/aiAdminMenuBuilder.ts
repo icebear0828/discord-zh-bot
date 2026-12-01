@@ -52,6 +52,13 @@ function formatUsd(amount: number): string {
   return `$${amount.toFixed(4)}`;
 }
 
+function resolveOutfitPool(outfit: {
+  ootdPool?: 'sfw' | 'nsfw';
+  ootdEligible: boolean;
+}): 'sfw' | 'nsfw' {
+  return outfit.ootdPool ?? (outfit.ootdEligible === false ? 'nsfw' : 'sfw');
+}
+
 export function buildAdminAiView(
   ctx: AppContext,
   guildId: string,
@@ -80,10 +87,18 @@ export function buildAdminAiView(
   if (tab === 'selfie') {
     const selfie = ai.selfie;
     const outfitMode = selfie.outfitMode?.trim() || 'ootd';
-    const isLockedOutfit =
-      outfitMode !== 'ootd' && wardrobeOutfits.some((o) => o.id === outfitMode);
-    const ootdCount = wardrobeOutfits.filter((o) => o.ootdEligible !== false).length;
-    const hiddenCount = wardrobeOutfits.length - ootdCount;
+    const isAutoMode =
+      outfitMode === 'ootd' || outfitMode === 'ootd_nsfw' || outfitMode === 'ootd_all';
+    const isLockedOutfit = !isAutoMode && wardrobeOutfits.some((o) => o.id === outfitMode);
+    const sfwCount = wardrobeOutfits.filter((o) => resolveOutfitPool(o) === 'sfw').length;
+    const nsfwCount = wardrobeOutfits.filter((o) => resolveOutfitPool(o) === 'nsfw').length;
+    const outfitModeLabel = isLockedOutfit
+      ? '📌 后台手动锁定'
+      : outfitMode === 'ootd_nsfw'
+        ? '🔞 NSFW 专场每日轮换'
+        : outfitMode === 'ootd_all'
+          ? '🎲 全衣柜混排轮换'
+          : '📅 日常清纯每日轮换';
     const effectiveAppearance = composeOcAppearanceForOutfit(activeOc, activeOutfit);
     const serverImgDefault =
       cfg.imageGen.modelOverride?.trim() || ctx.services.image?.getDefaultModel() || '未配置';
@@ -108,8 +123,8 @@ export function buildAdminAiView(
       `📸 **聊天自设生图开关**：${selfie.enabled ? '✅ 已开启' : '⛔ 已关闭'} ｜ **生图网关**：${imageConfigured ? '✅ 已就绪' : '⚠️ 未配置 IMAGE_BASE_URL / IMAGE_API_KEY'}`,
       `🎨 **自拍生图模型**：\`${effectiveSelfieModel}\`（${selfieModelOverride ? '自拍独立锁定' : '跟随生图后台默认'}）`,
       `🎭 **当前生效自设（OC）**：**${activeOc.name}**（\`${activeOc.id}\`）`,
-      `👗 **今日生效穿搭**：**${activeOutfit.name}**（\`${activeOutfit.id}\` · ${isLockedOutfit ? '📌 后台手动锁定' : '📅 每日 OOTD 自动轮换'}）`,
-      `🧥 **角色衣柜与姿势库**：共 **${wardrobeOutfits.length}** 套穿搭（日常轮换 ${ootdCount} 套${hiddenCount > 0 ? ` / 🔒隐藏点名款 ${hiddenCount} 套` : ''}） ｜ **${poseCatalogCount}** 组 4 档分级姿势 × 5 视角`,
+      `👗 **今日生效穿搭**：**${activeOutfit.name}**（\`${activeOutfit.id}\` · ${outfitModeLabel}）`,
+      `🧥 **角色衣柜与姿势库**：共 **${wardrobeOutfits.length}** 套穿搭（👗日常清纯 ${sfwCount} 套 / 🔞NSFW 专场 ${nsfwCount} 套） ｜ **${poseCatalogCount}** 组 4 档分级姿势 × 5 视角`,
       `⏱️ **单人拍照冷却**：**${selfie.cooldownSec}s**（管理员与自动跟图频道免冷却，与 \`/画图\` 频道白名单解耦）`,
       `✨ **每轮自动跟图频道**：${(selfie.autoChannelIds?.length ?? 0) > 0 ? `${selfie.autoChannelIds!.map((id) => `<#${id}>`).join('、')}（按对话剧情每轮自动配图）` : '未开启（可在下方频道框选择如 `#文爱区`）'}`,
       `🔞 **分级与遮罩策略**：${selfie.allowNsfw ? '日常默认 SFW；索要涩图或自动跟图频道进入亲密剧情时启用 R18 无码词并**自动打模糊遮罩**' : '🔒 严格 SFW（始终拦截裸露色情标签）'}`,
@@ -159,19 +174,30 @@ export function buildAdminAiView(
     const outfitOptions = [
       new StringSelectMenuOptionBuilder()
         .setLabel(
-          truncateText(
-            `📅 自动每日穿搭 OOTD（今日：${activeOutfit.name}）`,
-            100,
-          ),
+          truncateText(`🔞 NSFW 专场每日轮换（仅轮换 ${nsfwCount} 套情趣衣柜）`, 100),
+        )
+        .setValue('mode:ootd_nsfw')
+        .setDescription('按日期每天仅从 NSFW 情趣衣柜自动轮换 1 套，也可点下方按钮立即换一套')
+        .setDefault(outfitMode === 'ootd_nsfw'),
+      new StringSelectMenuOptionBuilder()
+        .setLabel(
+          truncateText(`👗 日常清纯每日轮换（仅轮换 ${sfwCount} 套日常衣柜）`, 100),
         )
         .setValue('mode:ootd')
-        .setDescription('按日期每天自动轮换 1 套日常衣柜（不含隐藏款），也可点下方按钮立即换一套')
-        .setDefault(!isLockedOutfit),
-      ...wardrobeOutfits.slice(0, 24).map((outfit) =>
+        .setDescription('按日期每天仅从日常清纯衣柜自动轮换 1 套，也可点下方按钮立即换一套')
+        .setDefault(!isLockedOutfit && outfitMode !== 'ootd_nsfw' && outfitMode !== 'ootd_all'),
+      new StringSelectMenuOptionBuilder()
+        .setLabel(
+          truncateText(`🎲 全衣柜混排每日轮换（全部 ${wardrobeOutfits.length} 套混排）`, 100),
+        )
+        .setValue('mode:ootd_all')
+        .setDescription('按日期每天从全部衣柜中混合自动轮换 1 套，也可点下方按钮立即换一套')
+        .setDefault(outfitMode === 'ootd_all'),
+      ...wardrobeOutfits.slice(0, 22).map((outfit) =>
         new StringSelectMenuOptionBuilder()
           .setLabel(
             truncateText(
-              `${outfit.ootdEligible === false ? '🔒 ' : '👗 '}${outfit.name}`,
+              `${resolveOutfitPool(outfit) === 'nsfw' ? '🔞 ' : '👗 '}${outfit.name}`,
               100,
             ),
           )

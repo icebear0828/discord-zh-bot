@@ -37,7 +37,10 @@ export function sanitizeStoredAiSelfieConfig(raw: unknown): AiSelfieConfig {
       : DEFAULT_AI_SELFIE_CONFIG.ocPreset;
   const rawOutfitMode = typeof raw['outfitMode'] === 'string' ? raw['outfitMode'].trim() : '';
   const outfitMode =
-    rawOutfitMode === 'ootd' || VALID_OC_PRESET_ID_RE.test(rawOutfitMode)
+    rawOutfitMode === 'ootd' ||
+    rawOutfitMode === 'ootd_nsfw' ||
+    rawOutfitMode === 'ootd_all' ||
+    VALID_OC_PRESET_ID_RE.test(rawOutfitMode)
       ? rawOutfitMode
       : 'ootd';
   const ootdOffset =
@@ -109,7 +112,15 @@ export function sanitizeStoredAiSelfieConfig(raw: unknown): AiSelfieConfig {
 export function sanitizeExternalOutfitPreset(raw: unknown): OcOutfitPreset | null {
   if (!isRecord(raw)) return null;
   const id = typeof raw['id'] === 'string' ? raw['id'].trim() : '';
-  if (!id || id === 'ootd' || !VALID_OC_PRESET_ID_RE.test(id)) return null;
+  if (
+    !id ||
+    id === 'ootd' ||
+    id === 'ootd_nsfw' ||
+    id === 'ootd_all' ||
+    !VALID_OC_PRESET_ID_RE.test(id)
+  ) {
+    return null;
+  }
 
   const rawPortrait = typeof raw['costumePortrait'] === 'string' ? raw['costumePortrait'] : '';
   const rawUpper = typeof raw['costumeUpper'] === 'string' ? raw['costumeUpper'] : '';
@@ -133,6 +144,8 @@ export function sanitizeExternalOutfitPreset(raw: unknown): OcOutfitPreset | nul
       ? raw['summaryZh'].trim().slice(0, 300)
       : name;
   const ootdEligible = typeof raw['ootdEligible'] === 'boolean' ? raw['ootdEligible'] : true;
+  const ootdPool: 'sfw' | 'nsfw' | undefined =
+    raw['ootdPool'] === 'nsfw' ? 'nsfw' : raw['ootdPool'] === 'sfw' ? 'sfw' : undefined;
   const rawHair = typeof raw['hairAccessory'] === 'string' ? raw['hairAccessory'].trim() : '';
   const hairAccessory = rawHair
     ? ensureTrailingComma(sanitizeTagSegment(rawHair.slice(0, 600)))
@@ -163,6 +176,7 @@ export function sanitizeExternalOutfitPreset(raw: unknown): OcOutfitPreset | nul
     name,
     summaryZh,
     ootdEligible,
+    ...(ootdPool ? { ootdPool } : {}),
     ...(hairAccessory ? { hairAccessory } : {}),
     ...(bodyAnchors ? { bodyAnchors } : {}),
     ...(costumeNsfw ? { costumeNsfw } : {}),

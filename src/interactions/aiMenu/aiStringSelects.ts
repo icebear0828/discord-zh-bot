@@ -141,13 +141,17 @@ export async function tryHandleAiMenuStringSelect(
           : ctx.services.ai.listOcProfiles().find((p) => p.id === nextPreset) ?? null;
 
       if (nextPreset === 'custom' || matchedExternal) {
+        const currentMode = cfg.ai.selfie.outfitMode?.trim();
+        const preservedMode =
+          currentMode === 'ootd_nsfw' || currentMode === 'ootd_all' ? currentMode : 'ootd';
         ctx.repos.guildConfig.updateAi(guildId, {
           ...cfg.ai,
           selfie: {
             ...cfg.ai.selfie,
             enabled: true,
             ocPreset: nextPreset,
-            outfitMode: 'ootd',
+            outfitMode: preservedMode,
+            ootdOffset: 0,
           },
         });
         const label = matchedExternal
@@ -194,13 +198,25 @@ export async function tryHandleAiMenuStringSelect(
     const outfits = listOcOutfits(activeOc);
     const chosen = interaction.values[0] ?? '';
 
-    if (chosen === 'mode:ootd') {
+    if (chosen === 'mode:ootd' || chosen === 'mode:ootd_nsfw' || chosen === 'mode:ootd_all') {
+      const nextMode: 'ootd' | 'ootd_nsfw' | 'ootd_all' =
+        chosen === 'mode:ootd_nsfw'
+          ? 'ootd_nsfw'
+          : chosen === 'mode:ootd_all'
+            ? 'ootd_all'
+            : 'ootd';
       const nextSelfie = {
         ...cfg.ai.selfie,
-        outfitMode: 'ootd',
+        outfitMode: nextMode,
       };
       ctx.repos.guildConfig.updateAi(guildId, { ...cfg.ai, selfie: nextSelfie });
-      const todayOutfit = ctx.services.ai.resolveActiveOcOutfit(nextSelfie);
+      const activeOutfit = ctx.services.ai.resolveActiveOcOutfit(nextSelfie);
+      const modeLabel =
+        nextMode === 'ootd_nsfw'
+          ? '🔞 NSFW 专场每日轮换'
+          : nextMode === 'ootd_all'
+            ? '🎲 全衣柜混排每日轮换'
+            : '👗 日常清纯每日轮换';
       await interaction.update(
         buildMenuMessage(
           ctx,
@@ -209,7 +225,7 @@ export async function tryHandleAiMenuStringSelect(
           { page: 'admin_ai', tab: 'selfie' },
           {
             type: 'success',
-            text: `已恢复为 **📅 每日 OOTD 自动轮换**（今日穿搭：**${todayOutfit.name}**）。`,
+            text: `已切换为 **${modeLabel}**（今日穿搭：**${activeOutfit.name}**）。`,
           },
         ),
       );

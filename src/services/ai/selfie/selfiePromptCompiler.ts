@@ -5,9 +5,11 @@ import { mergeNegativePrompts } from '../../imagePromptProcessor.js';
 import { BUILTIN_OC_POSES, OC_CAMERA_ANGLE_TAGS, type OcCameraAngle, type OcPosePreset } from '../../ocPoseCatalog.js';
 import {
   ANTI_CENSOR_NEG15_TERMS, ANTI_CENSOR_UC_TAGS, DEFAULT_COSTUME_NSFW, DEFAULT_NSFW_BODY_ANCHORS,
-  ensureTrailingComma, EXPLICIT_NUDITY_OUTFIT_TAG_RE, EXPLICIT_TAG_FILTER_RE, normalizeOcAppearance,
-  normalizeOcCostumeTier, NSFW_UNDRESS_NEG15_TERMS, R18_POSITIVE_PREFIX, SPICY_POSE_HINT_RE,
-  USER_UNDRESS_INTENT_RE, V5_GRAPHIC_UC, V5_SOLO_UC, V5_STICKER_UC, V5_WATERCOLOR_UC, YURI_DUO_RE,
+  ensureTrailingComma, EXPLICIT_FULL_NUDE_REQUEST_RE, EXPLICIT_NUDITY_OUTFIT_TAG_RE,
+  EXPLICIT_TAG_FILTER_RE, normalizeOcAppearance, normalizeOcCostumeTier,
+  NSFW_OUTFIT_EXPOSURE_NEG15_TERMS, NSFW_UNDRESS_NEG15_TERMS, R18_POSITIVE_PREFIX,
+  SPICY_POSE_HINT_RE, USER_UNDRESS_INTENT_RE, V5_GRAPHIC_UC, V5_SOLO_UC, V5_STICKER_UC,
+  V5_WATERCOLOR_UC, YURI_DUO_RE,
   type AiOcProfile, type CompiledOcSelfiePrompt, type OcOutfitPreset, type OcSelfieFraming, type OcSelfieStyle, type SelfieSkillSpec,
 } from './selfieTypesAndDefaults.js';
 import { resolveLowerPantyMode } from './selfieBodyFocus.js';
@@ -16,7 +18,7 @@ import {
   buildLowerBodyCostumeLine,
   cleanUcForLowerCloseUp,
 } from './selfieLowerBodyCropper.js';
-import { applyGarmentModsToCostume, composeOcAppearanceForOutfit, filterConflictingGarmentGuardTerms, findShotOutfitPreset, inferGarmentModsFromText } from './selfieOutfitsAndOotd.js';
+import { applyGarmentModsToCostume, composeOcAppearanceForOutfit, filterConflictingGarmentGuardTerms, findShotOutfitPreset, getOutfitOotdPool, inferGarmentModsFromText } from './selfieOutfitsAndOotd.js';
 import { extractAnimalSpeciesWord, extractGuardInnerTerms, hasExplicitDuoIntent, hasExplicitUserNsfwIntent, inferGenderSubject, removeExtraCharactersFromUc, sanitizeFieldTags } from './selfieTagParser.js';
 import { selectCatalogPose } from './selfiePoseSelector.js';
 
@@ -94,7 +96,7 @@ export function compileOcSelfiePrompt(params: {
   );
   const allowSpicy = Boolean(
     effectiveNsfw ||
-      selectedPresetOutfit.ootdEligible === false ||
+      getOutfitOotdPool(selectedPresetOutfit) === 'nsfw' ||
       SPICY_POSE_HINT_RE.test(effectiveIntentText),
   );
 
@@ -176,10 +178,21 @@ export function compileOcSelfiePrompt(params: {
         ? '2:3'
         : (spec.aspect ?? defaultAspectByFraming[framing]);
 
-  // Select framing-matched Costume Tier (prefer costumeNsfw / DEFAULT_COSTUME_NSFW in NSFW mode when custom outfit is omitted)
+  // Select framing-matched Costume Tier:
+  // Tier 1 (SFW): selectedPresetOutfit.costumePortrait / Upper / Full
+  // Tier 2 (NSFW erotic outfit): selectedPresetOutfit.costumeNsfw when present and NOT an explicit full-naked request
+  // Tier 3 (NSFW full-naked strip): oc.costumeNsfw || DEFAULT_COSTUME_NSFW
+  const explicitFullNudeRequested = EXPLICIT_FULL_NUDE_REQUEST_RE.test(effectiveIntentText);
+  const normalizedOutfitCostumeNsfw = selectedPresetOutfit.costumeNsfw?.trim()
+    ? normalizeOcCostumeTier(selectedPresetOutfit.costumeNsfw)
+    : '';
+  const usingOutfitNsfwCostume = Boolean(
+    effectiveNsfw && !usingCustomOutfit && !explicitFullNudeRequested && normalizedOutfitCostumeNsfw,
+  );
   const nsfwPresetCostume = effectiveNsfw
-    ? normalizeOcCostumeTier(selectedPresetOutfit.costumeNsfw || oc.costumeNsfw || '') ||
-      DEFAULT_COSTUME_NSFW
+    ? usingOutfitNsfwCostume
+      ? normalizedOutfitCostumeNsfw
+      : normalizeOcCostumeTier(oc.costumeNsfw || '') || DEFAULT_COSTUME_NSFW
     : '';
   const baseCostumeLine = usingCustomOutfit
     ? ensureTrailingComma(sanitizedCustomOutfit)
@@ -491,15 +504,26 @@ export function compileOcSelfiePrompt(params: {
       combinedActionCue,
     );
   if (effectiveNsfw && !usingCustomOutfit) {
-    let undressNegTerms =
-      shotPantyMode === 'panties'
-        ? NSFW_UNDRESS_NEG15_TERMS.replace(
-            /,\s*(?:skirt|panties|shorts|underwear)\b/gi,
-            '',
-          )
-        : shotPantyMode === 'aside'
-          ? NSFW_UNDRESS_NEG15_TERMS.replace(/,\s*(?:panties|underwear)\b/gi, '')
-          : NSFW_UNDRESS_NEG15_TERMS;
+    let undressNegTerms: string;
+    if (usingOutfitNsfwCostume) {
+      undressNegTerms =
+        shotPantyMode === 'panties' || shotPantyMode === 'aside'
+          ? NSFW_OUTFIT_EXPOSURE_NEG15_TERMS.replace(
+              /,\s*(?:panties\s+covering\s+pussy|underwear\s+covering\s+crotch)\b/gi,
+              '',
+            )
+          : NSFW_OUTFIT_EXPOSURE_NEG15_TERMS;
+    } else {
+      undressNegTerms =
+        shotPantyMode === 'panties'
+          ? NSFW_UNDRESS_NEG15_TERMS.replace(
+              /,\s*(?:skirt|panties|shorts|underwear)\b/gi,
+              '',
+            )
+          : shotPantyMode === 'aside'
+            ? NSFW_UNDRESS_NEG15_TERMS.replace(/,\s*(?:panties|underwear)\b/gi, '')
+            : NSFW_UNDRESS_NEG15_TERMS;
+    }
     if (intentionalCrotchHandPlay) {
       undressNegTerms = undressNegTerms.replace(
         /,\s*(?:covering\s+crotch|hands\s+covering\s+crotch)\b/gi,

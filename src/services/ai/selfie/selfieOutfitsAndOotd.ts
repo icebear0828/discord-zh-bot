@@ -62,6 +62,10 @@ export function resolveActiveOcProfile(
   };
 }
 
+export function getOutfitOotdPool(outfit: OcOutfitPreset): 'sfw' | 'nsfw' {
+  return outfit.ootdPool ?? (outfit.ootdEligible === false ? 'nsfw' : 'sfw');
+}
+
 export function listOcOutfits(oc: AiOcProfile): readonly OcOutfitPreset[] {
   if (oc.outfits && oc.outfits.length > 0) {
     return oc.outfits;
@@ -73,7 +77,6 @@ export function listOcOutfits(oc: AiOcProfile): readonly OcOutfitPreset[] {
       summaryZh: oc.visualSummaryZh,
       ootdEligible: true,
       ...(oc.bodyAnchors ? { bodyAnchors: oc.bodyAnchors } : {}),
-      ...(oc.costumeNsfw ? { costumeNsfw: oc.costumeNsfw } : {}),
       costumePortrait: oc.costumePortrait,
       costumeUpper: oc.costumeUpper,
       costumeFull: oc.costumeFull,
@@ -120,8 +123,9 @@ function resolveTimezoneDayNumber(nowMs: number, timezone = 'Asia/Shanghai'): nu
 }
 
 /**
- * Resolve the active daily OOTD outfit (deterministic per calendar day in `timezone`,
- * excluding `ootdEligible === false` hidden outfits unless explicitly locked via `outfitMode`).
+ * Resolve the active daily OOTD outfit (deterministic per calendar day in `timezone`).
+ * Supports three rotation modes (`ootd` SFW pool, `ootd_nsfw` NSFW pool, `ootd_all` full wardrobe)
+ * plus explicit single-outfit locking by outfit `id`.
  */
 export function resolveActiveOcOutfit(params: {
   oc: AiOcProfile;
@@ -133,13 +137,20 @@ export function resolveActiveOcOutfit(params: {
   const outfits = listOcOutfits(oc);
   const mode = selfieCfg?.outfitMode?.trim() || 'ootd';
 
-  if (mode !== 'ootd') {
+  let candidatePool: readonly OcOutfitPreset[];
+  if (mode === 'ootd') {
+    candidatePool = outfits.filter((o) => getOutfitOotdPool(o) === 'sfw');
+  } else if (mode === 'ootd_nsfw') {
+    candidatePool = outfits.filter((o) => getOutfitOotdPool(o) === 'nsfw');
+  } else if (mode === 'ootd_all') {
+    candidatePool = outfits;
+  } else {
     const locked = outfits.find((o) => o.id === mode);
     if (locked) return locked;
+    candidatePool = outfits.filter((o) => getOutfitOotdPool(o) === 'sfw');
   }
 
-  const eligible = outfits.filter((o) => o.ootdEligible !== false);
-  const pool = eligible.length > 0 ? eligible : outfits;
+  const pool = candidatePool.length > 0 ? candidatePool : outfits;
   const dayNumber = resolveTimezoneDayNumber(nowMs, timezone);
   const offset = Math.max(0, Math.trunc(selfieCfg?.ootdOffset ?? 0));
   const index = (((dayNumber + offset) % pool.length) + pool.length) % pool.length;
