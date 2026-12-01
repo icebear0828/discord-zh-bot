@@ -1009,4 +1009,91 @@ describe('OC selfie Slice 3: full-body default framing & deterministic hairless 
       }
     }
   });
+
+  it('strips hats/berets from outfit hairAccessory in NSFW shots unless explicitly requested, while preserving hairstyles and headbands', () => {
+    const strawHatOutfit: OcOutfitPreset = {
+      id: 'crimson_summer_resort',
+      name: '🌊 白纱金樱海风度假夏装',
+      summaryZh: '侧编发配宽檐草帽与夏装',
+      ootdEligible: true,
+      keywordsZh: ['夏装', '草帽'],
+      hairAccessory:
+        'loose side braid resting over right shoulder with tiny red camellia stud, wide-brimmed woven straw sun hat with trailing black-and-crimson ribbon,',
+      costumePortrait: 'crimson halter resort crop top,',
+      costumeUpper: 'crimson halter resort crop top, ruffled mini skirt,',
+      costumeFull: 'crimson halter resort crop top, ruffled mini skirt, sandals,',
+    };
+    const bunnyHeadbandOutfit: OcOutfitPreset = {
+      id: 'crimson_bunny_lounge',
+      name: '🐰 兔女郎',
+      summaryZh: '兔耳发箍',
+      ootdEligible: false,
+      hairAccessory: 'sleek high ponytail, plush black velvet bunny ears headband,',
+      costumePortrait: 'black bunny suit,',
+      costumeUpper: 'black bunny suit,',
+      costumeFull: 'black bunny suit, black pantyhose,',
+    };
+
+    // 1. SFW shot keeps the straw sun hat
+    const sfwCompiled = compileOcSelfiePrompt({
+      oc: TEST_OC,
+      activeOutfit: strawHatOutfit,
+      spec: { framing: 'upper', nsfw: false },
+      userContent: '发张自拍看看',
+      allowNsfw: true,
+    });
+    expect(sfwCompiled.charCaptions[0]?.char_caption).toContain('straw sun hat');
+    expect(sfwCompiled.charCaptions[0]?.char_caption).toContain('loose side braid');
+
+    // 2. NSFW shot strips the straw sun hat automatically but keeps the braid & camellia stud
+    const nsfwCompiled = compileOcSelfiePrompt({
+      oc: TEST_OC,
+      activeOutfit: strawHatOutfit,
+      spec: { framing: 'full', nsfw: true },
+      userContent: '来张涩图',
+      allowNsfw: true,
+    });
+    const nsfwCap = nsfwCompiled.charCaptions[0]?.char_caption ?? '';
+    expect(nsfwCap).not.toMatch(/\bstraw\b|\bhat\b/i);
+    expect(nsfwCap).toContain('loose side braid resting over right shoulder with tiny red camellia stud');
+
+    // 3. NSFW shot with explicit hat request keeps the straw sun hat
+    const nsfwWithHat = compileOcSelfiePrompt({
+      oc: TEST_OC,
+      activeOutfit: strawHatOutfit,
+      spec: { framing: 'full', nsfw: true },
+      userContent: '戴着草帽来张涩图',
+      allowNsfw: true,
+    });
+    expect(nsfwWithHat.charCaptions[0]?.char_caption).toContain('straw sun hat');
+
+    // 4. SFW shot with explicit hat removal strips the straw sun hat
+    const sfwRemoveHat = compileOcSelfiePrompt({
+      oc: TEST_OC,
+      activeOutfit: strawHatOutfit,
+      spec: { framing: 'upper', nsfw: false },
+      userContent: '摘掉草帽拍一张看看',
+      allowNsfw: true,
+    });
+    expect(sfwRemoveHat.charCaptions[0]?.char_caption).not.toMatch(/\bstraw\b|\bhat\b/i);
+
+    // 5. NSFW shot also strips wool beret, while keeping non-hat accessories like bunny ears headband
+    const nsfwBeret = compileOcSelfiePrompt({
+      oc: TEST_OC,
+      activeOutfit: URBAN_BERET_OUTFIT,
+      spec: { framing: 'full', nsfw: true },
+      userContent: '来张涩图',
+      allowNsfw: true,
+    });
+    expect(nsfwBeret.charCaptions[0]?.char_caption).not.toMatch(/\bberet\b/i);
+
+    const nsfwBunny = compileOcSelfiePrompt({
+      oc: TEST_OC,
+      activeOutfit: bunnyHeadbandOutfit,
+      spec: { framing: 'full', nsfw: true },
+      userContent: '来张涩图',
+      allowNsfw: true,
+    });
+    expect(nsfwBunny.charCaptions[0]?.char_caption).toContain('bunny ears headband');
+  });
 });

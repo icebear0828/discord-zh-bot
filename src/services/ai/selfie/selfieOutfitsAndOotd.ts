@@ -146,19 +146,38 @@ export function resolveActiveOcOutfit(params: {
   return pool[index]!;
 }
 
+const HEADWEAR_CLAUSE_RE =
+  /\b(?:straw\s+hat|sun\s+hat|straw\s+sun\s+hat|hat|beret|cap|bonnet|beanie|fedora|sunhat|baseball\s+cap|visor)\b/i;
+
+export function stripHeadwearFromHairAccessory(hairAccessory: string): string {
+  const kept = hairAccessory
+    .split(',')
+    .map((segment) => segment.trim())
+    .filter((segment) => segment.length > 0 && !HEADWEAR_CLAUSE_RE.test(segment));
+  return kept.length > 0 ? `${kept.join(', ')},` : '';
+}
+
 export function composeOcAppearanceForOutfit(
   oc: AiOcProfile,
   outfit?: OcOutfitPreset,
+  options?: { stripHeadwear?: boolean },
 ): string {
+  const sanitizeHair = (raw: string): string =>
+    options?.stripHeadwear ? stripHeadwearFromHairAccessory(raw) : raw;
+
   if (oc.baseAppearance) {
-    const hairPart = outfit?.hairAccessory?.trim()
+    const rawHairPart = outfit?.hairAccessory?.trim()
       ? outfit.hairAccessory.trim()
       : (oc.defaultHairAccessory?.trim() ?? '');
+    const hairPart = rawHairPart ? sanitizeHair(rawHairPart) : '';
     const combined = hairPart ? `${oc.baseAppearance} ${hairPart}` : oc.baseAppearance;
     return normalizeOcAppearance(combined);
   }
   if (outfit?.hairAccessory?.trim()) {
-    return normalizeOcAppearance(`${oc.appearance} ${outfit.hairAccessory.trim()}`);
+    const hairPart = sanitizeHair(outfit.hairAccessory.trim());
+    return hairPart
+      ? normalizeOcAppearance(`${oc.appearance} ${hairPart}`)
+      : normalizeOcAppearance(oc.appearance);
   }
   return oc.appearance;
 }

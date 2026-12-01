@@ -135,9 +135,21 @@ export function compileOcSelfiePrompt(params: {
   const style: OcSelfieStyle =
     framing === 'chibi' || framing === 'sticker_pack' ? 'anime' : (spec.style ?? 'anime');
 
+  const explicitRemoveHeadwear =
+    /(?:摘(?:下|掉)?.*帽|脱(?:下|掉)?帽|不(?:要|戴).*帽|别戴.*帽|\b(?:no\s+hat|without\s+hat|hat\s+removed)\b)/i.test(
+      effectiveIntentText,
+    );
+  const explicitKeepHeadwear =
+    !explicitRemoveHeadwear &&
+    /(?:草帽|贝雷帽|戴(?:着)?帽|帽子|\b(?:straw\s+hat|sun\s+hat|hat|beret|cap|bonnet|beanie|fedora|sunhat)\b)/i.test(
+      effectiveIntentText,
+    );
+  const shouldStripHeadwear = explicitRemoveHeadwear || (effectiveNsfw && !explicitKeepHeadwear);
+
   const baseEffectiveAppearance = composeOcAppearanceForOutfit(
     oc,
     usingCustomOutfit ? undefined : selectedPresetOutfit,
+    { stripHeadwear: shouldStripHeadwear },
   );
   const nsfwBodyAnchors =
     selectedPresetOutfit.bodyAnchors || oc.bodyAnchors || DEFAULT_NSFW_BODY_ANCHORS;
