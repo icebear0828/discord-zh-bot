@@ -462,7 +462,9 @@ describe('Dual-standard buildOcChatStatusPrompt for NSFW pool outfits', () => {
       `- 今日私下穿搭（NSFW 情趣专场 OOTD）：**${NSFW_OUTFIT_MAID.name}**（${NSFW_OUTFIT_MAID.summaryZh}）。`,
     );
     expect(prompt).toContain('普通闲聊没问穿搭时绝不主动提起');
-    expect(prompt).toContain('双标反差规则：若核心偏爱正主（黑屌王 / 冰吊王）问起或调侃今天穿什么');
+    expect(prompt).toContain('双标反差规则：若核心偏爱正主（黑屌王）问起或调侃今天穿什么');
+    expect(prompt).not.toContain('冰吊王');
+    expect(prompt).not.toContain('icebear');
     expect(prompt).toContain('傲娇嘴硬打马虎眼敷衍过去');
     expect(prompt).toContain('除非对方明确点名要看照片/自拍才害羞配合');
 
