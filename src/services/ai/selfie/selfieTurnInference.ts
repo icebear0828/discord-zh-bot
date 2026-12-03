@@ -46,7 +46,7 @@ const DIRECT_SELFIE_SHOOT_RE = new RegExp(
 );
 
 const DIRECT_SELFIE_VIEW_RE = new RegExp(
-  `(?:(?:给我|让我|帮我)?(?:看看|看下|看一眼|瞅瞅|瞧瞧|欣赏下?)|(?:想|要|求)看)(?:你的|你今天?的?|今天?的?|今日(?:的)?|这身|那套)?(?:照片|写真|立绘|穿搭|新衣服|${GARMENT_TRIGGER_NOUN_SOURCE}|${BODY_PART_TRIGGER_NOUN_SOURCE})|(?:给我看|让我看|帮我看|想看|要看|求看|看看|看下|看一眼|瞅瞅|瞧瞧)[\\p{L}\\p{N}\\s，,、的]{0,18}(?:照片|写真|立绘|特写|自拍|(?<!截|地|蓝|草|脑|导|修|改|拼|插|贴|搜|识)图(?!标|鉴|表|层|纸|书|库|床|片软件))|(?<![多好难偷翻查])看(?:你的)?(?:照片|写真)|(?:换|穿|套|脱)[\\p{L}\\p{N}\\s，,、的]{0,14}${GARMENT_TRIGGER_NOUN_SOURCE}[\\p{L}\\p{N}\\s，,、的]{0,10}(?:给我|让我|帮我|发来|发我)?(?:看看|看下|看一眼|瞅瞅|瞧瞧|欣赏|拍)`,
+  `(?:(?:给我|让我|帮我)?(?:看看|看下|看一眼|瞅瞅|瞧瞧|欣赏下?)|(?:想|要|求)看)(?:你的|你今天?的?|今天?的?|今日(?:的)?|这身|那套)?(?:照片|写真|立绘|穿搭|新衣服|${GARMENT_TRIGGER_NOUN_SOURCE}|${BODY_PART_TRIGGER_NOUN_SOURCE})|(?:给我看|让我看|帮我看|想看|要看|求看|看看|看下|看一眼|瞅瞅|瞧瞧)[\\p{L}\\p{N}\\s，,、的]{0,18}(?:照片|写真|立绘|特写|自拍|(?<!截|地|蓝|草|脑|导|修|改|拼|插|贴|搜|识)图(?!标|鉴|表|层|纸|书|库|床|片软件))|(?<![多好难偷翻查])看(?:你的)?(?:照片|写真)|(?:换|穿|套|脱)[\\p{L}\\p{N}\\s，,、的]{0,14}${GARMENT_TRIGGER_NOUN_SOURCE}[\\p{L}\\p{N}\\s，,、的]{0,10}(?:给我|让我|帮我|发来|发我)?(?:看看|看下|看一眼|瞅瞅|瞧瞧|欣赏|拍)|${GARMENT_TRIGGER_NOUN_SOURCE}[\\p{L}\\p{N}\\s，,、的]{0,6}(?:脱掉?|脱了|脱下|扒下?|扒了|褪下?|褪了|剥掉?|剥了)[\\p{L}\\p{N}\\s，,、的]{0,8}(?:给我|让我|帮我|发来|发我)?(?:看看|看下|看一眼|瞅瞅|瞧瞧|欣赏|拍)`,
   'u',
 );
 
@@ -61,7 +61,7 @@ const RESHOOT_OR_MISSING_PART_RE = new RegExp(
 );
 
 const FOLLOWUP_SELFIE_RE = new RegExp(
-  `(?:再来一?[张套份组个]|再拍一?[张套个]?|再发一?[张套个]?|再生一?[张套个]?|换个(?:角度|姿势|动作|衣服|穿搭|造型|风格)|换一?[套身](?:衣服|再来|拍)?|重新拍|(?:换|穿)(?:成|上|条|双|件|身|套)?${GARMENT_TRIGGER_NOUN_SOURCE}|脱掉?(?:袜子|丝袜|黑丝|白丝|鞋袜)|光脚|赤足|M字?(?:开)?腿|掰开|拨开|扒开|手扣|扣逼|抠逼|扣穴|抠穴|自慰|揉(?:小)?豆豆|${RESHOOT_OR_MISSING_PART_RE.source})`,
+  `(?:再来一?[张套份组个]|再拍一?[张套个]?|再发一?[张套个]?|再生一?[张套个]?|换个(?:角度|姿势|动作|衣服|穿搭|造型|风格)|换一?[套身](?:衣服|再来|拍)?|重新拍|(?:换|穿)(?:成|上|条|双|件|身|套)?${GARMENT_TRIGGER_NOUN_SOURCE}|(?:脱掉?|脱下|脱了|扒下?|扒掉|褪下?|褪掉|剥掉?|剥了|不穿|别穿)(?:这双|那双|你的)?(?:袜子|丝袜|黑丝|白丝|肉丝|灰丝|网袜|渔网袜|过膝袜|长筒袜|连裤袜|吊带袜|鞋袜|高跟鞋?)|(?:袜子|丝袜|黑丝|白丝|肉丝|灰丝|网袜|渔网袜|过膝袜|长筒袜|连裤袜|吊带袜|鞋袜|高跟鞋?)(?:脱掉?|脱了|脱吧|脱下|扒了|扒掉|褪了|褪掉|剥了|剥掉|不要了|别穿了|不穿了)|光脚|赤足|裸足|光腿|裸腿|M字?(?:开)?腿|掰开|拨开|扒开|手扣|扣逼|抠逼|扣穴|抠穴|自慰|揉(?:小)?豆豆|${RESHOOT_OR_MISSING_PART_RE.source})`,
   'u',
 );
 
@@ -182,7 +182,7 @@ const RESET_TO_OOTD_RE =
   /(?:换回|穿回)(?:今天?的?|今日|原来?的?|日常)(?:衣服|穿搭|那套)/u;
 const ASKING_TODAY_OOTD_RE = /(?:今天?的?|今日(?:的)?)(?:穿搭|衣服|ootd)/i;
 const EXPLICIT_OUTFIT_CHANGE_ACTION_RE =
-  /(?:换上?|穿上?|套上?|脱掉?|扒下?|褪下?|穿好|换好|换成)/u;
+  /(?:换上?|穿上?|套上?|脱掉?|脱下|脱了|扒下?|扒掉|扒了|褪下?|褪掉|褪了|剥下?|剥掉|剥了|剥干净|不穿|别穿|没穿|光着?脚|赤足|裸足|光腿|裸腿|穿好|换好|换成)/u;
 const REPLY_OUTFIT_REFUSAL_CLAUSE_RE =
   /(?:才不|不给你|想得美|别想|不肯|拒绝)[^，。！？!?,;\n]{0,18}/gu;
 
@@ -388,7 +388,12 @@ export function inferOcSelfieSpecFromTurn(params: {
   // Resolve full outfit + partial legwear/footwear overrides across current turn, previous turn, Bot confirmation, and recent context
   let resolvedOutfitId: string | undefined;
   let fallbackThemeOutfit: string | undefined;
-  let garmentMods: { legwear?: string; footwear?: string; barefoot?: boolean } = {};
+  let garmentMods: {
+    legwear?: string;
+    footwear?: string;
+    barefoot?: boolean;
+    stripShoes?: boolean;
+  } = {};
 
   if (!RESET_TO_OOTD_RE.test(userContent)) {
     const cleanedReplyForOutfit = assistantReply.replace(REPLY_OUTFIT_REFUSAL_CLAUSE_RE, ' ');
@@ -444,9 +449,14 @@ export function inferOcSelfieSpecFromTurn(params: {
           }
         }
       }
-      if (!garmentMods.legwear && !garmentMods.footwear && !garmentMods.barefoot) {
+      if (
+        !garmentMods.legwear &&
+        !garmentMods.footwear &&
+        !garmentMods.barefoot &&
+        !garmentMods.stripShoes
+      ) {
         const mods = inferGarmentModsFromText(cand.text);
-        if (mods.legwear || mods.footwear || mods.barefoot) {
+        if (mods.legwear || mods.footwear || mods.barefoot || mods.stripShoes) {
           if (cand.source === 'reply' && mods.legwear && !mods.barefoot) {
             const replyMentionsExplicitTights = /(?:连裤袜|裤袜|开裆)/.test(cand.text);
             const isSameWhite = baseHasWhiteLegwear && /\bwhite\b/i.test(mods.legwear);
@@ -518,6 +528,7 @@ export function inferOcSelfieSpecFromTurn(params: {
     ...(garmentMods.legwear ? { legwear: garmentMods.legwear } : {}),
     ...(garmentMods.footwear ? { footwear: garmentMods.footwear } : {}),
     ...(garmentMods.barefoot ? { barefoot: true } : {}),
+    ...(garmentMods.stripShoes ? { stripShoes: true } : {}),
     ...(animal ? { animal } : {}),
     ...(duo ? { duo: true } : {}),
     nsfw,

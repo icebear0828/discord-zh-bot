@@ -545,6 +545,13 @@ export function compileOcSelfiePrompt(params: {
   } else if (style === 'nihonga') {
     neg12Terms.push('glossy 3d shading, modern background');
   }
+  if (framing !== 'portrait' && framing !== 'chibi' && framing !== 'sticker_pack') {
+    if (effectiveGarmentMods.barefoot) {
+      neg12Terms.push('pantyhose, stockings, tights, thighhighs, socks, shoes, boots');
+    } else if (effectiveGarmentMods.stripShoes) {
+      neg12Terms.push('shoes, boots, high heels');
+    }
+  }
 
   const useVerifiedArtistEngine =
     style === 'anime' && framing !== 'chibi' && framing !== 'sticker_pack';
@@ -568,11 +575,27 @@ export function compileOcSelfiePrompt(params: {
       })
     : undefined;
 
+  const dedupeNegChunkTerms = (chunks: readonly string[]): string => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const chunk of chunks) {
+      for (const raw of chunk.split(',')) {
+        const term = raw.trim();
+        if (!term) continue;
+        const key = term.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(term);
+      }
+    }
+    return out.join(', ');
+  };
+
   if (neg15Terms.length > 0) {
-    negBlocks.push(`-1.5::${neg15Terms.join(', ')}::`);
+    negBlocks.push(`-1.5::${dedupeNegChunkTerms(neg15Terms)}::`);
   }
   if (neg12Terms.length > 0) {
-    negBlocks.push(`-1.2::${neg12Terms.join(', ')}::`);
+    negBlocks.push(`-1.2::${dedupeNegChunkTerms(neg12Terms)}::`);
   }
   if (autoStyleSpec?.tailGuard) {
     negBlocks.push(autoStyleSpec.tailGuard);

@@ -294,8 +294,38 @@ interface LegwearPatternRule {
 
 const HYPOTHETICAL_CLAUSE_RE =
   /(?:说不定|等会儿|待会儿|如果|要是|下次|改天)[^，。！？!?,;\n]{0,18}/gu;
-const NEGATED_WEAR_CLAUSE_RE =
-  /(?:才不穿|不给你穿|才不换|不给你换|不想穿|别穿|没穿)[^，。！？!?,;\n]{0,14}/gu;
+const REFUSAL_WEAR_CLAUSE_RE =
+  /(?:才不穿|不给你穿|才不换|不给你换|不想穿|拒绝穿)[^，。！？!?,;\n]{0,14}/gu;
+
+const BAREFOOT_LEGWEAR_TAGS = 'bare legs, barefoot, no socks, no shoes';
+
+const LEGWEAR_NOUN_SOURCE =
+  '(?:(?:撕破|撕开|扯破|扯开|破洞|战损|开裆|超薄|油亮|吊带|蝴蝶结|黑色?|白色?|肉色|裸色|灰色?|酒红)?(?:黑丝(?:连裤袜|大腿袜|过膝袜|吊袜带)?|白丝(?:连裤袜|大腿袜|过膝袜|长筒袜|吊袜带|袜)?|黑色(?:丝袜|连裤袜|过膝袜|长筒袜)|白色(?:丝袜|连裤袜|过膝袜|长筒袜)|肉色丝袜|裸色丝袜|肉丝|灰色丝袜|灰丝|渔网袜|黑网袜|网袜|丝袜|连裤袜|裤袜|过膝袜|大腿袜|长筒袜|白及膝袜|及膝袜|吊带袜|小腿袜|棉袜|袜子|鞋袜))';
+
+const OTHER_GARMENT_OBJECT_SOURCE =
+  '(?:衣服?|外套|上衣|衬衫|毛衣|裙子?|短裙|裤子?|短裤|内衣|内裤|胖次|胸罩|比基尼|鞋|靴)';
+
+const LEGWEAR_REMOVAL_RES: readonly RegExp[] = [
+  // Verb-before-noun removal / absence: 脱黑丝 / 脱掉破洞黑丝 / 彻底剥干净黑丝 / 没了黑丝 / 别穿黑丝 / 不穿黑丝 / 没穿袜子
+  new RegExp(
+    `(?<!别|不要|不用|不必|不许|不准|不能|没|未)(?:脱掉?|脱下|脱了|脱光|脱去|脱干净|扒下?|扒掉|扒了|褪下?|褪掉|褪去|褪了|褪到底|剥下?|剥掉|剥了|剥离|剥干净|摘下?|摘掉|扔掉|不要(?!脱|扒|褪|剥|摘|扔)穿?|不穿|别穿|没穿|没了|没有(?!脱|扒|褪|剥|摘|扔))[^，。！？!?,;；\\n穿换套配留再又]{0,16}?${LEGWEAR_NOUN_SOURCE}`,
+    'gu',
+  ),
+  // Noun-before-verb (topic-comment / 把-construction) removal / absence:
+  // 黑丝脱了吧 / 把黑丝脱了 / 把黑丝完完全全脱干净啦 / 把破洞黑丝从我腿上剥掉 / 破洞黑丝往下卷 / 连一丝黑丝都没剩
+  new RegExp(
+    `(?:(?:把|将)[^，。！？!?,;；\\n]{0,20}?)?${LEGWEAR_NOUN_SOURCE}[^，。！？!?,;；\\n穿换套配留鞋靴裙衣裤衫]{0,14}?(?:(?<!别|不要|不用|不必|不许|不准|不能|不|没|未)(?:(?:脱|扒|褪|剥|摘|扔)(?!不|(?:掉|了|下)?${OTHER_GARMENT_OBJECT_SOURCE})(?:掉|下(?:来|去)?|了|吧|啦|光|去|干净|离|到底|一边|一旁|开){0,2}|往下(?:卷|褪|扒|脱|拉)|扯(?:下来|掉))|不要了|不用穿了?|别穿了?|不穿了?|没穿|都没(?:剩|留|有|了)|全没了?|没剩|没留)`,
+    'gu',
+  ),
+  // Complaint that stockings are still on: 怎么还穿着黑丝 / 黑丝怎么还没脱
+  new RegExp(
+    `(?:怎么|咋|为啥|为什么)[^，。！？!?,;；\\n]{0,8}(?:还|又)?(?:穿着|留着|没脱|没剥|没扒)[^，。！？!?,;；\\n穿换套配]{0,10}${LEGWEAR_NOUN_SOURCE}|${LEGWEAR_NOUN_SOURCE}[^，。！？!?,;；\\n穿换套配]{0,6}(?:怎么|咋|为啥|为什么)[^，。！？!?,;；\\n]{0,4}(?:还|又)?(?:没脱|没剥|没扒|穿着)`,
+    'gu',
+  ),
+];
+
+const EXPLICIT_BARE_LEGS_FEET_RE =
+  /(?:光着?脚丫?|赤足|裸足|光着?腿(?!神器)|裸腿|赤裸(?:光滑的)?(?:玉腿|长腿|双腿))/gu;
 
 const LEGWEAR_RULES: readonly LegwearPatternRule[] = [
   {
@@ -306,12 +336,12 @@ const LEGWEAR_RULES: readonly LegwearPatternRule[] = [
   },
   {
     regex:
-      /(?<!脱掉?|扒下?|褪下?|不穿|不要)(?:吊带黑丝|黑丝吊袜带|黑丝大腿袜|黑丝过膝袜|黑色过膝袜|黑色长筒袜)/gu,
+      /(?:吊带黑丝|黑丝吊袜带|黑丝大腿袜|黑丝过膝袜|黑色过膝袜|黑色长筒袜)/gu,
     legwear: 'sheer black lace-top thighhigh stockings, garter straps',
     barefoot: false,
   },
   {
-    regex: /(?<!脱掉?|扒下?|褪下?|不穿|不要)(?:超薄黑丝|油亮黑丝|黑丝连裤袜|黑色丝袜|黑色连裤袜|黑丝)/gu,
+    regex: /(?:超薄黑丝|油亮黑丝|黑丝连裤袜|黑色丝袜|黑色连裤袜|黑丝)/gu,
     legwear: 'sheer black pantyhose, black nylon tights',
     barefoot: false,
   },
@@ -323,27 +353,27 @@ const LEGWEAR_RULES: readonly LegwearPatternRule[] = [
   },
   {
     regex:
-      /(?<!脱掉?|扒下?|褪下?|不穿|不要)(?:吊带白丝|白丝吊袜带|蝴蝶结白丝(?:袜)?|白丝大腿袜|白丝过膝袜|白色过膝袜|白色长筒袜|白丝长筒袜|白及膝袜)/gu,
+      /(?:吊带白丝|白丝吊袜带|蝴蝶结白丝(?:袜)?|白丝大腿袜|白丝过膝袜|白色过膝袜|白色长筒袜|白丝长筒袜|白及膝袜)/gu,
     legwear: 'sheer white lace-top thighhigh stockings',
     barefoot: false,
   },
   {
-    regex: /(?<!脱掉?|扒下?|褪下?|不穿|不要)(?:超薄白丝|白丝连裤袜|白色丝袜|白色连裤袜|白丝)/gu,
+    regex: /(?:超薄白丝|白丝连裤袜|白色丝袜|白色连裤袜|白丝)/gu,
     legwear: 'sheer white pantyhose',
     barefoot: false,
   },
   {
-    regex: /(?<!脱掉?|扒下?|褪下?|不穿|不要)(?:肉色丝袜|裸色丝袜|肉丝)/gu,
+    regex: /(?:肉色丝袜|裸色丝袜|肉丝)/gu,
     legwear: 'sheer nude pantyhose, skin-tone nylon tights',
     barefoot: false,
   },
   {
-    regex: /(?<!脱掉?|扒下?|褪下?|不穿|不要)(?:灰色丝袜|灰丝)/gu,
+    regex: /(?:灰色丝袜|灰丝)/gu,
     legwear: 'sheer grey pantyhose, grey tights',
     barefoot: false,
   },
   {
-    regex: /(?<!脱掉?|扒下?|褪下?|不穿|不要)(?:渔网袜|黑网袜|网袜)/gu,
+    regex: /(?:渔网袜|黑网袜|网袜)/gu,
     legwear: 'black fishnet pantyhose, fishnet stockings',
     barefoot: false,
   },
@@ -352,27 +382,75 @@ const LEGWEAR_RULES: readonly LegwearPatternRule[] = [
     legwear: 'sheer black pantyhose, black nylon tights',
     barefoot: false,
   },
-  {
-    regex:
-      /(?:光着?脚丫?|赤足|裸足|(?:脱掉?|扒下?|褪下?|褪到底|不穿)(?:这双|那双|你的|刚穿好的)?(?:黑丝|白丝|肉丝|灰丝|网袜|丝袜|过膝袜|长筒袜|连裤袜|袜子|鞋袜)|(?:把|将)[\p{L}]{0,6}(?:黑丝|白丝|肉丝|灰丝|网袜|丝袜|过膝袜|长筒袜|连裤袜|袜子|鞋袜)(?:脱掉?|扒下?|褪下?|褪到底))/gu,
-    legwear: 'bare legs, barefoot, no socks, no shoes',
-    barefoot: true,
-  },
 ];
+
+const FOOTWEAR_REMOVAL_RES: readonly RegExp[] = [
+  /(?<!别|不要|不用|不必|不许|不准|不能|没|未)(?:脱掉?|脱下|脱了|剥掉?|踢掉|甩掉|不要(?!脱|扒|褪|剥|摘|扔)穿?|不穿|别穿|没穿)[^，。！？!?,;；\n穿换套配留再又]{0,8}?(?:白高跟|黑高跟|细高跟|高跟鞋?|靴子?|短靴|长靴|皮鞋|鞋子?)/gu,
+  /(?:(?:把|将)[^，。！？!?,;；\n]{0,8}?)?(?:白高跟|黑高跟|细高跟|高跟鞋?|靴子?|短靴|长靴|皮鞋|鞋子?)[^，。！？!?,;；\n穿换套配留]{0,8}?(?:(?<!别|不要|不用|不必|不许|不准|不能|不|没|未)(?:(?:脱|剥|踢|甩|扔)(?!不)(?:掉|下(?:来|去)?|了|吧|啦|光|一边|一旁){0,2})|不要了|不用穿了?|别穿了?|不穿了?|没穿)/gu,
+];
+
+const FOOTWEAR_WEAR_RULES: readonly { regex: RegExp; footwear: string }[] = [
+  { regex: /白高跟/gu, footwear: 'glossy white stiletto high heels' },
+  { regex: /黑高跟|细高跟|高跟鞋/gu, footwear: 'glossy black stiletto high heels' },
+];
+
+function maskRegexSpans(
+  input: string,
+  regexes: readonly RegExp[],
+): { masked: string; maxEndIdx: number } {
+  let maxEndIdx = -1;
+  let current = input;
+  for (const regex of regexes) {
+    regex.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = regex.exec(current)) !== null) {
+      if (m[0].length === 0) {
+        regex.lastIndex += 1;
+        continue;
+      }
+      const endIdx = m.index + m[0].length;
+      if (endIdx > maxEndIdx) {
+        maxEndIdx = endIdx;
+      }
+      // Replace by UTF-16 code-unit length so subsequent indices remain aligned
+      const start = m.index;
+      current = `${current.slice(0, start)}${' '.repeat(m[0].length)}${current.slice(endIdx)}`;
+    }
+  }
+  return { masked: current, maxEndIdx };
+}
 
 export function inferGarmentModsFromText(rawText: string): InferredGarmentMods {
   const cleaned = rawText
     .replace(HYPOTHETICAL_CLAUSE_RE, ' ')
-    .replace(NEGATED_WEAR_CLAUSE_RE, ' ')
+    .replace(REFUSAL_WEAR_CLAUSE_RE, ' ')
     .trim();
   if (!cleaned) return {};
 
-  let bestEndIdx = -1;
-  let chosen: { legwear: string; barefoot: boolean } | undefined;
+  // 1. Detect & mask legwear removal / absence clauses BEFORE positive rules so
+  //    nouns inside "黑丝脱了吧" / "把破洞黑丝剥掉" / "连一丝黑丝都没剩" cannot fire positive rules.
+  const { masked: maskedLegwearText, maxEndIdx: removalEndIdx } = maskRegexSpans(
+    cleaned,
+    LEGWEAR_REMOVAL_RES,
+  );
+  let bestEndIdx = removalEndIdx;
+  let chosen: { legwear: string; barefoot: boolean } | undefined =
+    removalEndIdx >= 0 ? { legwear: BAREFOOT_LEGWEAR_TAGS, barefoot: true } : undefined;
+
+  EXPLICIT_BARE_LEGS_FEET_RE.lastIndex = 0;
+  let bareMatch: RegExpExecArray | null;
+  while ((bareMatch = EXPLICIT_BARE_LEGS_FEET_RE.exec(maskedLegwearText)) !== null) {
+    const endIdx = bareMatch.index + bareMatch[0].length;
+    if (endIdx > bestEndIdx) {
+      bestEndIdx = endIdx;
+      chosen = { legwear: BAREFOOT_LEGWEAR_TAGS, barefoot: true };
+    }
+  }
+
   for (const rule of LEGWEAR_RULES) {
     rule.regex.lastIndex = 0;
     let m: RegExpExecArray | null;
-    while ((m = rule.regex.exec(cleaned)) !== null) {
+    while ((m = rule.regex.exec(maskedLegwearText)) !== null) {
       const endIdx = m.index + m[0].length;
       if (endIdx > bestEndIdx) {
         bestEndIdx = endIdx;
@@ -382,27 +460,44 @@ export function inferGarmentModsFromText(rawText: string): InferredGarmentMods {
   }
 
   let footwear: string | undefined;
+  let stripShoes = false;
   if (!chosen?.barefoot) {
-    if (/(?<!脱掉?|不穿|不要)(?:白高跟)/u.test(cleaned)) {
-      footwear = 'glossy white stiletto high heels';
-    } else if (/(?<!脱掉?|不穿|不要)(?:黑高跟|细高跟|高跟鞋)/u.test(cleaned)) {
-      footwear = 'glossy black stiletto high heels';
+    const { masked: maskedFootwearText, maxEndIdx: footwearRemovalEndIdx } = maskRegexSpans(
+      cleaned,
+      FOOTWEAR_REMOVAL_RES,
+    );
+    let bestFootwearEndIdx = footwearRemovalEndIdx;
+    if (footwearRemovalEndIdx >= 0) {
+      stripShoes = true;
+    }
+    for (const rule of FOOTWEAR_WEAR_RULES) {
+      rule.regex.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = rule.regex.exec(maskedFootwearText)) !== null) {
+        const endIdx = m.index + m[0].length;
+        if (endIdx > bestFootwearEndIdx) {
+          bestFootwearEndIdx = endIdx;
+          footwear = rule.footwear;
+          stripShoes = false;
+        }
+      }
     }
   }
 
   return {
     ...(chosen ? { legwear: chosen.legwear, barefoot: chosen.barefoot } : {}),
     ...(footwear ? { footwear } : {}),
+    ...(stripShoes ? { stripShoes: true } : {}),
   };
 }
 
 const EXISTING_LEGWEAR_TAG_RE =
-  /\b(?:thighhighs?|thigh-high\s+socks?|knee-high\s+socks?|over-the-knee\s+(?:[\w-]+\s+)*socks?|ankle\s+socks?|lounge\s+socks?|tabi\s+socks?|socks?|stockings?|pantyhose|tights|legwear|garter\s+straps?|garter\s+belt|bare\s+legs?|no\s+socks?|vertical\s+diamond\s+motif\s+along\s+shins)\b/i;
+  /\b(?:thighhighs?|thigh-high\s+socks?|knee-high\s+socks?|over-the-knee\s+(?:[\w-]+\s+)*socks?|ankle\s+socks?|lounge\s+socks?|tabi\s+socks?|socks?|stockings?|pantyhose|tights|legwear|garter\s+straps?|garter\s+belt|bare\s+(?:[\w-]+\s+){0,2}legs?|no\s+socks?|vertical\s+diamond\s+motif\s+along\s+shins)\b/i;
 
 const EXISTING_FOOTWEAR_TAG_RE =
-  /\b(?:boots?|shoes?|loafers?|sandals?|pumps?|heels?|mary\s+janes?|sneakers?|slippers?|bare\s+feet|bare\s+indoor\s+feet|barefoot|no\s+shoes?)\b/i;
+  /\b(?:boots?|shoes?|loafers?|sandals?|pumps?|heels?|mary\s+janes?|sneakers?|slippers?|bare\s+(?:[\w-]+\s+){0,2}feet|barefoot|no\s+shoes?)\b/i;
 
-const BARE_FOOT_ONLY_TAG_RE = /\b(?:bare\s+feet|bare\s+indoor\s+feet|barefoot)\b/i;
+const BARE_FOOT_ONLY_TAG_RE = /\b(?:bare\s+(?:[\w-]+\s+){0,2}feet|barefoot)\b/i;
 
 export function applyGarmentModsToCostume(
   costumeLine: string,
@@ -447,10 +542,10 @@ export function applyGarmentModsToCostume(
   return ensureTrailingComma(bodyTags.join(', '));
 }
 
-const GUARD_LEGWEAR_CONFLICT_RE =
-  /\b(?:thighhighs?|stockings?|tights|pantyhose|legwear|socks?|bare\s+legs?|bare\s+feet|barefoot)\b/i;
-const GUARD_FOOTWEAR_CONFLICT_RE =
-  /\b(?:shoes?|boots?|heels?|loafers?|sandals?|pumps?|bare\s+feet|barefoot)\b/i;
+const GUARD_WEARING_LEGWEAR_RE = /\b(?:thighhighs?|stockings?|tights|pantyhose|legwear|socks?)\b/i;
+const GUARD_BARE_LEGWEAR_RE =
+  /\b(?:bare\s+(?:[\w-]+\s+){0,2}legs?|bare\s+(?:[\w-]+\s+){0,2}feet|barefoot)\b/i;
+const GUARD_WEARING_FOOTWEAR_RE = /\b(?:shoes?|boots?|heels?|loafers?|sandals?|pumps?)\b/i;
 
 export function filterConflictingGarmentGuardTerms(
   terms: string,
@@ -464,10 +559,9 @@ export function filterConflictingGarmentGuardTerms(
     .map((t) => t.trim())
     .filter((t) => {
       if (!t) return false;
-      if ((mods.legwear || mods.barefoot) && GUARD_LEGWEAR_CONFLICT_RE.test(t)) return false;
-      if ((mods.footwear || mods.barefoot || mods.stripShoes) && GUARD_FOOTWEAR_CONFLICT_RE.test(t)) {
-        return false;
-      }
+      if (mods.barefoot && GUARD_BARE_LEGWEAR_RE.test(t)) return false;
+      if (mods.legwear && !mods.barefoot && GUARD_WEARING_LEGWEAR_RE.test(t)) return false;
+      if (mods.footwear && !mods.barefoot && GUARD_WEARING_FOOTWEAR_RE.test(t)) return false;
       return true;
     });
   return kept.join(', ');
