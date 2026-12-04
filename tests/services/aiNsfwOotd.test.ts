@@ -503,6 +503,16 @@ describe('Dual-standard buildOcChatStatusPrompt for NSFW pool outfits', () => {
     );
     expect(ordinaryPrompt).toContain('普通闲聊、插科打诨或对方没聊到穿搭时绝不主动提起衣服或配饰');
     expect(ordinaryPrompt).not.toContain('NSFW 情趣专场');
+
+    const blockedNsfwPrompt = buildOcChatStatusPrompt({
+      oc: MIXED_WARDROBE_OC,
+      activeOutfit: SFW_OUTFIT_1,
+      photoRequested: false,
+      autoChannelMode: false,
+      blockedNsfwInNormalChannel: true,
+    });
+    expect(blockedNsfwPrompt).toContain('当前为普通公共频道，系统已拦截露骨私密部位出图');
+    expect(blockedNsfwPrompt).toContain('严禁在回复中答应');
     expect(ordinaryPrompt).not.toContain('双标反差规则');
 
     const autoPrompt = buildOcChatStatusPrompt({

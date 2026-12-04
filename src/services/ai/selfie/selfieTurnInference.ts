@@ -551,8 +551,15 @@ export function buildOcChatStatusPrompt(params: {
   activeOutfit?: OcOutfitPreset;
   photoRequested?: boolean;
   autoChannelMode?: boolean;
+  blockedNsfwInNormalChannel?: boolean;
 }): string {
-  const { oc, activeOutfit, photoRequested = false, autoChannelMode = false } = params;
+  const {
+    oc,
+    activeOutfit,
+    photoRequested = false,
+    autoChannelMode = false,
+    blockedNsfwInNormalChannel = false,
+  } = params;
   const outfits = listOcOutfits(oc);
   const currentOutfit = activeOutfit ?? outfits[0]!;
   const coreAppearanceText = oc.baseAppearanceZh ?? oc.visualSummaryZh;
@@ -572,6 +579,10 @@ export function buildOcChatStatusPrompt(params: {
   if (photoRequested) {
     lines.push(
       '- 当前群友想看你的随手自拍或表情（相机快门已就绪）：请按你的人设与对该群友的态度自然回复 1~3 句中文（愿意配合就自然答应，拒绝或只肯单人出镜不肯双人同框就直接口头表明；无需在正文输出任何英文提示词或生图标签）。',
+    );
+  } else if (blockedNsfwInNormalChannel) {
+    lines.push(
+      '- 当前为普通公共频道，系统已拦截露骨私密部位出图（本轮绝不会附带任何图片附件）：请按人设直接调侃、回怼或拒绝当众发这种私密照，严禁在回复中答应“给你看/拍给你看”或伪造 `[图片]` 占位符。',
     );
   } else if (!autoChannelMode) {
     lines.push(

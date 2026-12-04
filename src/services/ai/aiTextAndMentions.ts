@@ -175,6 +175,7 @@ export function cleanAiOutput(
   out = out.replace(/\[VOICE:[^\]]*\]/gi, '');
   out = out.replace(/\[IMAGE:[^\]]*\]/gi, '');
   out = out.replace(/\[USAGE:\{[^\]]*\}\]/gi, '');
+  out = out.replace(/\[(?:图片|照片|自拍|表情包|语音)\]/g, '');
   out = stripLeadingSpeakerPrefix(out, personaName);
   if (regexRules && regexRules.length > 0) {
     out = applyAiRegexRules(out, regexRules, 'output', { preserveCodeBlocks: true });

@@ -176,6 +176,7 @@ export async function generateAiReplyOp(
         activeOutfit,
         photoRequested,
         autoChannelMode: isAutoSelfieChannel && !isSelfieNegated(rawUserText),
+        blockedNsfwInNormalChannel: blockedNsfwSelfieInNormalChannel,
       })
     : null;
 

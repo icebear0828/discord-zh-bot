@@ -370,7 +370,7 @@ describe('aiService helpers & AiMemoryRepo', () => {
       cleanAiOutput('[2026-1204 10:48] 哟，养胃这词儿你是真会用啊。', '白毛姬'),
     ).toBe('哟，养胃这词儿你是真会用啊。');
     expect(
-      cleanAiOutput('[20261204 10:48] 少在这儿挑刺。', '白毛姬'),
+      cleanAiOutput('[20261204 10:48] 少在这儿挑刺。[图片]', '白毛姬'),
     ).toBe('少在这儿挑刺。');
     db.close();
   });
@@ -455,6 +455,8 @@ describe('aiService helpers & AiMemoryRepo', () => {
       content: string;
     }>;
     expect(msgsStale[0]?.content).not.toContain('核心偏爱正主专属备注');
+    // Stale >6h non-reply channelWindow turn from Dec 1 is also pruned from chat history
+    expect(JSON.stringify(msgsStale)).not.toContain('走了');
 
     // 2. When VIP spoke 5 minutes ago in the same active conversation, VIP profile IS included
     await aiService.generateReply(

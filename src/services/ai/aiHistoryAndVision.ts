@@ -34,6 +34,7 @@ export { inferAttachmentImageMime, loadImageParts } from './aiVisionLoader.js';
 const SELFIE_FALLBACK_FOOTNOTE_RE = /(?:\r?\n)?\*（📷 [^\r\n]*）\*\s*$/u;
 const REAL_EPOCH_MS_FLOOR = 1_000_000_000_000;
 const ACTIVE_PROFILE_WINDOW_MAX_AGE_MS = 60 * 60_000;
+const STALE_CHANNEL_WINDOW_MAX_AGE_MS = 6 * 60 * 60_000;
 
 export function sanitizeBotContextContent(rawText: string): string | null {
   const withoutFootnote = rawText.replace(SELFIE_FALLBACK_FOOTNOTE_RE, '').trim();
@@ -55,6 +56,7 @@ export function mergeConversationHistory(params: {
   inputSanitizerEnabled?: boolean;
   sanitizerStore?: AiInputSanitizerStore;
   userProfiles?: ReadonlyArray<AiUserProfile>;
+  referenceTimestamp?: number;
 }): LlmChatMessage[] {
   const {
     replyChain,
@@ -68,6 +70,7 @@ export function mergeConversationHistory(params: {
     inputSanitizerEnabled = false,
     sanitizerStore,
     userProfiles = [],
+    referenceTimestamp,
   } = params;
   if (maxMessages <= 0) return [];
 
@@ -79,6 +82,14 @@ export function mergeConversationHistory(params: {
 
   for (const msg of channelWindow) {
     if (msg.id === currentMessageId || msg.createdTimestamp <= resetAt) continue;
+    if (
+      referenceTimestamp !== undefined &&
+      referenceTimestamp >= REAL_EPOCH_MS_FLOOR &&
+      msg.createdTimestamp >= REAL_EPOCH_MS_FLOOR &&
+      referenceTimestamp - msg.createdTimestamp > STALE_CHANNEL_WINDOW_MAX_AGE_MS
+    ) {
+      continue;
+    }
     byId.set(msg.id, { msg, fromReplyChain: false });
   }
   for (const msg of replyChain) {
@@ -417,6 +428,7 @@ export async function prepareReplyTurnContext(params: {
     inputSanitizerEnabled,
     sanitizerStore,
     userProfiles: aiCfg.userProfiles,
+    referenceTimestamp: turnNowMs,
   });
 
   const currentSpeakerLabel = formatSpeakerLabel({
