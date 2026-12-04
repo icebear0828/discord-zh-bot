@@ -124,7 +124,11 @@ export function extractMemoryTags(raw: string): ExtractedMemoryTag[] {
 }
 
 const LEADING_TIMESTAMP_PREFIX_RE =
-  /^\[(?:\d{4}[-/])?\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?\]\s*(?:[:：]\s*)?/;
+  /^\[(?:\d{4}[-/]?\d{1,2}[-/]?\d{1,2}|\d{1,2}[-/]\d{1,2})\s+\d{1,2}:\d{2}(?::\d{2})?\]\s*(?:[:：]\s*)?/;
+
+export function stripLeadingTimestampAndSpeaker(text: string, personaName?: string): string {
+  return stripLeadingSpeakerPrefix(text, personaName);
+}
 
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

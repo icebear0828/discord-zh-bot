@@ -18,7 +18,7 @@ import {
   formatSpeakerHeaderDesc,
   formatSpeakerLabel,
 } from './aiSystemPromptBuilder.js';
-import { stripBotMention } from './aiTextAndMentions.js';
+import { stripBotMention, stripLeadingTimestampAndSpeaker } from './aiTextAndMentions.js';
 import type {
   GenerateAiReplyInput,
   MentionParticipant,
@@ -32,6 +32,8 @@ import {
 export { inferAttachmentImageMime, loadImageParts } from './aiVisionLoader.js';
 
 const SELFIE_FALLBACK_FOOTNOTE_RE = /(?:\r?\n)?\*（📷 [^\r\n]*）\*\s*$/u;
+const REAL_EPOCH_MS_FLOOR = 1_000_000_000_000;
+const ACTIVE_PROFILE_WINDOW_MAX_AGE_MS = 60 * 60_000;
 
 export function sanitizeBotContextContent(rawText: string): string | null {
   const withoutFootnote = rawText.replace(SELFIE_FALLBACK_FOOTNOTE_RE, '').trim();
@@ -151,8 +153,12 @@ export function mergeConversationHistory(params: {
 
     if (msg.authorId === botId) {
       flushPendingUser();
-      const assistantText = normalizeDiscordCustomEmojis(text);
-      result.push({ role: 'assistant', content: `${tsPrefix}${assistantText}` });
+      const assistantText = stripLeadingTimestampAndSpeaker(
+        normalizeDiscordCustomEmojis(text),
+      );
+      if (assistantText) {
+        result.push({ role: 'assistant', content: assistantText });
+      }
       continue;
     }
 
@@ -242,9 +248,21 @@ export async function prepareReplyTurnContext(params: {
   const activeProfileIds = new Set<string>();
   const participantNamesById = new Map<string, Set<string>>();
 
-  const registerParticipant = (id: string | undefined, ...names: Array<string | undefined>): void => {
+  const turnNowMs = input.messageTimestamp ?? Date.now();
+  const isRecentWindowMessage = (msgTs: number): boolean => {
+    if (turnNowMs < REAL_EPOCH_MS_FLOOR || msgTs < REAL_EPOCH_MS_FLOOR) {
+      return true;
+    }
+    return Math.abs(turnNowMs - msgTs) <= ACTIVE_PROFILE_WINDOW_MAX_AGE_MS;
+  };
+
+  const registerParticipant = (
+    id: string | undefined,
+    activateProfile: boolean,
+    ...names: Array<string | undefined>
+  ): void => {
     if (!id || id === botId) return;
-    if (profileByUserId.has(id)) {
+    if (activateProfile && profileByUserId.has(id)) {
       activeProfileIds.add(id);
     }
     let set = participantNamesById.get(id);
@@ -265,23 +283,37 @@ export async function prepareReplyTurnContext(params: {
     }
   };
 
-  registerParticipant(input.userId, input.userName, input.userHandle);
-  registerParticipant(input.replyToAuthorId, input.replyToAuthorName);
+  registerParticipant(input.userId, true, input.userName, input.userHandle);
+  registerParticipant(input.replyToAuthorId, true, input.replyToAuthorName);
   for (const m of input.mentionedUsers ?? []) {
     if (m.id !== botId) {
-      registerParticipant(m.id, m.name);
+      registerParticipant(m.id, true, m.name);
     }
   }
-  for (const ctxMsg of [...(input.replyChain ?? []), ...(input.channelWindow ?? [])]) {
+  for (const ctxMsg of input.replyChain ?? []) {
     if (!ctxMsg.isBot && ctxMsg.authorId !== botId) {
-      registerParticipant(ctxMsg.authorId, ctxMsg.authorName);
+      registerParticipant(ctxMsg.authorId, true, ctxMsg.authorName);
     }
     if (ctxMsg.replyToAuthorId && ctxMsg.replyToAuthorId !== botId) {
-      registerParticipant(ctxMsg.replyToAuthorId, ctxMsg.replyToAuthorName);
+      registerParticipant(ctxMsg.replyToAuthorId, true, ctxMsg.replyToAuthorName);
     }
     for (const m of ctxMsg.mentionedUsers ?? []) {
       if (m.id !== botId) {
-        registerParticipant(m.id, m.name);
+        registerParticipant(m.id, true, m.name);
+      }
+    }
+  }
+  for (const ctxMsg of input.channelWindow ?? []) {
+    const recentForProfile = isRecentWindowMessage(ctxMsg.createdTimestamp);
+    if (!ctxMsg.isBot && ctxMsg.authorId !== botId) {
+      registerParticipant(ctxMsg.authorId, recentForProfile, ctxMsg.authorName);
+    }
+    if (ctxMsg.replyToAuthorId && ctxMsg.replyToAuthorId !== botId) {
+      registerParticipant(ctxMsg.replyToAuthorId, recentForProfile, ctxMsg.replyToAuthorName);
+    }
+    for (const m of ctxMsg.mentionedUsers ?? []) {
+      if (m.id !== botId) {
+        registerParticipant(m.id, recentForProfile, m.name);
       }
     }
   }
@@ -314,14 +346,25 @@ export async function prepareReplyTurnContext(params: {
   const effectiveUserName = normalizeName(input.userName);
   const effectiveUserHandle = input.userHandle?.trim() ? normalizeName(input.userHandle.trim()) : undefined;
 
+  const scanTextsForLorebook: string[] = [normalizedUserText.toLowerCase(), effectiveUserName.toLowerCase()];
   const scanTextsForProfiles: string[] = [normalizedUserText.toLowerCase(), effectiveUserName.toLowerCase()];
-  if (effectiveUserHandle) scanTextsForProfiles.push(effectiveUserHandle.toLowerCase());
+  if (effectiveUserHandle) {
+    scanTextsForLorebook.push(effectiveUserHandle.toLowerCase());
+    scanTextsForProfiles.push(effectiveUserHandle.toLowerCase());
+  }
   if (input.replyToAuthorName?.trim()) {
-    scanTextsForProfiles.push(normalizeName(input.replyToAuthorName).toLowerCase());
+    const normReplyAuthor = normalizeName(input.replyToAuthorName).toLowerCase();
+    scanTextsForLorebook.push(normReplyAuthor);
+    scanTextsForProfiles.push(normReplyAuthor);
   }
   for (const m of input.mentionedUsers ?? []) {
-    if (m.id !== botId) scanTextsForProfiles.push(normalizeName(m.name).toLowerCase());
+    if (m.id !== botId) {
+      const normMention = normalizeName(m.name).toLowerCase();
+      scanTextsForLorebook.push(normMention);
+      scanTextsForProfiles.push(normMention);
+    }
   }
+  const replyChainIds = new Set((input.replyChain ?? []).map((m) => m.id));
   for (const ctxMsg of [...(input.replyChain ?? []), ...(input.channelWindow ?? [])]) {
     if (ctxMsg.id === input.messageId || ctxMsg.createdTimestamp <= resetAt) continue;
     const isBotCtx = ctxMsg.isBot || ctxMsg.authorId === botId;
@@ -329,10 +372,20 @@ export async function prepareReplyTurnContext(params: {
     const emojiNormCtx = normalizeDiscordCustomEmojis(stripBotMention(ctxMsg.content, botId));
     const effectiveCtxText = isBotCtx ? sanitizeBotContextContent(emojiNormCtx) : emojiNormCtx;
     if (isBotCtx && !effectiveCtxText) continue;
-    if (ctxMsg.authorName.trim()) scanTextsForProfiles.push(normalizeName(ctxMsg.authorName).toLowerCase());
+    const eligibleForProfileScan =
+      !isBotCtx && (replyChainIds.has(ctxMsg.id) || isRecentWindowMessage(ctxMsg.createdTimestamp));
+    if (ctxMsg.authorName.trim()) {
+      const normAuthor = normalizeName(ctxMsg.authorName).toLowerCase();
+      scanTextsForLorebook.push(normAuthor);
+      if (eligibleForProfileScan) scanTextsForProfiles.push(normAuthor);
+    }
     if (effectiveCtxText?.trim()) {
       const normCtx = isBotCtx ? effectiveCtxText : sanitizeSeg(effectiveCtxText);
-      if (normCtx.trim()) scanTextsForProfiles.push(normCtx.toLowerCase());
+      if (normCtx.trim()) {
+        const lowerCtx = normCtx.toLowerCase();
+        scanTextsForLorebook.push(lowerCtx);
+        if (eligibleForProfileScan) scanTextsForProfiles.push(lowerCtx);
+      }
     }
   }
 
@@ -439,7 +492,7 @@ export async function prepareReplyTurnContext(params: {
     activeProfiles,
     combinedHistory,
     userMessageContent,
-    scanCorpusLower: scanTextsForProfiles.join('\n'),
+    scanCorpusLower: scanTextsForLorebook.join('\n'),
     mentionParticipants,
   };
 }

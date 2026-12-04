@@ -56,9 +56,11 @@ if [[ "${DEPLOY_SKIP_PUSH:-0}" != "1" ]]; then
 fi
 
 echo "📦 [ship] Syncing gitignored private AI packs (preserving remote custom cards & DB)..."
-for pack_file in oc-presets.json input-sanitizer.json; do
+for pack_file in oc-presets.json input-sanitizer.json presets/qwen-rp-chat.json; do
   local_pack="data/ai-packs/${pack_file}"
   if [[ -f "$local_pack" ]]; then
+    remote_pack_dir="$(dirname "${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}")"
+    ssh "$DEPLOY_SSH_HOST" "mkdir -p '${remote_pack_dir}' && chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} '${remote_pack_dir}'"
     scp -q "$local_pack" "${DEPLOY_SSH_HOST}:${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}.tmp"
     ssh "$DEPLOY_SSH_HOST" "chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}.tmp' && chmod 644 '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}.tmp' && mv '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}.tmp' '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}'"
     echo "   ✓ synced ${pack_file}"

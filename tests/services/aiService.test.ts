@@ -161,7 +161,7 @@ describe('aiService helpers & AiMemoryRepo', () => {
 
     expect(messages).toEqual([
       { role: 'user', content: '[1970-01-01 08:00] [Alice]: 你好' },
-      { role: 'assistant', content: '[1970-01-01 08:00] 你好呀 Alice' },
+      { role: 'assistant', content: '你好呀 Alice' },
       { role: 'user', content: '[1970-01-01 08:00] [Bob]: 路过插一句' },
     ]);
   });
@@ -249,7 +249,7 @@ describe('aiService helpers & AiMemoryRepo', () => {
       },
       {
         role: 'assistant',
-        content: '[1970-01-01 08:00] 拿去看吧，刚换好的新毛衣~',
+        content: '拿去看吧，刚换好的新毛衣~',
       },
     ]);
   });
@@ -290,14 +290,23 @@ describe('aiService helpers & AiMemoryRepo', () => {
       channelWindow: window20,
     });
 
-    const allLines = history.flatMap((m) =>
-      typeof m.content === 'string' ? m.content.split('\n') : [],
+    const allEntries = history.flatMap((m) =>
+      typeof m.content === 'string'
+        ? m.content.split('\n').map((line) => ({ role: m.role, line }))
+        : [],
     );
-    expect(allLines).toHaveLength(20);
+    expect(allEntries).toHaveLength(20);
     for (let i = 0; i < 20; i++) {
       const expectedMinute = String(i).padStart(2, '0');
-      expect(allLines[i]).toContain(`[2026-11-26 18:${expectedMinute}] `);
-      expect(allLines[i]).not.toMatch(/\d{2}:\d{2}:\d{2}/);
+      const entry = allEntries[i]!;
+      expect(entry.line).not.toMatch(/\d{2}:\d{2}:\d{2}/);
+      if (entry.role === 'user') {
+        expect(entry.line).toContain(`[2026-11-26 18:${expectedMinute}] `);
+      } else {
+        // Assistant history must NEVER carry leading [YYYY-MM-DD HH:MM] prefix
+        expect(entry.line).not.toMatch(/^\[\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\]/);
+        expect(entry.line).toBe(`第 ${i + 1} 层消息`);
+      }
     }
 
     // Current turn also carries minute-precision timestamp via messageTimestamp
@@ -357,6 +366,124 @@ describe('aiService helpers & AiMemoryRepo', () => {
     expect(lastSent?.role).toBe('user');
     expect(lastSent?.content).toContain('[2026-11-26 18:25] [Alice]: 现在几点了');
     expect(lastSent?.content).toContain('[2026-11-26 18:19] [Bob]: 第 20 层消息');
+    expect(
+      cleanAiOutput('[2026-1204 10:48] 哟，养胃这词儿你是真会用啊。', '白毛姬'),
+    ).toBe('哟，养胃这词儿你是真会用啊。');
+    expect(
+      cleanAiOutput('[20261204 10:48] 少在这儿挑刺。', '白毛姬'),
+    ).toBe('少在这儿挑刺。');
+    db.close();
+  });
+
+  it('prevents stale multi-day window and bot self-mentions from polluting active VIP profiles', async () => {
+    const db = createDatabase(':memory:');
+    const guildConfigRepo = new GuildConfigRepo(db);
+    const aiMemoryRepo = new AiMemoryRepo(db);
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const llmClient = new LlmClient(
+      {
+        baseUrl: 'https://gateway.local/v1',
+        apiKey: 'sk-test',
+        model: 'demo-model',
+        timeoutMs: 10_000,
+      },
+      {
+        fetchFn: async (_url, init) => {
+          capturedBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          return new Response(
+            JSON.stringify({
+              model: 'demo-model',
+              choices: [{ message: { content: '正常短回复' } }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
+      },
+    );
+    const aiService = new AiService(
+      guildConfigRepo,
+      aiMemoryRepo,
+      llmClient,
+      fetch,
+      undefined,
+      undefined,
+      'Asia/Shanghai',
+    );
+    aiService.upsertUserProfile('g1', {
+      userId: '1107159945327153312',
+      alias: '黑屌王',
+      relation: 'vip',
+      note: '核心偏爱正主专属备注',
+    });
+
+    const dec01Ts = Date.UTC(2026, 11, 1, 12, 4, 0);
+    const dec04Ts = Date.UTC(2026, 11, 4, 2, 46, 0);
+
+    // 1. Ordinary member speaks on Dec 4 while VIP last spoke on Dec 1 + bot mentioned 黑屌王 1 min ago
+    await aiService.generateReply(
+      {
+        guildId: 'g1',
+        channelId: 'c1',
+        userId: '1059748110433267732',
+        userName: 'icebear',
+        messageId: 'm_turn2',
+        messageTimestamp: dec04Ts,
+        userContent: '🙀',
+        channelWindow: [
+          {
+            id: 'm_dec1_vip',
+            authorId: '1107159945327153312',
+            authorName: '黑屌王🍓',
+            isBot: false,
+            content: '走了',
+            createdTimestamp: dec01Ts,
+          },
+          {
+            id: 'm_dec4_bot',
+            authorId: 'bot1',
+            authorName: '白毛姬',
+            isBot: true,
+            content: '黑屌王主人都两天没说话了',
+            createdTimestamp: dec04Ts - 30_000,
+          },
+        ],
+      },
+      'bot1',
+    );
+    const msgsStale = (capturedBodies[0]?.['messages'] ?? []) as Array<{
+      role: string;
+      content: string;
+    }>;
+    expect(msgsStale[0]?.content).not.toContain('核心偏爱正主专属备注');
+
+    // 2. When VIP spoke 5 minutes ago in the same active conversation, VIP profile IS included
+    await aiService.generateReply(
+      {
+        guildId: 'g1',
+        channelId: 'c1',
+        userId: '1059748110433267732',
+        userName: 'icebear',
+        messageId: 'm_turn_active',
+        messageTimestamp: dec04Ts,
+        userContent: '刚才他说啥',
+        channelWindow: [
+          {
+            id: 'm_recent_vip',
+            authorId: '1107159945327153312',
+            authorName: '黑屌王🍓',
+            isBot: false,
+            content: '今晚开黑',
+            createdTimestamp: dec04Ts - 5 * 60_000,
+          },
+        ],
+      },
+      'bot1',
+    );
+    const msgsActive = (capturedBodies[1]?.['messages'] ?? []) as Array<{
+      role: string;
+      content: string;
+    }>;
+    expect(msgsActive[0]?.content).toContain('核心偏爱正主专属备注');
     db.close();
   });
 
@@ -866,7 +993,7 @@ describe('aiService helpers & AiMemoryRepo', () => {
 
     expect(messages).toEqual([
       { role: 'user', content: '[1970-01-01 08:00] [Alice]: 发个红包' },
-      { role: 'assistant', content: '[1970-01-01 08:00] 正常聊天回复' },
+      { role: 'assistant', content: '正常聊天回复' },
     ]);
   });
 
@@ -1179,7 +1306,7 @@ describe('aiService helpers & AiMemoryRepo', () => {
       },
       {
         role: 'assistant',
-        content: '[1970-01-01 08:00] 天使本性你嘴放干净点',
+        content: '天使本性你嘴放干净点',
       },
       {
         role: 'user',
