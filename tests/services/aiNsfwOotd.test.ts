@@ -511,7 +511,7 @@ describe('Dual-standard buildOcChatStatusPrompt for NSFW pool outfits', () => {
       autoChannelMode: false,
       blockedNsfwInNormalChannel: true,
     });
-    expect(blockedNsfwPrompt).toContain('当前为普通公共频道，系统已拦截露骨私密部位出图');
+    expect(blockedNsfwPrompt).toContain('当前为普通公共频道，未触发相机快门（系统已拦截露骨私密部位出图');
     expect(blockedNsfwPrompt).toContain('严禁在回复中答应');
     expect(ordinaryPrompt).not.toContain('双标反差规则');
 

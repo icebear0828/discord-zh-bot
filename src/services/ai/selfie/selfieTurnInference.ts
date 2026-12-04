@@ -582,7 +582,7 @@ export function buildOcChatStatusPrompt(params: {
     );
   } else if (blockedNsfwInNormalChannel) {
     lines.push(
-      '- 当前为普通公共频道，系统已拦截露骨私密部位出图（本轮绝不会附带任何图片附件）：请按人设直接调侃、回怼或拒绝当众发这种私密照，严禁在回复中答应“给你看/拍给你看”或伪造 `[图片]` 占位符。',
+      '- 当前为普通公共频道，未触发相机快门（系统已拦截露骨私密部位出图，本轮绝不会附带任何图片附件）：请按人设直接调侃、回怼或拒绝当众发这种私密照，严禁在回复中答应“给你看/拍给你看”或伪造 `[图片]` 占位符。',
     );
   } else if (!autoChannelMode) {
     lines.push(
