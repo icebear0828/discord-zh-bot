@@ -188,11 +188,12 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     packStore.ensureInitialized();
 
     const capturedSystemPrompts: string[] = [];
+    const capturedModels: string[] = [];
     const mockLlm = new LlmClient(
       {
         baseUrl: 'https://example.invalid/v1',
         apiKey: 'k',
-        model: 'gemma-4-31b-rp-v0.2',
+        model: 'gemma-4-31b-rp-v0.3',
         fallbackModel: '',
         timeoutMs: 5000,
         maxRetries: 0,
@@ -201,8 +202,10 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
       {
         fetchFn: async (_url, init) => {
           const body = JSON.parse(String(init?.body ?? '{}')) as {
+            model?: string;
             messages?: Array<{ role: string; content: string }>;
           };
+          if (body.model) capturedModels.push(body.model);
           const sys = (body.messages ?? [])
             .filter((m) => m.role === 'system')
             .map((m) => m.content)
@@ -210,7 +213,7 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
           capturedSystemPrompts.push(sys);
           return new Response(
             JSON.stringify({
-              model: 'gemma-4-31b-rp-v0.2',
+              model: 'gemma-4-31b-rp-v0.3',
               choices: [{ message: { role: 'assistant', content: '行吧，姐姐拍一张给你瞧瞧。' }, finish_reason: 'stop' }],
               usage: { prompt_tokens: 100, completion_tokens: 12, total_tokens: 112 },
             }),
@@ -255,9 +258,11 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     );
     expect(reply.ok).toBe(true);
     if (reply.ok) {
+      expect(reply.model).toBe('gemma-4-31b-rp-v0.3');
       expect(reply.selfiePrompt?.charCaptions[0]?.char_caption).toContain('golden-amber eyes');
       expect(reply.selfiePrompt?.charCaptions[0]?.char_caption).not.toContain('crimson eyes');
     }
+    expect(capturedModels).toEqual(['gemma-4-31b-rp-v0.3']);
     expect(capturedSystemPrompts[0]).toContain('鎏金琥珀眼眸');
     expect(capturedSystemPrompts[0]).not.toContain('红瞳少女');
   });
