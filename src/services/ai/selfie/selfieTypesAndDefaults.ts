@@ -9,6 +9,7 @@ import {
   type OcSelfieFraming,
   type OcSelfieStyle,
 } from '../../../types/domainTypes.js';
+import { isRecord } from '../../../utils/common.js';
 import type { NaiCharCaption } from '../../imageClient.js';
 import { sanitizeTagSegment, splitTopLevelTags } from '../../imagePromptProcessor.js';
 import {
@@ -22,6 +23,7 @@ import {
 export {
   DEFAULT_AI_SELFIE_CONFIG,
   DEFAULT_CUSTOM_OC_CONFIG,
+  isRecord,
   OC_CAMERA_ANGLE_TAGS,
   VALID_OC_PRESET_ID_RE,
   type AiCustomOcConfig,
@@ -236,10 +238,6 @@ export const SPICY_POSE_HINT_RE =
 
 export const EXPLICIT_TAG_FILTER_RE =
   /\b(?:nsfw|uncensored|rating\s*:\s*explicit|rating\s*:\s*questionable|completely\s+nude|nude|naked|topless|bottomless|nipples?|areolae?|pussy|open\s+pussy|pussy\s+focus|cleft\s+of\s+venus|bare\s+ass|crotchless|vaginal?|penis|cum|sex|masturbat\w*|fingering|clitoris|spread\s+legs|exposed\s+breasts?|bare\s+breasts?|cameltoe|anus|asshole)\b/i;
-
-export function isRecord(val: unknown): val is Record<string, unknown> {
-  return typeof val === 'object' && val !== null && !Array.isArray(val);
-}
 
 export function ensureTrailingComma(text: string): string {
   const trimmed = text.trim().replace(/,+$/, '').trim();

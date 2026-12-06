@@ -1,3 +1,4 @@
+import { isRecord } from '../utils/common.js';
 import {
   createBuiltinDefaultPreset,
   isValidPackId,
@@ -43,10 +44,6 @@ export type ImportCardResult =
       ok: false;
       error: string;
     };
-
-function isRecord(val: unknown): val is Record<string, unknown> {
-  return typeof val === 'object' && val !== null && !Array.isArray(val);
-}
 
 const ST_MARKER_TO_SLOT: Readonly<Record<string, PresetPromptSlot>> = {
   charDescription: 'char_identity',

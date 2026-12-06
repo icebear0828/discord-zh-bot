@@ -3,6 +3,14 @@ import {
   DEFAULT_LLM_RATE_LIMIT_MAX_RETRIES,
   type LlmEnvConfig,
 } from '../config/env.js';
+import { isRecord, sleep } from '../utils/common.js';
+import {
+  isRetryableGatewayStatus,
+  parseRetryAfterHeaderMs,
+  resolveGatewayEndpointUrl,
+  runGatewayRetryLoop,
+  type GatewayAttemptOutcome,
+} from '../utils/httpGateway.js';
 import {
   extractReasoningFromMessageOrDelta,
   extractResponseContent,
@@ -10,8 +18,6 @@ import {
   extractTextFromContentField,
   extractUsage,
   isContextTooLong,
-  isRecord,
-  isRetryableHttpStatus,
   mergeLlmUsage,
   resolveReturnedModelName,
   type LlmUsage,
@@ -141,35 +147,14 @@ class SseUpstreamError extends Error {
 }
 
 export function resolveChatCompletionsUrl(baseUrl: string): string {
-  const cleaned = baseUrl.trim().replace(/\/+$/, '');
-  if (cleaned.endsWith('/chat/completions')) {
-    return cleaned;
-  }
-  return `${cleaned}/chat/completions`;
+  return resolveGatewayEndpointUrl(baseUrl, '/chat/completions');
 }
 
 export function parseRetryAfterMs(
   headerValue: string | null,
   nowMs = Date.now(),
 ): number | null {
-  if (!headerValue) return null;
-  const trimmed = headerValue.trim();
-  if (!trimmed) return null;
-
-  if (/^\d+(\.\d+)?$/.test(trimmed)) {
-    const sec = Number(trimmed);
-    if (!Number.isFinite(sec)) return null;
-    return Math.max(500, Math.min(15_000, Math.round(sec * 1000)));
-  }
-
-  const parsedDate = Date.parse(trimmed);
-  if (Number.isFinite(parsedDate)) {
-    const delta = parsedDate - nowMs;
-    if (delta <= 0) return 500;
-    return Math.max(500, Math.min(15_000, delta));
-  }
-
-  return null;
+  return parseRetryAfterHeaderMs(headerValue, nowMs);
 }
 
 function mapHttpError(
@@ -243,18 +228,6 @@ function isTimeoutError(err: unknown): boolean {
   return err.name === 'AbortError' || err.name === 'TimeoutError';
 }
 
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function getFallbackDelayMs(attempt: number): number {
-  return (
-    DEFAULT_RETRY_DELAYS_MS[attempt - 1] ??
-    DEFAULT_RETRY_DELAYS_MS[DEFAULT_RETRY_DELAYS_MS.length - 1] ??
-    15_000
-  );
-}
-
 export class LlmClient {
   private readonly fetchFn: typeof fetch;
   private readonly sleepFn: (ms: number) => Promise<void>;
@@ -268,7 +241,7 @@ export class LlmClient {
     deps: LlmClientDeps = {},
   ) {
     this.fetchFn = deps.fetchFn ?? fetch;
-    this.sleepFn = deps.sleepFn ?? defaultSleep;
+    this.sleepFn = deps.sleepFn ?? sleep;
     this.nowFn = deps.nowFn ?? Date.now;
     const rawMaxRetries = deps.maxRetries ?? config?.maxRetries ?? DEFAULT_MAX_RETRIES;
     this.maxRetries = Math.max(0, Math.min(15, Math.floor(rawMaxRetries)));
@@ -461,6 +434,7 @@ export class LlmClient {
     }
 
     const url = resolveChatCompletionsUrl(this.config.baseUrl);
+    const apiKey = this.config.apiKey;
     const timeoutMs = request.timeoutMs ?? this.config.timeoutMs;
     const effectiveMaxRetries =
       request.maxRetries !== undefined
@@ -471,221 +445,201 @@ export class LlmClient {
       effectiveMaxRetries,
       Math.max(0, Math.floor(request.maxRefusalRetries ?? 0)),
     );
-    const totalAttempts = effectiveMaxRetries + 1;
     const useStream = request.stream ?? true;
-    const startedAt = this.nowFn();
-    let rateLimitRetriesUsed = 0;
     let refusalRetriesUsed = 0;
     let accumulatedUsage: LlmUsage | undefined;
 
-    const canRetryAfterDelay = (attempt: number, delayMs: number): boolean => {
-      if (attempt >= totalAttempts) return false;
-      if (this.nowFn() - startedAt + delayMs > this.maxTotalDurationMs) return false;
-      return true;
-    };
+    return runGatewayRetryLoop<LlmChatResponse>(
+      {
+        maxRetries: effectiveMaxRetries,
+        maxRateLimitRetries: effectiveRateLimitCap,
+        retryDelaysMs: DEFAULT_RETRY_DELAYS_MS,
+        maxTotalDurationMs: this.maxTotalDurationMs,
+        sleepFn: this.sleepFn,
+        nowFn: this.nowFn,
+      },
+      async ({ attempt }): Promise<GatewayAttemptOutcome<LlmChatResponse>> => {
+        const controller = new AbortController();
+        let timedOut = false;
+        let ttfbTimer: NodeJS.Timeout | undefined = setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs);
 
-    for (let attempt = 1; attempt <= totalAttempts; attempt++) {
-      const controller = new AbortController();
-      let timedOut = false;
-      let ttfbTimer: NodeJS.Timeout | undefined = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, timeoutMs);
-
-      try {
-        const res = await this.fetchFn(url, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${this.config.apiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            model,
-            stream: useStream,
-            messages:
-              refusalRetriesUsed > 0 && request.refusalRetryMessages
-                ? request.refusalRetryMessages
-                : request.messages,
-            ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
-            ...(request.maxTokens !== undefined ? { max_tokens: request.maxTokens } : {}),
-            ...(request.topP !== undefined ? { top_p: request.topP } : {}),
-            ...(request.frequencyPenalty !== undefined
-              ? { frequency_penalty: request.frequencyPenalty }
-              : {}),
-            ...(request.presencePenalty !== undefined
-              ? { presence_penalty: request.presencePenalty }
-              : {}),
-          }),
-          signal: controller.signal,
-        });
-
-        clearTimeout(ttfbTimer);
-        ttfbTimer = undefined;
-
-        if (!res.ok) {
-          const bodyText = await res.text().catch(() => '');
-          if (isRetryableHttpStatus(res.status, bodyText)) {
-            if (res.status === 429) {
-              if (rateLimitRetriesUsed < effectiveRateLimitCap) {
-                const retryAfter = parseRetryAfterMs(res.headers.get('retry-after'), this.nowFn());
-                const delayMs = retryAfter ?? getFallbackDelayMs(attempt);
-                if (canRetryAfterDelay(attempt, delayMs)) {
-                  rateLimitRetriesUsed++;
-                  await this.sleepFn(delayMs);
-                  continue;
-                }
-              }
-            } else {
-              const delayMs = getFallbackDelayMs(attempt);
-              if (canRetryAfterDelay(attempt, delayMs)) {
-                await this.sleepFn(delayMs);
-                continue;
-              }
-            }
-          }
-          throw mapHttpError(res.status, bodyText, attempt, accumulatedUsage);
-        }
-
-        const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
-        let extracted: {
-          content: string;
-          reasoningContent?: string;
-          model?: string;
-          usage?: LlmUsage;
-          finishReason?: string;
-        };
-        if (contentType.includes('text/event-stream') && res.body) {
-          extracted = await this.readSseStream(res, timeoutMs, controller, () => {
-            timedOut = true;
+        try {
+          const res = await this.fetchFn(url, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              model,
+              stream: useStream,
+              messages:
+                refusalRetriesUsed > 0 && request.refusalRetryMessages
+                  ? request.refusalRetryMessages
+                  : request.messages,
+              ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+              ...(request.maxTokens !== undefined ? { max_tokens: request.maxTokens } : {}),
+              ...(request.topP !== undefined ? { top_p: request.topP } : {}),
+              ...(request.frequencyPenalty !== undefined
+                ? { frequency_penalty: request.frequencyPenalty }
+                : {}),
+              ...(request.presencePenalty !== undefined
+                ? { presence_penalty: request.presencePenalty }
+                : {}),
+            }),
+            signal: controller.signal,
           });
-        } else {
-          let bodyTimer: NodeJS.Timeout | undefined = setTimeout(() => {
-            timedOut = true;
-            controller.abort();
-          }, Math.min(timeoutMs, DEFAULT_STREAM_IDLE_TIMEOUT_MS));
-          try {
-            const json: unknown = await res.json();
-            extracted = extractResponseContent(json);
-          } finally {
-            clearTimeout(bodyTimer);
-            bodyTimer = undefined;
-          }
-        }
 
-        accumulatedUsage = mergeLlmUsage(accumulatedUsage, extracted.usage);
-
-        const isValid =
-          Boolean(extracted.content) &&
-          (!request.validateContent || request.validateContent(extracted.content));
-        if (!isValid) {
-          const delayMs = Math.min(getFallbackDelayMs(attempt), EMPTY_RESPONSE_MAX_DELAY_MS);
-          if (canRetryAfterDelay(attempt, delayMs)) {
-            await this.sleepFn(delayMs);
-            continue;
-          }
-          const finishPart = extracted.finishReason
-            ? ` (finish_reason=${extracted.finishReason})`
-            : '';
-          throw new LlmError({
-            code: 'empty_response',
-            status: res.status,
-            attempts: attempt,
-            ...(accumulatedUsage ? { usage: accumulatedUsage } : {}),
-            message: extracted.content
-              ? `LLM returned empty content after CoT/output validation${finishPart}`
-              : `LLM returned empty content${finishPart}`,
-            userMessage: 'AI 返回了空内容，已自动重试仍为空，请换个问法或稍后再试。',
-          });
-        }
-
-        if (request.isRefusalContent && request.isRefusalContent(extracted.content)) {
-          if (refusalRetriesUsed < effectiveRefusalCap) {
-            const delayMs = Math.min(getFallbackDelayMs(attempt), EMPTY_RESPONSE_MAX_DELAY_MS);
-            if (canRetryAfterDelay(attempt, delayMs)) {
-              refusalRetriesUsed++;
-              await this.sleepFn(delayMs);
-              continue;
-            }
-          }
-          throw new LlmError({
-            code: 'content_refusal',
-            status: res.status,
-            attempts: attempt,
-            ...(accumulatedUsage ? { usage: accumulatedUsage } : {}),
-            message: `LLM returned safety policy refusal: ${extracted.content.slice(0, 200)}`,
-            userMessage: 'AI 触发了上游内容安全拦截，主备模型均无法生成回复，请换个表达方式再试。',
-          });
-        }
-
-        return {
-          content: extracted.content,
-          ...(extracted.reasoningContent ? { reasoningContent: extracted.reasoningContent } : {}),
-          model: resolveReturnedModelName(model, extracted.model),
-          attempts: attempt,
-          ...(accumulatedUsage ? { usage: accumulatedUsage } : {}),
-        };
-      } catch (err) {
-        if (ttfbTimer !== undefined) {
           clearTimeout(ttfbTimer);
           ttfbTimer = undefined;
-        }
-        if (err instanceof LlmError) {
-          throw err;
-        }
-        if (err instanceof SseUpstreamError) {
-          if (isRetryableHttpStatus(err.status, err.bodyText)) {
-            if (err.status === 429) {
-              if (rateLimitRetriesUsed < effectiveRateLimitCap) {
-                const delayMs = getFallbackDelayMs(attempt);
-                if (canRetryAfterDelay(attempt, delayMs)) {
-                  rateLimitRetriesUsed++;
-                  await this.sleepFn(delayMs);
-                  continue;
-                }
-              }
-            } else {
-              const delayMs = getFallbackDelayMs(attempt);
-              if (canRetryAfterDelay(attempt, delayMs)) {
-                await this.sleepFn(delayMs);
-                continue;
-              }
+
+          if (!res.ok) {
+            const bodyText = await res.text().catch(() => '');
+            const httpErr = mapHttpError(res.status, bodyText, attempt, accumulatedUsage);
+            if (isRetryableGatewayStatus(res.status, bodyText)) {
+              const isRateLimit = res.status === 429;
+              const retryAfterMs = isRateLimit
+                ? parseRetryAfterHeaderMs(res.headers.get('retry-after'), this.nowFn())
+                : null;
+              return {
+                kind: 'retry',
+                isRateLimit,
+                retryAfterMs,
+                lastError: httpErr,
+              };
+            }
+            return { kind: 'fail', error: httpErr };
+          }
+
+          const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+          let extracted: {
+            content: string;
+            reasoningContent?: string;
+            model?: string;
+            usage?: LlmUsage;
+            finishReason?: string;
+          };
+          if (contentType.includes('text/event-stream') && res.body) {
+            extracted = await this.readSseStream(res, timeoutMs, controller, () => {
+              timedOut = true;
+            });
+          } else {
+            const bodyTimer = setTimeout(() => {
+              timedOut = true;
+              controller.abort();
+            }, Math.min(timeoutMs, DEFAULT_STREAM_IDLE_TIMEOUT_MS));
+            try {
+              const json: unknown = await res.json();
+              extracted = extractResponseContent(json);
+            } finally {
+              clearTimeout(bodyTimer);
             }
           }
-          throw mapHttpError(err.status, err.bodyText, attempt, accumulatedUsage);
-        }
 
-        const isTimedOut = timedOut || isTimeoutError(err);
-        const delayMs = getFallbackDelayMs(attempt);
-        if (canRetryAfterDelay(attempt, delayMs)) {
-          await this.sleepFn(delayMs);
-          continue;
-        }
-        if (isTimedOut) {
-          throw new LlmError({
-            code: 'timeout',
-            attempts: attempt,
-            ...(accumulatedUsage ? { usage: accumulatedUsage } : {}),
-            message: `LLM request timed out after ${timeoutMs}ms`,
-            userMessage: 'AI 响应超时，已自动重试仍未完成，请稍后再试。',
-          });
-        }
-        const detail = err instanceof Error ? err.message : String(err);
-        throw new LlmError({
-          code: 'network_error',
-          attempts: attempt,
-          ...(accumulatedUsage ? { usage: accumulatedUsage } : {}),
-          message: `LLM network error: ${detail}`,
-          userMessage: '连接 AI 网关失败（网络波动或服务暂不可达），请稍后再试。',
-        });
-      }
-    }
+          accumulatedUsage = mergeLlmUsage(accumulatedUsage, extracted.usage);
 
-    throw new LlmError({
-      code: 'unknown',
-      attempts: totalAttempts,
-      ...(accumulatedUsage ? { usage: accumulatedUsage } : {}),
-      message: 'Unexpected retry loop termination',
-      userMessage: 'AI 请求失败，请稍后再试。',
-    });
+          const isValid =
+            Boolean(extracted.content) &&
+            (!request.validateContent || request.validateContent(extracted.content));
+          if (!isValid) {
+            const finishPart = extracted.finishReason
+              ? ` (finish_reason=${extracted.finishReason})`
+              : '';
+            return {
+              kind: 'retry',
+              maxDelayMs: EMPTY_RESPONSE_MAX_DELAY_MS,
+              lastError: new LlmError({
+                code: 'empty_response',
+                status: res.status,
+                attempts: attempt,
+                ...(accumulatedUsage ? { usage: accumulatedUsage } : {}),
+                message: extracted.content
+                  ? `LLM returned empty content after CoT/output validation${finishPart}`
+                  : `LLM returned empty content${finishPart}`,
+                userMessage: 'AI 返回了空内容，已自动重试仍为空，请换个问法或稍后再试。',
+              }),
+            };
+          }
+
+          if (request.isRefusalContent && request.isRefusalContent(extracted.content)) {
+            const refusalErr = new LlmError({
+              code: 'content_refusal',
+              status: res.status,
+              attempts: attempt,
+              ...(accumulatedUsage ? { usage: accumulatedUsage } : {}),
+              message: `LLM returned safety policy refusal: ${extracted.content.slice(0, 200)}`,
+              userMessage: 'AI 触发了上游内容安全拦截，主备模型均无法生成回复，请换个表达方式再试。',
+            });
+            if (refusalRetriesUsed < effectiveRefusalCap) {
+              refusalRetriesUsed += 1;
+              return {
+                kind: 'retry',
+                maxDelayMs: EMPTY_RESPONSE_MAX_DELAY_MS,
+                lastError: refusalErr,
+              };
+            }
+            return { kind: 'fail', error: refusalErr };
+          }
+
+          return {
+            kind: 'ok',
+            value: {
+              content: extracted.content,
+              ...(extracted.reasoningContent ? { reasoningContent: extracted.reasoningContent } : {}),
+              model: resolveReturnedModelName(model, extracted.model),
+              attempts: attempt,
+              ...(accumulatedUsage ? { usage: accumulatedUsage } : {}),
+            },
+          };
+        } catch (err) {
+          if (err instanceof LlmError) {
+            return { kind: 'fail', error: err };
+          }
+          if (err instanceof SseUpstreamError) {
+            const sseErr = mapHttpError(err.status, err.bodyText, attempt, accumulatedUsage);
+            if (isRetryableGatewayStatus(err.status, err.bodyText)) {
+              return {
+                kind: 'retry',
+                isRateLimit: err.status === 429,
+                lastError: sseErr,
+              };
+            }
+            return { kind: 'fail', error: sseErr };
+          }
+
+          const isTimedOut = timedOut || isTimeoutError(err);
+          if (isTimedOut) {
+            return {
+              kind: 'retry',
+              lastError: new LlmError({
+                code: 'timeout',
+                attempts: attempt,
+                ...(accumulatedUsage ? { usage: accumulatedUsage } : {}),
+                message: `LLM request timed out after ${timeoutMs}ms`,
+                userMessage: 'AI 响应超时，已自动重试仍未完成，请稍后再试。',
+              }),
+            };
+          }
+          const detail = err instanceof Error ? err.message : String(err);
+          return {
+            kind: 'retry',
+            lastError: new LlmError({
+              code: 'network_error',
+              attempts: attempt,
+              ...(accumulatedUsage ? { usage: accumulatedUsage } : {}),
+              message: `LLM network error: ${detail}`,
+              userMessage: '连接 AI 网关失败（网络波动或服务暂不可达），请稍后再试。',
+            }),
+          };
+        } finally {
+          if (ttfbTimer !== undefined) {
+            clearTimeout(ttfbTimer);
+          }
+        }
+      },
+    );
   }
 }

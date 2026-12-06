@@ -1,5 +1,8 @@
 import type { RpgClassKey } from '../../../db/repositories/rpgRepo.js';
+import { clampUnit } from '../../../utils/common.js';
 import type { AggregatedAffixBonuses, RpgLegendaryEffect } from '../../rpgAffixes.js';
+
+export { clampUnit };
 
 export const MAX_BATTLE_ROUNDS = 12;
 export const EQUALIZED_TEMPLATE_LEVEL = 45;
@@ -202,11 +205,6 @@ export interface StrikeOptions {
   allowThorns: boolean;
   skillLabel?: string;
   logPriority?: number;
-}
-
-export function clampUnit(value: number): number {
-  if (!Number.isFinite(value)) return 0.5;
-  return Math.min(0.999999, Math.max(0, value));
 }
 
 interface HighlightCandidate {

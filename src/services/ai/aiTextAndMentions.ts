@@ -1,5 +1,6 @@
 import type { GuildConfig } from '../../config/defaults.js';
 import type { AiMemoryScopeType } from '../../db/repositories/aiMemoryRepo.js';
+import { escapeRegExp } from '../../utils/common.js';
 import { applyAiRegexRules, type AiRegexRule } from '../aiRegex.js';
 import { stripSelfieSkillTags } from './selfie/selfieTagParser.js';
 import {
@@ -128,10 +129,6 @@ const LEADING_TIMESTAMP_PREFIX_RE =
 
 export function stripLeadingTimestampAndSpeaker(text: string, personaName?: string): string {
   return stripLeadingSpeakerPrefix(text, personaName);
-}
-
-function escapeRegExp(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function stripLeadingSpeakerPrefix(text: string, personaName?: string): string {

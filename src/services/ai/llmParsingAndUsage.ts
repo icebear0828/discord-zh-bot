@@ -1,12 +1,10 @@
+import { isRecord } from '../../utils/common.js';
+
 export interface LlmUsage {
   promptTokens?: number;
   completionTokens?: number;
   totalTokens?: number;
   reasoningTokens?: number;
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function readNonNegativeInt(value: unknown): number | undefined {
@@ -242,32 +240,6 @@ export function isContextTooLong(status: number, bodyText: string): boolean {
         lower.includes('too many tokens') ||
         lower.includes('token limit')))
   );
-}
-
-export function isUpstreamPoolError(bodyText: string): boolean {
-  const lower = bodyText.toLowerCase();
-  return (
-    lower.includes('upstream_http_error') ||
-    lower.includes('upstream error') ||
-    lower.includes('上游 http') ||
-    lower.includes('上游错误') ||
-    lower.includes('no available account') ||
-    lower.includes('account_unavailable') ||
-    lower.includes('channel_error')
-  );
-}
-
-export function isRetryableHttpStatus(status: number, bodyText: string): boolean {
-  if (isContextTooLong(status, bodyText)) {
-    return false;
-  }
-  if (status === 429 || status === 408 || status === 409 || status === 425 || status >= 500) {
-    return true;
-  }
-  if ((status === 400 || status === 401 || status === 403) && isUpstreamPoolError(bodyText)) {
-    return true;
-  }
-  return false;
 }
 
 export function extractSseErrorStatus(errObj: Record<string, unknown>): number {

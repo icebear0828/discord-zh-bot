@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import type { FunRepo, FortuneRecord } from '../db/repositories/funRepo.js';
 import type { ProfileRepo } from '../db/repositories/profileRepo.js';
 import type { ShopRepo } from '../db/repositories/shopRepo.js';
-import { getDateKey } from './economyService.js';
+import { formatDateKeyInTz, pickFrom } from '../utils/common.js';
 
 export type InteractionAction = 'pat' | 'hug' | 'cuddle' | 'poke' | 'feed' | 'snowball';
 
@@ -60,11 +60,6 @@ const ACTION_META: Record<
   snowball: { label: '丢雪球', emoji: '❄️', verbPhrase: '朝其丢了一颗雪球' },
 };
 
-function pickFrom<T>(list: readonly T[], rng: () => number): T {
-  const idx = Math.min(list.length - 1, Math.max(0, Math.floor(rng() * list.length)));
-  return list[idx]!;
-}
-
 export class FunService {
   constructor(
     private readonly db: Database.Database,
@@ -80,7 +75,7 @@ export class FunService {
     nowMs = Date.now(),
     rng: () => number = Math.random,
   ): FortuneDrawResult {
-    const dateKey = getDateKey(nowMs, this.timezone);
+    const dateKey = formatDateKeyInTz(nowMs, this.timezone);
 
     return this.db.transaction((): FortuneDrawResult => {
       const existing = this.funRepo.getFortune(guildId, userId, dateKey);

@@ -835,4 +835,131 @@ describe('LlmClient', () => {
     expect(sseRes.content).toBe('少贫嘴，快过来坐好。');
     expect(sseRes.reasoningContent).toBe('第一步：确认语境\n第二步：顺着话茬接梗');
   });
+
+  it('clamps Retry-After header to [500ms, 15000ms] during 429 retries and switches to refusalRetryMessages after refusal', async () => {
+    const rlSleeps: number[] = [];
+    let rlCalls = 0;
+    const rlClient = new LlmClient(
+      {
+        baseUrl: 'https://gateway.local/v1',
+        apiKey: 'sk-test',
+        model: 'pg/gemini-4-argon',
+        timeoutMs: 10_000,
+      },
+      {
+        maxRetries: 4,
+        maxRateLimitRetries: 2,
+        sleepFn: async (ms) => {
+          rlSleeps.push(ms);
+        },
+        fetchFn: async () => {
+          rlCalls++;
+          if (rlCalls === 1) {
+            return makeJsonResponse({ error: 'too many requests' }, 429, { 'Retry-After': '0' });
+          }
+          if (rlCalls === 2) {
+            return makeJsonResponse({ error: 'too many requests' }, 429, { 'Retry-After': '120' });
+          }
+          return makeJsonResponse({ choices: [{ message: { content: '恢复正常' } }] });
+        },
+      },
+    );
+
+    const rlRes = await rlClient.chat({ messages: [{ role: 'user', content: 'ping' }] });
+    expect(rlRes.content).toBe('恢复正常');
+    expect(rlRes.attempts).toBe(3);
+    expect(rlSleeps).toEqual([500, 15_000]);
+
+    // Verify refusalRetryMessages is used only on refusal retry attempts, never on attempt 1
+    const sentMessages: unknown[] = [];
+    let refusalAttempt = 0;
+    const refusalClient = new LlmClient(
+      {
+        baseUrl: 'https://gateway.local/v1',
+        apiKey: 'sk-test',
+        model: 'paid/gemini-4-argon',
+        timeoutMs: 10_000,
+      },
+      {
+        sleepFn: async () => undefined,
+        fetchFn: async (_url, init) => {
+          const body = JSON.parse(String(init?.body)) as { messages: unknown };
+          sentMessages.push(body.messages);
+          refusalAttempt++;
+          if (refusalAttempt === 1) {
+            return makeJsonResponse({ choices: [{ message: { content: '抱歉，我无法满足这个请求。' } }] });
+          }
+          return makeJsonResponse({ choices: [{ message: { content: '软着陆续写成功' } }] });
+        },
+      },
+    );
+
+    const primaryMsgs = [{ role: 'user' as const, content: 'raw turn' }];
+    const steeringMsgs = [
+      { role: 'user' as const, content: 'raw turn' },
+      { role: 'system' as const, content: 'soft landing steering' },
+    ];
+    const refusalRes = await refusalClient.chat({
+      messages: primaryMsgs,
+      refusalRetryMessages: steeringMsgs,
+      isRefusalContent: (raw) => raw.includes('无法满足'),
+      maxRefusalRetries: 2,
+    });
+    expect(refusalRes.content).toBe('软着陆续写成功');
+    expect(sentMessages).toEqual([primaryMsgs, steeringMsgs]);
+  });
+
+  it('retries upstream channel_error/account_unavailable 403 and fails fast on plain 403', async () => {
+    const retrySleeps: number[] = [];
+    let poolCalls = 0;
+    const poolClient = new LlmClient(
+      {
+        baseUrl: 'https://gateway.local/v1',
+        apiKey: 'sk-test',
+        model: 'pg/gemini-4-argon',
+        timeoutMs: 10_000,
+      },
+      {
+        sleepFn: async (ms) => {
+          retrySleeps.push(ms);
+        },
+        fetchFn: async () => {
+          poolCalls++;
+          if (poolCalls === 1) {
+            return makeJsonResponse({ error: { code: 'channel_error', message: 'channel failed' } }, 403);
+          }
+          if (poolCalls === 2) {
+            return makeJsonResponse({ error: { code: 'account_unavailable' } }, 400);
+          }
+          return makeJsonResponse({ choices: [{ message: { content: 'ok' } }] });
+        },
+      },
+    );
+
+    const poolRes = await poolClient.chat({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(poolRes.content).toBe('ok');
+    expect(poolRes.attempts).toBe(3);
+    expect(retrySleeps).toEqual([1200, 2500]);
+
+    let direct403Calls = 0;
+    const plain403Client = new LlmClient(
+      {
+        baseUrl: 'https://gateway.local/v1',
+        apiKey: 'sk-bad',
+        model: 'pg/gemini-4-argon',
+        timeoutMs: 10_000,
+      },
+      {
+        sleepFn: async () => undefined,
+        fetchFn: async () => {
+          direct403Calls++;
+          return makeJsonResponse({ error: 'forbidden key' }, 403);
+        },
+      },
+    );
+    await expect(
+      plain403Client.chat({ messages: [{ role: 'user', content: 'hi' }] }),
+    ).rejects.toMatchObject({ code: 'auth_error', status: 403, attempts: 1 });
+    expect(direct403Calls).toBe(1);
+  });
 });

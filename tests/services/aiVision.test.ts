@@ -176,6 +176,87 @@ describe('AI vision loader & Discord message attachment extraction', () => {
     expect(parts[0]?.image_url.url).toBe(
       `data:image/png;base64,${VALID_PNG_HEADER.toString('base64')}`,
     );
+
+    // Signed URL with query + hash and NO proxyUrl: must still rewrite cdn.discordapp.com -> media.discordapp.net
+    // with proportional <=1280px WebP params when >1280px
+    const cdnRequestedUrls: string[] = [];
+    const cdnScaledParts = await loadImageParts(
+      [
+        {
+          url: 'https://cdn.discordapp.com/attachments/1/2/nai-draw-388.PNG?ex=6b0bdf9c&hm=xyz#frag',
+          proxyUrl: null,
+          contentType: null,
+          size: null,
+          width: 2560,
+          height: 1280,
+          name: null,
+        },
+      ],
+      async (input) => {
+        cdnRequestedUrls.push(String(input));
+        return new Response(VALID_WEBP_HEADER, {
+          status: 200,
+          headers: { 'Content-Type': 'image/webp' },
+        });
+      },
+    );
+    expect(cdnScaledParts).toHaveLength(1);
+    expect(cdnRequestedUrls).toHaveLength(1);
+    const cdnParsed = new URL(cdnRequestedUrls[0]!);
+    expect(cdnParsed.hostname).toBe('media.discordapp.net');
+    expect(cdnParsed.searchParams.get('format')).toBe('webp');
+    expect(cdnParsed.searchParams.get('width')).toBe('1280');
+    expect(cdnParsed.searchParams.get('height')).toBe('640');
+    expect(cdnParsed.searchParams.get('ex')).toBe('6b0bdf9c');
+  });
+
+  it('strips stray width/height when dimensions are unknown and skips WebP conversion for GIFs', async () => {
+    const unknownUrls: string[] = [];
+    await loadImageParts(
+      [
+        {
+          url: 'https://cdn.discordapp.com/attachments/1/2/embed.png?ex=abc',
+          proxyUrl: 'https://media.discordapp.net/attachments/1/2/embed.png?ex=abc&width=999&height=999',
+          contentType: null,
+          size: 2_000_000,
+          width: null,
+          height: null,
+          name: null,
+        },
+      ],
+      async (input) => {
+        unknownUrls.push(String(input));
+        return new Response(VALID_WEBP_HEADER, { status: 200 });
+      },
+    );
+    expect(unknownUrls).toHaveLength(1);
+    const strippedParsed = new URL(unknownUrls[0]!);
+    expect(strippedParsed.searchParams.get('format')).toBe('webp');
+    expect(strippedParsed.searchParams.has('width')).toBe(false);
+    expect(strippedParsed.searchParams.has('height')).toBe(false);
+
+    const gifHeader = Buffer.from('GIF89a\x01\x00\x01\x00', 'ascii');
+    const gifUrls: string[] = [];
+    const gifParts = await loadImageParts(
+      [
+        {
+          url: 'https://cdn.discordapp.com/attachments/1/2/anim.gif?ex=1',
+          proxyUrl: 'https://media.discordapp.net/attachments/1/2/anim.gif?ex=1',
+          contentType: 'image/gif',
+          size: 1_500_000,
+          width: 1600,
+          height: 1600,
+          name: 'anim.gif',
+        },
+      ],
+      async (input) => {
+        gifUrls.push(String(input));
+        return new Response(gifHeader, { status: 200 });
+      },
+    );
+    expect(gifParts).toHaveLength(1);
+    expect(gifParts[0]?.image_url.url).toBe(`data:image/gif;base64,${gifHeader.toString('base64')}`);
+    expect(gifUrls[0]).toBe('https://cdn.discordapp.com/attachments/1/2/anim.gif?ex=1');
   });
 
   it('never fabricates "你好" when an empty-text message had an image attachment that failed to load', async () => {

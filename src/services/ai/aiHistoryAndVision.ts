@@ -1,4 +1,5 @@
 import type { AiConfig } from '../../config/defaults.js';
+import { formatMinuteTimestampInTz } from '../../utils/common.js';
 import type { AiUserProfile } from '../aiProfiles.js';
 import {
   normalizeDiscordCustomEmojis,
@@ -9,10 +10,7 @@ import {
   normalizeChatInputSegment,
   type AiInputSanitizerStore,
 } from './aiInputSanitizer.js';
-import {
-  formatAiMinuteTimestamp,
-  isSafetyRefusalReply,
-} from './aiSafetyAndTokens.js';
+import { isSafetyRefusalReply } from './aiSafetyAndTokens.js';
 import {
   extractVipAliases,
   formatSpeakerHeaderDesc,
@@ -159,7 +157,8 @@ export function mergeConversationHistory(params: {
   };
 
   for (const { msg, text } of selected) {
-    const minuteTs = formatAiMinuteTimestamp(msg.createdTimestamp, timezone);
+    const minuteTs =
+      msg.createdTimestamp > 0 ? formatMinuteTimestampInTz(msg.createdTimestamp, timezone) : '';
     const tsPrefix = minuteTs ? `[${minuteTs}] ` : '';
 
     if (msg.authorId === botId) {
@@ -467,7 +466,8 @@ export async function prepareReplyTurnContext(params: {
           .join('、')}）`
       : '';
 
-  const currentMinuteTs = formatAiMinuteTimestamp(input.messageTimestamp ?? Date.now(), timezone);
+  const currentTs = input.messageTimestamp ?? Date.now();
+  const currentMinuteTs = currentTs > 0 ? formatMinuteTimestampInTz(currentTs, timezone) : '';
   const currentTurnLine = `${currentMinuteTs ? `[${currentMinuteTs}] ` : ''}[${currentSpeakerLabel}${currentReplyClause}]: ${normalizedUserText}${mentionHintLine}`;
 
   // Merge trailing history user block into the final user turn so messages strictly alternate

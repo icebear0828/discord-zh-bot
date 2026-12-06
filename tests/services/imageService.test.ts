@@ -234,6 +234,88 @@ describe('ImageClient', () => {
     ).rejects.toBeInstanceOf(ImageApiError);
   });
 
+  it('retries upstream 400/403 gateway pool errors with backoff and caps Retry-After on 429', async () => {
+    const sleeps: number[] = [];
+    let attempt = 0;
+    const fetchSpy = vi.fn(async () => {
+      attempt++;
+      if (attempt === 1) {
+        return new Response(
+          JSON.stringify({ error: { code: 'upstream_http_error', message: '上游 HTTP 400' } }),
+          { status: 400 },
+        );
+      }
+      if (attempt === 2) {
+        return new Response('no available account in pool', { status: 403 });
+      }
+      if (attempt === 3) {
+        return new Response('rate limit', {
+          status: 429,
+          headers: { 'Retry-After': '90' },
+        });
+      }
+      if (attempt === 4) {
+        return new Response('rate limit fast', {
+          status: 429,
+          headers: { 'Retry-After': '0' },
+        });
+      }
+      return new Response(JSON.stringify({ data: [{ b64_json: TINY_PNG_B64 }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const client = new ImageClient(
+      {
+        baseUrl: 'https://img.example.com/v1',
+        apiKey: 'sk-img',
+        model: 'nai/nai-diffusion-5-full',
+        timeoutMs: 30_000,
+        maxRetries: 5,
+      },
+      {
+        fetchFn: fetchSpy as unknown as typeof fetch,
+        sleepFn: async (ms) => {
+          sleeps.push(ms);
+        },
+      },
+    );
+
+    const res = await client.generate({
+      prompt: '1girl, studio lighting',
+      aspectRatio: '2:3',
+      steps: 28,
+      scale: 5,
+    });
+    expect(res.attempts).toBe(5);
+    expect(res.buffer.equals(TINY_PNG_BYTES)).toBe(true);
+    expect(sleeps).toEqual([1200, 2500, 15_000, 500]);
+
+    // Plain non-pool 403 must still fail fast without retries
+    let plain403Calls = 0;
+    const forbiddenClient = new ImageClient(
+      {
+        baseUrl: 'https://img.example.com/v1',
+        apiKey: 'sk-bad',
+        model: 'nai/nai-diffusion-5-full',
+        timeoutMs: 30_000,
+        maxRetries: 3,
+      },
+      {
+        fetchFn: (async () => {
+          plain403Calls++;
+          return new Response('forbidden', { status: 403 });
+        }) as unknown as typeof fetch,
+        sleepFn: async () => undefined,
+      },
+    );
+    await expect(
+      forbiddenClient.generate({ prompt: '1girl', aspectRatio: '1:1', steps: 28, scale: 5 }),
+    ).rejects.toMatchObject({ code: 'auth_error', status: 403, attempts: 1 });
+    expect(plain403Calls).toBe(1);
+  });
+
   it('attaches ASCII-safe URL-encoded X-Gallery-* attribution headers and X-Gallery-Skip on private draws', async () => {
     const capturedHeaders: Array<Record<string, string>> = [];
     const fetchSpy = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {

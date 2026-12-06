@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { escapeRegExp, isRecord } from '../../utils/common.js';
 import { applyAiRegexRules, normalizeRegexFlags, type AiRegexRule } from '../aiRegex.js';
 
 export type InputSanitizerCategory =
@@ -325,10 +326,6 @@ export const BUILTIN_INPUT_SANITIZER_RULES: readonly InputSanitizerRule[] = [
   },
 ];
 
-function escapeRegExpLiteral(raw: string): string {
-  return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 function compileRules(rules: readonly InputSanitizerRule[]): CompiledSanitizerRule[] {
   const compiled: CompiledSanitizerRule[] = [];
   for (const rule of rules) {
@@ -348,7 +345,7 @@ function buildProtectionRegex(protectedTerms: readonly string[]): RegExp {
   const uniqueSorted = [...new Set(protectedTerms.map((t) => t.trim()).filter(Boolean))].sort(
     (a, b) => b.length - a.length,
   );
-  const literalBranches = uniqueSorted.map(escapeRegExpLiteral);
+  const literalBranches = uniqueSorted.map(escapeRegExp);
   const structuralBranches = [
     '```[\\s\\S]*?```',
     'https?:\\/\\/\\S+',
@@ -398,28 +395,26 @@ export class AiInputSanitizerStore {
       }
       const raw = fs.readFileSync(this.filePath, 'utf8');
       const parsed: unknown = JSON.parse(raw);
-      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      if (!isRecord(parsed)) {
         this.lastMtimeMs = stat.mtimeMs;
         this.cachedBundle = DEFAULT_COMPILED_BUNDLE;
         return this.cachedBundle;
       }
-      const obj = parsed as Record<string, unknown>;
-      const customProtected = Array.isArray(obj['protectedTerms'])
-        ? obj['protectedTerms'].filter((t): t is string => typeof t === 'string' && Boolean(t.trim()))
+      const customProtected = Array.isArray(parsed['protectedTerms'])
+        ? parsed['protectedTerms'].filter((t): t is string => typeof t === 'string' && Boolean(t.trim()))
         : [];
       const mergedRulesMap = new Map<string, InputSanitizerRule>(
         BUILTIN_INPUT_SANITIZER_RULES.map((r) => [r.id, r]),
       );
-      if (Array.isArray(obj['rules'])) {
-        for (const item of obj['rules']) {
-          if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
-          const r = item as Record<string, unknown>;
-          const id = typeof r['id'] === 'string' ? r['id'].trim() : '';
-          const pattern = typeof r['pattern'] === 'string' ? r['pattern'].trim() : '';
-          const replacement = typeof r['replacement'] === 'string' ? r['replacement'] : '';
-          const enabled = typeof r['enabled'] === 'boolean' ? r['enabled'] : true;
-          const flags = typeof r['flags'] === 'string' ? r['flags'] : 'gi';
-          const category = isValidCategory(r['category']) ? r['category'] : 'custom';
+      if (Array.isArray(parsed['rules'])) {
+        for (const item of parsed['rules']) {
+          if (!isRecord(item)) continue;
+          const id = typeof item['id'] === 'string' ? item['id'].trim() : '';
+          const pattern = typeof item['pattern'] === 'string' ? item['pattern'].trim() : '';
+          const replacement = typeof item['replacement'] === 'string' ? item['replacement'] : '';
+          const enabled = typeof item['enabled'] === 'boolean' ? item['enabled'] : true;
+          const flags = typeof item['flags'] === 'string' ? item['flags'] : 'gi';
+          const category = isValidCategory(item['category']) ? item['category'] : 'custom';
           if (!id) continue;
           const existing = mergedRulesMap.get(id);
           if (!enabled && existing) {

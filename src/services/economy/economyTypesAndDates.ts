@@ -2,20 +2,13 @@ import type Database from 'better-sqlite3';
 import type { ChaosRepo } from '../../db/repositories/chaosRepo.js';
 import type { GuildConfigRepo } from '../../db/repositories/guildConfigRepo.js';
 import type { ProfileRepo } from '../../db/repositories/profileRepo.js';
+import { formatDateKeyInTz, formatPreviousDateKeyInTz } from '../../utils/common.js';
 import type { CreditLoanService } from '../creditLoanService.js';
 
-export function getDateKey(nowMs: number, timezone: string): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(nowMs));
-}
-
-export function getPreviousDateKey(nowMs: number, timezone: string): string {
-  return getDateKey(nowMs - 86_400_000, timezone);
-}
+export {
+  formatDateKeyInTz as getDateKey,
+  formatPreviousDateKeyInTz as getPreviousDateKey,
+};
 
 export interface EconomyOpsContext {
   readonly db: Database.Database;

@@ -4,10 +4,15 @@ import {
   DEFAULT_AI_CHAT_ARCHIVE_DIR,
   DEFAULT_AI_CHAT_ARCHIVE_ENABLED,
 } from '../../config/env.js';
+import { formatDateKeyInTz } from '../../utils/common.js';
 import type { LlmChatMessage, LlmContentPart } from '../llmClient.js';
 import type { AiReplyUsageInfo } from './aiTypes.js';
 
-export { DEFAULT_AI_CHAT_ARCHIVE_DIR, DEFAULT_AI_CHAT_ARCHIVE_ENABLED };
+export {
+  DEFAULT_AI_CHAT_ARCHIVE_DIR,
+  DEFAULT_AI_CHAT_ARCHIVE_ENABLED,
+  formatDateKeyInTz as formatArchiveDateKey,
+};
 
 const ARCHIVE_DIR_MODE = 0o700;
 const ARCHIVE_FILE_MODE = 0o600;
@@ -50,55 +55,6 @@ export interface AiChatArchiveWriterOptions {
   timezone?: string;
   nowFn?: () => number;
   onError?: (warningMessage: string) => void;
-}
-
-const dateFormatterCache = new Map<string, Intl.DateTimeFormat>();
-
-function getDateFormatter(timezone: string): Intl.DateTimeFormat {
-  const key = timezone.trim() || 'Asia/Shanghai';
-  const cached = dateFormatterCache.get(key);
-  if (cached) {
-    return cached;
-  }
-
-  let formatter: Intl.DateTimeFormat;
-  try {
-    formatter = new Intl.DateTimeFormat('en-CA', {
-      timeZone: key,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    });
-  } catch {
-    formatter = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Shanghai',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    });
-  }
-  dateFormatterCache.set(key, formatter);
-  return formatter;
-}
-
-export function formatArchiveDateKey(
-  timestampMs: number,
-  timezone = 'Asia/Shanghai',
-): string {
-  const safeMs = Number.isFinite(timestampMs) ? timestampMs : Date.now();
-  const parts = getDateFormatter(timezone).formatToParts(new Date(safeMs));
-  let year = '';
-  let month = '';
-  let day = '';
-  for (const part of parts) {
-    if (part.type === 'year') year = part.value;
-    else if (part.type === 'month') month = part.value;
-    else if (part.type === 'day') day = part.value;
-  }
-  if (!year || !month || !day) {
-    return new Date(safeMs).toISOString().slice(0, 10);
-  }
-  return `${year}-${month}-${day}`;
 }
 
 function compactContentPart(part: LlmContentPart): LlmContentPart {
@@ -245,7 +201,7 @@ export class AiChatArchiveWriter {
     const resolvedDir = await this.ensureArchiveDir();
     const parsedTs = Date.parse(record.timestamp);
     const effectiveMs = Number.isFinite(parsedTs) ? parsedTs : this.nowFn();
-    const dateKey = formatArchiveDateKey(effectiveMs, this.timezone);
+    const dateKey = formatDateKeyInTz(effectiveMs, this.timezone);
     const filePath = path.join(resolvedDir, `${dateKey}.jsonl`);
 
     const trimmedReasoning = record.assistantReasoning?.trim();

@@ -1,6 +1,14 @@
 import type { ImageAspectRatio } from '../config/defaults.js';
 import type { ImageEnvConfig } from '../config/env.js';
 import type { NaiCharCaption, NaiCharCaptionCenter } from '../types/domainTypes.js';
+import { isRecord, sleep } from '../utils/common.js';
+import {
+  isRetryableGatewayStatus,
+  parseRetryAfterHeaderMs,
+  resolveGatewayEndpointUrl,
+  runGatewayRetryLoop,
+  type GatewayAttemptOutcome,
+} from '../utils/httpGateway.js';
 
 export type { NaiCharCaption, NaiCharCaptionCenter };
 
@@ -80,41 +88,14 @@ export interface ImageGenerateResponse {
 export interface ImageClientDeps {
   fetchFn?: typeof fetch;
   sleepFn?: (ms: number) => Promise<void>;
+  nowFn?: () => number;
 }
 
 const RETRY_DELAYS_MS = [1200, 2500, 4000, 6000, 8000] as const;
+const EMPTY_IMAGE_RETRY_DELAY_MS = 1500;
 
 export function resolveImagesGenerationsUrl(baseUrl: string): string {
-  const cleaned = baseUrl.trim().replace(/\/+$/, '');
-  if (cleaned.endsWith('/images/generations')) {
-    return cleaned;
-  }
-  return `${cleaned}/images/generations`;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function isRetryableStatus(status: number, bodyText: string): boolean {
-  if (status === 429 || status === 408 || status === 409 || status === 425 || status >= 500) {
-    return true;
-  }
-  const lower = bodyText.toLowerCase();
-  if (
-    (status === 400 || status === 401 || status === 403) &&
-    (lower.includes('upstream_http_error') ||
-      lower.includes('upstream error') ||
-      lower.includes('no available account') ||
-      lower.includes('channel_error'))
-  ) {
-    return true;
-  }
-  return false;
+  return resolveGatewayEndpointUrl(baseUrl, '/images/generations');
 }
 
 function mapHttpStatusToError(
@@ -190,13 +171,15 @@ function decodeBase64Image(raw: string): Buffer {
 export class ImageClient {
   private readonly fetchFn: typeof fetch;
   private readonly sleepFn: (ms: number) => Promise<void>;
+  private readonly nowFn: () => number;
 
   constructor(
     private readonly config: ImageEnvConfig | undefined,
     deps?: ImageClientDeps,
   ) {
     this.fetchFn = deps?.fetchFn ?? fetch;
-    this.sleepFn = deps?.sleepFn ?? defaultSleep;
+    this.sleepFn = deps?.sleepFn ?? sleep;
+    this.nowFn = deps?.nowFn ?? Date.now;
   }
 
   isConfigured(): boolean {
@@ -286,151 +269,156 @@ export class ImageClient {
       payload['noise'] = Number(Math.max(0, Math.min(0.99, request.noise)).toFixed(2));
     }
 
-    let lastErr: ImageApiError | null = null;
-    for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-      try {
-        const headers: Record<string, string> = {
-          Authorization: `Bearer ${this.config.apiKey}`,
-          'Content-Type': 'application/json',
-        };
-        if (request.galleryMeta) {
-          const gm = request.galleryMeta;
-          if (gm.skip) {
-            headers['X-Gallery-Skip'] = '1';
-          } else {
-            headers['X-Gallery-Source'] = gm.source;
-            if (gm.authorId?.trim()) {
-              headers['X-Gallery-Author-Id'] = encodeURIComponent(gm.authorId.trim());
-            }
-            if (gm.authorName?.trim()) {
-              headers['X-Gallery-Author-Name'] = encodeURIComponent(gm.authorName.trim().slice(0, 80));
-            }
-            if (gm.authorAvatar?.trim()) {
-              headers['X-Gallery-Author-Avatar'] = encodeURIComponent(gm.authorAvatar.trim().slice(0, 500));
-            }
-            if (gm.rawPrompt?.trim()) {
-              headers['X-Gallery-Raw-Prompt'] = encodeURIComponent(gm.rawPrompt.trim().slice(0, 1500));
-            }
-          }
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.config.apiKey}`,
+      'Content-Type': 'application/json',
+    };
+    if (request.galleryMeta) {
+      const gm = request.galleryMeta;
+      if (gm.skip) {
+        headers['X-Gallery-Skip'] = '1';
+      } else {
+        headers['X-Gallery-Source'] = gm.source;
+        if (gm.authorId?.trim()) {
+          headers['X-Gallery-Author-Id'] = encodeURIComponent(gm.authorId.trim());
         }
-
-        const res = await this.fetchFn(url, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(payload),
-          signal: controller.signal,
-        });
-
-        const bodyText = await res.text();
-        if (!res.ok) {
-          const err = mapHttpStatusToError(res.status, bodyText, attempt);
-          if (attempt <= maxRetries && isRetryableStatus(res.status, bodyText)) {
-            lastErr = err;
-            const delayMs = RETRY_DELAYS_MS[Math.min(attempt - 1, RETRY_DELAYS_MS.length - 1)]!;
-            await this.sleepFn(delayMs);
-            continue;
-          }
-          throw err;
+        if (gm.authorName?.trim()) {
+          headers['X-Gallery-Author-Name'] = encodeURIComponent(gm.authorName.trim().slice(0, 80));
         }
-
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(bodyText);
-        } catch {
-          throw new ImageApiError({
-            code: 'empty_response',
-            attempts: attempt,
-            message: `Invalid JSON from image API: ${bodyText.slice(0, 180)}`,
-            userMessage: '生图接口返回格式异常，请稍后重试。',
-          });
+        if (gm.authorAvatar?.trim()) {
+          headers['X-Gallery-Author-Avatar'] = encodeURIComponent(
+            gm.authorAvatar.trim().slice(0, 500),
+          );
         }
-
-        const item = extractImageDataItem(parsed);
-        let buffer: Buffer | null = null;
-
-        if (item.b64) {
-          buffer = decodeBase64Image(item.b64);
-        } else if (item.url) {
-          const imgRes = await this.fetchFn(item.url, { signal: controller.signal });
-          if (!imgRes.ok) {
-            throw new ImageApiError({
-              code: 'network_error',
-              status: imgRes.status,
-              attempts: attempt,
-              message: `Failed to download image URL (${imgRes.status})`,
-              userMessage: '拉取生成图片文件失败，请稍后重试。',
-            });
-          }
-          buffer = Buffer.from(await imgRes.arrayBuffer());
+        if (gm.rawPrompt?.trim()) {
+          headers['X-Gallery-Raw-Prompt'] = encodeURIComponent(gm.rawPrompt.trim().slice(0, 1500));
         }
-
-        if (!buffer || buffer.length === 0) {
-          const err = new ImageApiError({
-            code: 'empty_response',
-            attempts: attempt,
-            message: 'Image API returned empty image payload',
-            userMessage: '生图模型返回空图片，请稍后重试。',
-          });
-          if (attempt <= maxRetries) {
-            lastErr = err;
-            await this.sleepFn(1500);
-            continue;
-          }
-          throw err;
-        }
-
-        return {
-          buffer,
-          model,
-          attempts: attempt,
-        };
-      } catch (err) {
-        if (err instanceof ImageApiError) {
-          if (
-            attempt <= maxRetries &&
-            (err.code === 'network_error' ||
-              err.code === 'empty_response' ||
-              err.code === 'service_unavailable' ||
-              err.code === 'rate_limited')
-          ) {
-            lastErr = err;
-            const delayMs = RETRY_DELAYS_MS[Math.min(attempt - 1, RETRY_DELAYS_MS.length - 1)]!;
-            await this.sleepFn(delayMs);
-            continue;
-          }
-          throw err;
-        }
-
-        const isAbort = err instanceof Error && err.name === 'AbortError';
-        const wrapped = new ImageApiError({
-          code: isAbort ? 'timeout' : 'network_error',
-          attempts: attempt,
-          message: err instanceof Error ? err.message : String(err),
-          userMessage: isAbort ? '生图请求超时，请稍后重试。' : '连接生图服务失败，请稍后重试。',
-        });
-        if (attempt <= maxRetries) {
-          lastErr = wrapped;
-          const delayMs = RETRY_DELAYS_MS[Math.min(attempt - 1, RETRY_DELAYS_MS.length - 1)]!;
-          await this.sleepFn(delayMs);
-          continue;
-        }
-        throw wrapped;
-      } finally {
-        clearTimeout(timer);
       }
     }
+    const serializedBody = JSON.stringify(payload);
 
-    throw (
-      lastErr ??
-      new ImageApiError({
-        code: 'unknown',
-        attempts: maxRetries + 1,
-        message: 'Unknown image generation failure',
-        userMessage: '生图服务异常，请稍后重试。',
-      })
+    return runGatewayRetryLoop<ImageGenerateResponse>(
+      {
+        maxRetries,
+        retryDelaysMs: RETRY_DELAYS_MS,
+        sleepFn: this.sleepFn,
+        nowFn: this.nowFn,
+      },
+      async ({ attempt }): Promise<GatewayAttemptOutcome<ImageGenerateResponse>> => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+        try {
+          const res = await this.fetchFn(url, {
+            method: 'POST',
+            headers,
+            body: serializedBody,
+            signal: controller.signal,
+          });
+
+          const bodyText = await res.text();
+          if (!res.ok) {
+            const err = mapHttpStatusToError(res.status, bodyText, attempt);
+            if (isRetryableGatewayStatus(res.status, bodyText)) {
+              const isRateLimit = res.status === 429;
+              const retryAfterMs = isRateLimit
+                ? parseRetryAfterHeaderMs(res.headers.get('retry-after'), this.nowFn())
+                : null;
+              return {
+                kind: 'retry',
+                isRateLimit,
+                retryAfterMs,
+                lastError: err,
+              };
+            }
+            return { kind: 'fail', error: err };
+          }
+
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(bodyText);
+          } catch {
+            return {
+              kind: 'retry',
+              lastError: new ImageApiError({
+                code: 'empty_response',
+                attempts: attempt,
+                message: `Invalid JSON from image API: ${bodyText.slice(0, 180)}`,
+                userMessage: '生图接口返回格式异常，请稍后重试。',
+              }),
+            };
+          }
+
+          const item = extractImageDataItem(parsed);
+          let buffer: Buffer | null = null;
+
+          if (item.b64) {
+            buffer = decodeBase64Image(item.b64);
+          } else if (item.url) {
+            const imgRes = await this.fetchFn(item.url, { signal: controller.signal });
+            if (!imgRes.ok) {
+              return {
+                kind: 'retry',
+                lastError: new ImageApiError({
+                  code: 'network_error',
+                  status: imgRes.status,
+                  attempts: attempt,
+                  message: `Failed to download image URL (${imgRes.status})`,
+                  userMessage: '拉取生成图片文件失败，请稍后重试。',
+                }),
+              };
+            }
+            buffer = Buffer.from(await imgRes.arrayBuffer());
+          }
+
+          if (!buffer || buffer.length === 0) {
+            return {
+              kind: 'retry',
+              retryAfterMs: EMPTY_IMAGE_RETRY_DELAY_MS,
+              lastError: new ImageApiError({
+                code: 'empty_response',
+                attempts: attempt,
+                message: 'Image API returned empty image payload',
+                userMessage: '生图模型返回空图片，请稍后重试。',
+              }),
+            };
+          }
+
+          return {
+            kind: 'ok',
+            value: {
+              buffer,
+              model,
+              attempts: attempt,
+            },
+          };
+        } catch (err) {
+          if (err instanceof ImageApiError) {
+            if (
+              err.code === 'network_error' ||
+              err.code === 'empty_response' ||
+              err.code === 'service_unavailable' ||
+              err.code === 'rate_limited'
+            ) {
+              return { kind: 'retry', lastError: err };
+            }
+            return { kind: 'fail', error: err };
+          }
+
+          const isAbort = err instanceof Error && err.name === 'AbortError';
+          return {
+            kind: 'retry',
+            lastError: new ImageApiError({
+              code: isAbort ? 'timeout' : 'network_error',
+              attempts: attempt,
+              message: err instanceof Error ? err.message : String(err),
+              userMessage: isAbort ? '生图请求超时，请稍后重试。' : '连接生图服务失败，请稍后重试。',
+            }),
+          };
+        } finally {
+          clearTimeout(timer);
+        }
+      },
     );
   }
 }

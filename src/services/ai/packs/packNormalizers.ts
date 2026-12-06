@@ -1,3 +1,4 @@
+import { isRecord } from '../../../utils/common.js';
 import { sanitizeStoredRegexRules } from '../../aiRegex.js';
 import {
   isValidPackId,
@@ -8,10 +9,6 @@ import {
   type PresetPromptBlock,
   type PresetPromptSlot,
 } from './packTypesAndBuiltins.js';
-
-function isRecord(val: unknown): val is Record<string, unknown> {
-  return typeof val === 'object' && val !== null && !Array.isArray(val);
-}
 
 function clampOptNumber(val: unknown, min: number, max: number): number | undefined {
   if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;

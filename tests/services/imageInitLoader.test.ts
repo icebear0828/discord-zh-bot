@@ -211,5 +211,33 @@ describe('imageInitLoader', () => {
       height: 1216,
       inferredAspectRatio: '2:3',
     });
+
+    // Rejects unsupported image/svg+xml and supports signed URL with hash + octet-stream fallback
+    expect(
+      validateInitAttachmentMeta({
+        url: 'https://cdn.example/vector.svg',
+        contentType: 'image/svg+xml',
+        size: 512,
+        name: 'vector.svg',
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      validateInitAttachmentMeta({
+        url: 'https://cdn.discordapp.com/attachments/1/2/PHOTO.WEBP?ex=abc&hm=def#frag',
+        contentType: 'application/octet-stream',
+        size: null,
+        name: null,
+      }),
+    ).toEqual({ ok: true, mime: 'image/webp' });
+
+    // Enforces 10 MiB cap post-download even when Embed.image metadata omits size
+    const oversized = Buffer.alloc(MAX_INIT_IMAGE_BYTES + 1, 0x00);
+    validPng.copy(oversized, 0);
+    const oversizedRes = await downloadInitImageAttachment(
+      { url: embedSignedUrl, size: null },
+      vi.fn(async () => new Response(oversized, { status: 200 })) as unknown as typeof fetch,
+    );
+    expect(oversizedRes.ok).toBe(false);
   });
 });

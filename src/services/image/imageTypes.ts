@@ -1,5 +1,6 @@
 import { VALID_IMAGE_ASPECT_RATIOS, type ImageAspectRatio } from '../../config/defaults.js';
 import type { ImageGenerationRecord } from '../../db/repositories/imageRepo.js';
+import { sleep } from '../../utils/common.js';
 import type { ImageErrorCode, NaiCharCaption } from '../imageClient.js';
 import type { NaiStylePresetId } from './naiStyleCatalog.js';
 
@@ -127,9 +128,7 @@ export const FATAL_ERROR_CODES: ReadonlySet<ImageErrorCode> = new Set([
   'bad_request',
 ]);
 
-export function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+export { sleep as defaultSleep };
 
 export function defaultRandomDelayMs(): number {
   return 1000 + Math.floor(Math.random() * 2001);

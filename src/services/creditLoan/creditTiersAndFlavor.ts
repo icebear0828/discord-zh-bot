@@ -15,8 +15,9 @@ import {
   DEFAULT_CREDIT_LOAN_CONFIG,
   type CreditLoanConfig,
 } from '../../types/domainTypes.js';
+import { clampUnit, pickFrom } from '../../utils/common.js';
 
-export { DEFAULT_CREDIT_LOAN_CONFIG, type CreditLoanConfig };
+export { clampUnit, DEFAULT_CREDIT_LOAN_CONFIG, pickFrom, type CreditLoanConfig };
 
 export const CREDIT_SCORE_MIN = 0;
 export const CREDIT_SCORE_MAX = 1000;
@@ -346,16 +347,6 @@ export interface CreditLoanOpsContext {
 
 export function clampNumber(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
-}
-
-export function clampUnit(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(0.999999, value));
-}
-
-export function pickFrom<T>(items: readonly T[], r: number): T {
-  const idx = Math.min(items.length - 1, Math.floor(clampUnit(r) * items.length));
-  return items[idx]!;
 }
 
 export function isLoanOverdueAt(loan: Loan, nowMs: number): boolean {

@@ -6,6 +6,7 @@ import {
   type RpgItemRarity,
   type RpgLegendaryEffect,
 } from '../types/domainTypes.js';
+import { clampUnit, isRecord, pickFrom } from '../utils/common.js';
 
 export {
   RPG_AFFIX_KINDS,
@@ -158,11 +159,6 @@ export const LEGENDARY_EFFECT_META: Record<RpgLegendaryEffect, LegendaryEffectMe
   },
 };
 
-function clampAffixUnit(value: number): number {
-  if (!Number.isFinite(value)) return 0.5;
-  return Math.min(0.999999, Math.max(0, value));
-}
-
 export function isAffixKind(value: unknown): value is RpgAffixKind {
   return typeof value === 'string' && AFFIX_KIND_SET.has(value);
 }
@@ -199,7 +195,7 @@ function rollAffixValueBp(kind: RpgAffixKind, rarity: RpgItemRarity, rng: () => 
   const [minBp, maxBp] = rarity === 'legendary' ? meta.legendaryRangeBp : meta.normalRangeBp;
   const step = 25;
   const totalSteps = Math.max(0, Math.floor((maxBp - minBp) / step));
-  const pickedStep = Math.floor(clampAffixUnit(rng()) * (totalSteps + 1));
+  const pickedStep = Math.floor(clampUnit(rng()) * (totalSteps + 1));
   return Math.min(maxBp, minBp + pickedStep * step);
 }
 
@@ -226,7 +222,7 @@ export function rollRandomAffixes(
   }
 
   while (result.length < slotCount && pool.length > 0) {
-    const pickIdx = Math.min(pool.length - 1, Math.floor(clampAffixUnit(rng()) * pool.length));
+    const pickIdx = Math.min(pool.length - 1, Math.floor(clampUnit(rng()) * pool.length));
     const kind = pool.splice(pickIdx, 1)[0]!;
     const valueBp = rollAffixValueBp(kind, rarity, rng);
     result.push({ kind, valueBp });
@@ -236,11 +232,7 @@ export function rollRandomAffixes(
 }
 
 export function rollLegendaryEffect(rng: () => number = Math.random): RpgLegendaryEffect {
-  const idx = Math.min(
-    RPG_LEGENDARY_EFFECTS.length - 1,
-    Math.floor(clampAffixUnit(rng()) * RPG_LEGENDARY_EFFECTS.length),
-  );
-  return RPG_LEGENDARY_EFFECTS[idx]!;
+  return pickFrom(RPG_LEGENDARY_EFFECTS, rng);
 }
 
 export function awakenLegacyItemAffixes(item: { id: number; rarity: RpgItemRarity }): {
@@ -271,12 +263,11 @@ export function parseAffixesJson(raw: string | null | undefined): RpgAffix[] {
   const valid: RpgAffix[] = [];
 
   for (const entry of parsed) {
-    if (typeof entry !== 'object' || entry === null) {
+    if (!isRecord(entry)) {
       continue;
     }
-    const candidate = entry as Record<string, unknown>;
-    const kind = candidate.kind;
-    const valueBp = candidate.valueBp;
+    const kind = entry.kind;
+    const valueBp = entry.valueBp;
     if (!isAffixKind(kind) || seen.has(kind)) {
       continue;
     }
