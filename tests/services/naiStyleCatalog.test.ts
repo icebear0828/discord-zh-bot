@@ -102,12 +102,42 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
       isDuo: true,
       hasHardcoreExplicit: true,
       brightDaylightScene: false,
+      ocProfileId: 'baimaoji_sister',
     });
     expect(r18Hardcore.presetId).toBe('style_08');
     expect(r18Hardcore.artistString).toBe(
       '0.58::artist:toosaka asagi::, 0.22::artist:tiv::, 0.40::artist:mignon::, 0.28::artist:kairunoburogu::, 0.22::artist:hews::, year 2024',
     );
+    expect(r18Hardcore.artistString).not.toContain('artist:ashima');
     expect(r18Hardcore.cfgRescale).toBeCloseTo(0.12, 2);
+
+    // Baihuji (`crimson_camellia`) uses the Ashima face-locked Style 08 A2 specialized string
+    const baihujiBoudoir = resolveSelfieAutoStyleSpec({
+      nsfw: true,
+      isDuo: false,
+      hasHardcoreExplicit: false,
+      brightDaylightScene: false,
+      ocProfileId: 'crimson_camellia',
+    });
+    expect(baihujiBoudoir.presetId).toBe('style_08');
+    expect(baihujiBoudoir.artistString).toBe(
+      '0.56::artist:ashima (roro046)::, 0.28::artist:toosaka asagi::, 0.22::artist:tiv::, 0.40::artist:mignon::, 0.24::artist:kairunoburogu::, year 2024',
+    );
+    expect(baihujiBoudoir.artistString).not.toContain('artist:hews');
+    expect(baihujiBoudoir.cfgRescale).toBeCloseTo(0.12, 2);
+
+    const baihujiHardcore = resolveSelfieAutoStyleSpec({
+      nsfw: true,
+      isDuo: true,
+      hasHardcoreExplicit: true,
+      brightDaylightScene: false,
+      ocProfileId: 'crimson_camellia',
+    });
+    expect(baihujiHardcore.presetId).toBe('style_08');
+    expect(baihujiHardcore.artistString).toBe(
+      '0.56::artist:ashima (roro046)::, 0.26::artist:toosaka asagi::, 0.20::artist:tiv::, 0.38::artist:mignon::, 0.28::artist:kairunoburogu::, 0.20::artist:hews::, year 2024',
+    );
+    expect(baihujiHardcore.cfgRescale).toBeCloseTo(0.12, 2);
   });
 
   it('injects artist string, tail guard, UC tokens, and switches hardcore variant without duplicating existing artist tags', () => {

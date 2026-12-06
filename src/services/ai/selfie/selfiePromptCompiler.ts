@@ -593,6 +593,7 @@ export function compileOcSelfiePrompt(params: {
         hasHardcoreExplicit,
         brightDaylightScene,
         nightScene,
+        ocProfileId: oc.id,
       })
     : undefined;
 

@@ -411,9 +411,10 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
     expect(missionaryCompiled.prompt).toContain('from above');
     expect(missionaryCompiled.prompt).toContain('missionary');
     expect(missionaryCompiled.prompt).toContain('penetration');
-    expect(missionaryCompiled.prompt).toContain('artist:toosaka asagi');
+    expect(missionaryCompiled.prompt).toContain('0.56::artist:ashima (roro046)::');
+    expect(missionaryCompiled.prompt).toContain('0.26::artist:toosaka asagi::');
     expect(missionaryCompiled.prompt).toContain('artist:kairunoburogu');
-    expect(missionaryCompiled.prompt).toContain('0.22::artist:hews::');
+    expect(missionaryCompiled.prompt).toContain('0.20::artist:hews::');
     expect(missionaryCompiled.cfgRescale).toBeCloseTo(0.12, 2);
     expect(missionaryCompiled.prompt).toContain('colored lineart, thin lineart, clean lineart');
     expect(missionaryCompiled.prompt).not.toContain('sparkling eyes');
@@ -423,6 +424,19 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
       '0.70::overexposed, blown highlights, washed out, milky fog, dark room, gloomy, harsh spotlight::',
     );
     expect(missionaryCompiled.negativePrompt).not.toMatch(/2::[^:]*\bflat color\b/);
+
+    // Non-Baihuji OC (e.g. baimaoji_sister) stays on stock Style 08 V5 without Ashima override
+    const sisterCompiled = compileOcSelfiePrompt({
+      oc: { ...TEST_OC, id: 'baimaoji_sister' },
+      activeOutfit: CAMELLIA_OUTFIT,
+      spec: missionarySpec!,
+      userContent: '把你压在床上往最深处重重顶进去，看看下面吞进去的地方',
+      allowNsfw: true,
+      allowTrustedSpecIntent: true,
+    });
+    expect(sisterCompiled.prompt).toContain('0.58::artist:toosaka asagi::');
+    expect(sisterCompiled.prompt).toContain('0.22::artist:hews::');
+    expect(sisterCompiled.prompt).not.toContain('artist:ashima');
 
     // 2. Cowgirl insertion close-up ("跨坐在我身上往下沉...") -> low-angle `from below` POV + `cowgirl position`
     const cowgirlSpec = inferOcSelfieSpecFromTurn({

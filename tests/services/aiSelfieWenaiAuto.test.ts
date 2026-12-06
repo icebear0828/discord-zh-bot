@@ -463,9 +463,10 @@ describe('NAI V5 anti-thigh-crop guardrails & #文爱区 auto-selfie channel mod
       expect(img2Prompt).toContain('nsfw, 1girl, solo');
       expect(img2Prompt).toContain('open pussy');
       expect(img2Prompt).toContain('hairless');
-      expect(img2Prompt).toContain('artist:toosaka asagi');
+      expect(img2Prompt).toContain('0.56::artist:ashima (roro046)::');
+      expect(img2Prompt).toContain('0.26::artist:toosaka asagi::');
       expect(img2Prompt).toContain('artist:kairunoburogu');
-      expect(img2Prompt).toContain('0.22::artist:hews::');
+      expect(img2Prompt).toContain('0.20::artist:hews::');
       expect(img2Prompt).toContain('colored lineart, thin lineart, clean lineart');
       expect(img2Prompt).not.toContain('dim cozy bedroom');
       expect(img2Prompt).not.toContain('soft golden rim lighting');
@@ -485,9 +486,10 @@ describe('NAI V5 anti-thigh-crop guardrails & #文爱区 auto-selfie channel mod
       );
       expect(String(img3Body['prompt'] ?? '')).not.toContain('hands braced on his chest');
       expect(String(img3Body['prompt'] ?? '')).toContain('-1.8::male face::');
-      expect(String(img3Body['prompt'] ?? '')).toContain('artist:toosaka asagi');
+      expect(String(img3Body['prompt'] ?? '')).toContain('0.56::artist:ashima (roro046)::');
+      expect(String(img3Body['prompt'] ?? '')).toContain('0.26::artist:toosaka asagi::');
       expect(String(img3Body['prompt'] ?? '')).toContain('artist:kairunoburogu');
-      expect(String(img3Body['prompt'] ?? '')).toContain('0.22::artist:hews::');
+      expect(String(img3Body['prompt'] ?? '')).toContain('0.20::artist:hews::');
       const img3Chars = (img3Body['char_captions'] ?? []) as Array<{ char_caption: string }>;
       expect(img3Chars).toHaveLength(2);
       expect(img3Chars[0]?.char_caption).toContain('sheer black pantyhose');

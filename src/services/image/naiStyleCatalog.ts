@@ -262,10 +262,20 @@ export interface SelfieAutoStyleSpec {
   stripBaseUcTerms?: readonly string[];
 }
 
+const BAIHUJI_OC_PROFILE_ID = 'crimson_camellia';
+
+// Baihuji-specialized Style 08 V5 (A2): Ashima face-lock aligned with SFW 4A while preserving full Style 08 bright-cel watery-flesh DNA
+const STYLE08_BAIHUJI_BOUDOIR_ARTIST =
+  '0.56::artist:ashima (roro046)::, 0.28::artist:toosaka asagi::, 0.22::artist:tiv::, 0.40::artist:mignon::, 0.24::artist:kairunoburogu::, year 2024';
+
+const STYLE08_BAIHUJI_HARDCORE_ARTIST =
+  '0.56::artist:ashima (roro046)::, 0.26::artist:toosaka asagi::, 0.20::artist:tiv::, 0.38::artist:mignon::, 0.28::artist:kairunoburogu::, 0.20::artist:hews::, year 2024';
+
 /**
  * Resolve verified artist string & exposure gear for OC selfies:
  * - SFW -> Style 4A (Ashima x Dino x Ask cold-porcelain silky luster)
- * - R18 -> Style 08 V5 (Toosaka Asagi x Tiv x Mignon x Kairu [+0.22 Hews for hardcore/coupling], cfg=0.12 bright icy cel)
+ * - R18 -> Style 08 V5 (stock Toosaka x Tiv x Mignon x Kairu [+0.22 Hews] by default;
+ *          Baihuji `crimson_camellia` uses A2 Ashima face-locked Style 08 variant)
  */
 export function resolveSelfieAutoStyleSpec(params: {
   nsfw: boolean;
@@ -273,17 +283,23 @@ export function resolveSelfieAutoStyleSpec(params: {
   hasHardcoreExplicit: boolean;
   brightDaylightScene: boolean;
   nightScene?: boolean;
+  ocProfileId?: string;
 }): SelfieAutoStyleSpec {
   if (params.nsfw) {
     const preset = STYLE_MAP.get('style_08')!;
     const useHardcore = Boolean(params.isDuo || params.hasHardcoreExplicit);
+    const isBaihuji = params.ocProfileId?.trim() === BAIHUJI_OC_PROFILE_ID;
+    const artistString = isBaihuji
+      ? useHardcore
+        ? STYLE08_BAIHUJI_HARDCORE_ARTIST
+        : STYLE08_BAIHUJI_BOUDOIR_ARTIST
+      : useHardcore && preset.hardcoreArtistString
+        ? preset.hardcoreArtistString
+        : preset.artistString;
     const tailGuard = params.nightScene ? '-1.5::backlighting::' : preset.tailGuardWarm;
     return {
       presetId: 'style_08',
-      artistString:
-        useHardcore && preset.hardcoreArtistString
-          ? preset.hardcoreArtistString
-          : preset.artistString,
+      artistString,
       cfgRescale: preset.cfgRescaleWarm,
       ucPrefix: preset.ucPrefixWarm,
       tailGuard,
