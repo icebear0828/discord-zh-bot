@@ -26,7 +26,7 @@ export function buildLobbyMessage(guildName?: string): BuiltButtonMessage {
         '• ⚔️ **西幻 RPG 冒险**：4 大职业、6 大地下城 Roguelike 闯关、装备强化与宠物协同助战',
         '• 🎨 **AI 独立生图**：`/画图` 与工作台出图、中文直译、比例/步数/种子与一键重绘',
         '• 💳 **银行借贷与卖屁股**：存钱降险领息、信用分权益、银行信用贷/黑市高利贷、1h 卖屁股与老赖通缉',
-        '• 👥 **多人博弈与吃瓜事件**：偷钱劫金库、转账、决斗、红包、黑市道具、悬赏、轮盘、数字炸弹、吃瓜开盘、天降宝箱与世界 Boss',
+        '• 👥 **多人博弈与世界事件**：偷钱劫金库、转账、决斗、红包、黑市道具、悬赏、轮盘、数字炸弹、天降宝箱与世界 Boss',
         '• 💞 **关系宠物与商店榜单**：结婚/结拜 CP、盲盒宠物斗兽场、商店背包与全服 12 大排行榜',
       ].join('\n'),
     )
@@ -113,7 +113,7 @@ export function buildHomeView(
   const navRow = buttonRow(
     makeButton('menu:nav:solo', '🎮 独立游玩', ButtonStyle.Primary),
     makeButton('menu:nav:multi', '👥 多人博弈', ButtonStyle.Primary),
-    makeButton('menu:nav:events', '🎯 吃瓜事件', ButtonStyle.Primary),
+    makeButton('menu:nav:events', '👹 世界事件', ButtonStyle.Primary),
     makeButton('menu:nav:social_hub', '💞 关系宠物', ButtonStyle.Primary),
     makeButton('menu:nav:bank', '🏦 银行与借贷', ButtonStyle.Success),
   );
@@ -134,12 +134,8 @@ export function buildHomeView(
     makeButton('menu:nav:hustle', '🍑 卖屁股', ButtonStyle.Danger),
     makeButton('menu:nav:shop', '🛒 商店与黑市', ButtonStyle.Secondary),
     makeButton('menu:nav:rank', '🏆 排行名片', ButtonStyle.Secondary),
-    makeButton('menu:nav:self_roles', '🎭 自助身份组', ButtonStyle.Secondary),
-  );
-
-  const imageRow = buttonRow(
     makeButton('menu:nav:image', '🎨 AI 绘图', ButtonStyle.Primary),
   );
 
-  return { embeds: [embed], components: [navRow, quickRow, extraRow, imageRow] };
+  return { embeds: [embed], components: [navRow, quickRow, extraRow] };
 }

@@ -10,8 +10,6 @@ import {
 import type { AppContext } from '../../src/core/context.js';
 import type { RpgTrial } from '../../src/db/repositories/rpgRepo.js';
 import {
-  buildAddRoleOptionModal,
-  buildCreateRolePanelModal,
   buildCreditLoanConfigModal,
   buildEditCardModal,
   buildHustleConfigModal,
@@ -29,7 +27,6 @@ import {
   buildAdminEventsModal,
   buildAdminPetsCpModal,
   buildAdminPropsModal,
-  buildCreatePredictionModal,
   buildNumberBombModal,
   buildPetOpenBattleModal,
   buildPetRenameModal,
@@ -132,10 +129,6 @@ describe('modal builders & truncateText(45) guard', () => {
     expect(buildLevelMsgModal('Title', '{user}').toJSON().custom_id).toBe(
       'menu:modal_sub:admin_lvl_msg',
     );
-    expect(buildCreateRolePanelModal().toJSON().custom_id).toBe('menu:modal_sub:admin_rp_create');
-    expect(buildAddRoleOptionModal(3, 'r-9', 'LOL').toJSON().custom_id).toBe(
-      'menu:modal_sub:admin_rp_add:3:r-9',
-    );
     expect(buildCreditLoanConfigModal(DEFAULT_CREDIT_LOAN_CONFIG).toJSON().custom_id).toBe(
       'menu:modal_sub:admin_cl_loan',
     );
@@ -152,7 +145,6 @@ describe('modal builders & truncateText(45) guard', () => {
   });
 
   it('builds all games modals with expected customIds and field counts', () => {
-    expect(buildCreatePredictionModal().toJSON().custom_id).toBe('menu:modal_sub:pred_create');
     expect(buildRouletteModal('金币').toJSON().custom_id).toBe('menu:modal_sub:roulette');
     expect(buildNumberBombModal('金币').toJSON().custom_id).toBe('menu:modal_sub:bomb');
     expect(buildPetRenameModal('旺财').toJSON().custom_id).toBe('menu:modal_sub:pet_rename');

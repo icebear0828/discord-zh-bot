@@ -1,39 +1,6 @@
 import type Database from 'better-sqlite3';
-import { parseStringArray } from '../jsonHelpers.js';
 
 const WORLD_EVENT_SCHEMA_SQL = `
-CREATE TABLE IF NOT EXISTS predictions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  guild_id TEXT NOT NULL,
-  channel_id TEXT NOT NULL,
-  message_id TEXT,
-  creator_id TEXT NOT NULL,
-  title TEXT NOT NULL,
-  options_json TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('open', 'locked', 'settled', 'cancelled')),
-  winning_option INTEGER,
-  closes_at INTEGER NOT NULL,
-  locked_at INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL,
-  resolved_at INTEGER
-);
-
-CREATE INDEX IF NOT EXISTS idx_predictions_guild_status
-  ON predictions (guild_id, status, closes_at);
-
-CREATE TABLE IF NOT EXISTS prediction_bets (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  prediction_id INTEGER NOT NULL,
-  user_id TEXT NOT NULL,
-  option_index INTEGER NOT NULL,
-  amount INTEGER NOT NULL CHECK (amount >= 1),
-  created_at INTEGER NOT NULL,
-  FOREIGN KEY (prediction_id) REFERENCES predictions(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_prediction_bets_pred_user
-  ON prediction_bets (prediction_id, user_id);
-
 CREATE TABLE IF NOT EXISTS world_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   guild_id TEXT NOT NULL,
@@ -74,34 +41,8 @@ export function initWorldEventSchema(db: Database.Database): void {
   db.exec(WORLD_EVENT_SCHEMA_SQL);
 }
 
-export type PredictionStatus = 'open' | 'locked' | 'settled' | 'cancelled';
 type WorldEventType = 'chest' | 'boss';
 type WorldEventStatus = 'active' | 'completed' | 'expired';
-
-export interface Prediction {
-  id: number;
-  guildId: string;
-  channelId: string;
-  messageId: string | null;
-  creatorId: string;
-  title: string;
-  options: string[];
-  status: PredictionStatus;
-  winningOption: number | null;
-  closesAt: number;
-  lockedAt: number;
-  createdAt: number;
-  resolvedAt: number | null;
-}
-
-export interface PredictionBet {
-  id: number;
-  predictionId: number;
-  userId: string;
-  optionIndex: number;
-  amount: number;
-  createdAt: number;
-}
 
 export interface WorldEvent {
   id: number;
@@ -133,31 +74,6 @@ export interface WorldEventParticipant {
   nextAttackAt: number;
 }
 
-interface PredictionSqlRow {
-  id: number;
-  guild_id: string;
-  channel_id: string;
-  message_id: string | null;
-  creator_id: string;
-  title: string;
-  options_json: string;
-  status: PredictionStatus;
-  winning_option: number | null;
-  closes_at: number;
-  locked_at?: number;
-  created_at: number;
-  resolved_at: number | null;
-}
-
-interface PredictionBetSqlRow {
-  id: number;
-  prediction_id: number;
-  user_id: string;
-  option_index: number;
-  amount: number;
-  created_at: number;
-}
-
 interface WorldEventSqlRow {
   id: number;
   guild_id: string;
@@ -186,35 +102,6 @@ interface WorldEventParticipantSqlRow {
   hits: number;
   last_action_at: number;
   next_attack_at?: number;
-}
-
-function mapPrediction(row: PredictionSqlRow): Prediction {
-  return {
-    id: row.id,
-    guildId: row.guild_id,
-    channelId: row.channel_id,
-    messageId: row.message_id,
-    creatorId: row.creator_id,
-    title: row.title,
-    options: parseStringArray(row.options_json),
-    status: row.status,
-    winningOption: row.winning_option,
-    closesAt: row.closes_at,
-    lockedAt: row.locked_at ?? 0,
-    createdAt: row.created_at,
-    resolvedAt: row.resolved_at,
-  };
-}
-
-function mapPredictionBet(row: PredictionBetSqlRow): PredictionBet {
-  return {
-    id: row.id,
-    predictionId: row.prediction_id,
-    userId: row.user_id,
-    optionIndex: row.option_index,
-    amount: row.amount,
-    createdAt: row.created_at,
-  };
 }
 
 function mapWorldEvent(row: WorldEventSqlRow): WorldEvent {
@@ -254,181 +141,6 @@ function mapParticipant(row: WorldEventParticipantSqlRow): WorldEventParticipant
 export class WorldEventRepo {
   constructor(private readonly db: Database.Database) {}
 
-  // Predictions
-  createPrediction(input: {
-    guildId: string;
-    channelId: string;
-    creatorId: string;
-    title: string;
-    options: string[];
-    closesAt: number;
-    createdAt: number;
-  }): Prediction {
-    const res = this.db
-      .prepare(
-        `INSERT INTO predictions (
-          guild_id, channel_id, message_id, creator_id, title,
-          options_json, status, winning_option, closes_at, created_at, resolved_at
-        ) VALUES (?, ?, NULL, ?, ?, ?, 'open', NULL, ?, ?, NULL)`,
-      )
-      .run(
-        input.guildId,
-        input.channelId,
-        input.creatorId,
-        input.title,
-        JSON.stringify(input.options),
-        input.closesAt,
-        input.createdAt,
-      );
-    const created = this.getPredictionById(Number(res.lastInsertRowid));
-    if (!created) throw new Error('Failed to load created prediction');
-    return created;
-  }
-
-  bindPredictionMessage(predictionId: number, messageId: string, channelId?: string): void {
-    if (channelId !== undefined) {
-      this.db
-        .prepare('UPDATE predictions SET message_id = ?, channel_id = ? WHERE id = ?')
-        .run(messageId, channelId, predictionId);
-      return;
-    }
-    this.db
-      .prepare('UPDATE predictions SET message_id = ? WHERE id = ?')
-      .run(messageId, predictionId);
-  }
-
-  getPredictionById(predictionId: number): Prediction | null {
-    const row = this.db
-      .prepare('SELECT * FROM predictions WHERE id = ?')
-      .get(predictionId) as PredictionSqlRow | undefined;
-    return row ? mapPrediction(row) : null;
-  }
-
-  listPredictionsByGuild(
-    guildId: string,
-    statuses: readonly PredictionStatus[] = ['open', 'locked'],
-    limit = 15,
-  ): Prediction[] {
-    if (statuses.length === 0) return [];
-    const placeholders = statuses.map(() => '?').join(',');
-    const rows = this.db
-      .prepare(
-        `SELECT * FROM predictions WHERE guild_id = ? AND status IN (${placeholders}) ORDER BY id DESC LIMIT ?`,
-      )
-      .all(guildId, ...statuses, limit) as PredictionSqlRow[];
-    return rows.map(mapPrediction);
-  }
-
-  listPredictionsPaginated(
-    guildId: string,
-    offset: number,
-    limit: number,
-    statuses: readonly PredictionStatus[] = ['open', 'locked'],
-  ): { items: Prediction[]; total: number } {
-    if (statuses.length === 0) {
-      return { items: [], total: 0 };
-    }
-    const safeOffset = Math.max(0, Math.floor(offset));
-    const safeLimit = Math.max(1, Math.floor(limit));
-    const placeholders = statuses.map(() => '?').join(',');
-    const rows = this.db
-      .prepare(
-        `SELECT * FROM predictions WHERE guild_id = ? AND status IN (${placeholders}) ORDER BY id DESC LIMIT ? OFFSET ?`,
-      )
-      .all(guildId, ...statuses, safeLimit, safeOffset) as PredictionSqlRow[];
-    const totalRow = this.db
-      .prepare(
-        `SELECT COUNT(*) AS cnt FROM predictions WHERE guild_id = ? AND status IN (${placeholders})`,
-      )
-      .get(guildId, ...statuses) as { cnt: number };
-    return { items: rows.map(mapPrediction), total: totalRow.cnt };
-  }
-
-  listDueOpenPredictions(nowMs: number): Prediction[] {
-    const rows = this.db
-      .prepare("SELECT * FROM predictions WHERE status = 'open' AND closes_at <= ? ORDER BY closes_at ASC")
-      .all(nowMs) as PredictionSqlRow[];
-    return rows.map(mapPrediction);
-  }
-
-  listDueLockedPredictions(lockedBeforeMs: number): Prediction[] {
-    const rows = this.db
-      .prepare(
-        `SELECT * FROM predictions
-         WHERE status = 'locked'
-           AND ((locked_at > 0 AND locked_at <= ?) OR (locked_at = 0 AND closes_at <= ?))
-         ORDER BY CASE WHEN locked_at > 0 THEN locked_at ELSE closes_at END ASC`,
-      )
-      .all(lockedBeforeMs, lockedBeforeMs) as PredictionSqlRow[];
-    return rows.map(mapPrediction);
-  }
-
-  updatePredictionStatus(
-    predictionId: number,
-    status: PredictionStatus,
-    winningOption: number | null,
-    resolvedAt: number | null,
-    lockedAt?: number,
-  ): void {
-    if (lockedAt !== undefined) {
-      this.db
-        .prepare(
-          'UPDATE predictions SET status = ?, winning_option = ?, resolved_at = ?, locked_at = ? WHERE id = ?',
-        )
-        .run(status, winningOption, resolvedAt, lockedAt, predictionId);
-      return;
-    }
-    if (status === 'locked') {
-      this.db
-        .prepare(
-          `UPDATE predictions
-           SET status = ?, winning_option = ?, resolved_at = ?,
-               locked_at = CASE WHEN locked_at > 0 THEN locked_at ELSE ? END
-           WHERE id = ?`,
-        )
-        .run(status, winningOption, resolvedAt, Date.now(), predictionId);
-      return;
-    }
-    this.db
-      .prepare(
-        'UPDATE predictions SET status = ?, winning_option = ?, resolved_at = ? WHERE id = ?',
-      )
-      .run(status, winningOption, resolvedAt, predictionId);
-  }
-
-  addBet(input: {
-    predictionId: number;
-    userId: string;
-    optionIndex: number;
-    amount: number;
-    createdAt: number;
-  }): PredictionBet {
-    const res = this.db
-      .prepare(
-        'INSERT INTO prediction_bets (prediction_id, user_id, option_index, amount, created_at) VALUES (?, ?, ?, ?, ?)',
-      )
-      .run(
-        input.predictionId,
-        input.userId,
-        input.optionIndex,
-        input.amount,
-        input.createdAt,
-      );
-    const created = this.db
-      .prepare('SELECT * FROM prediction_bets WHERE id = ?')
-      .get(Number(res.lastInsertRowid)) as PredictionBetSqlRow | undefined;
-    if (!created) throw new Error('Failed to load created bet');
-    return mapPredictionBet(created);
-  }
-
-  listBets(predictionId: number): PredictionBet[] {
-    const rows = this.db
-      .prepare('SELECT * FROM prediction_bets WHERE prediction_id = ? ORDER BY id ASC')
-      .all(predictionId) as PredictionBetSqlRow[];
-    return rows.map(mapPredictionBet);
-  }
-
-  // World Events
   createWorldEvent(input: {
     guildId: string;
     channelId: string;

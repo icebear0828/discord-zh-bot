@@ -3,8 +3,6 @@ import type { GuildConfigRepo } from '../../db/repositories/guildConfigRepo.js';
 import type { ProfileRepo } from '../../db/repositories/profileRepo.js';
 import type { SocialPetRepo } from '../../db/repositories/socialPetRepo.js';
 import type {
-  Prediction,
-  PredictionBet,
   WorldEvent,
   WorldEventParticipant,
   WorldEventRepo,
@@ -24,72 +22,6 @@ export interface WorldEventRuntimeState {
   guildMsgCounts: Map<string, number>;
   lastAutoEventAt: Map<string, number>;
   rpgBridge?: RpgWorldBossBridge;
-}
-
-interface PredictionOptionStat {
-  index: number;
-  label: string;
-  totalAmount: number;
-  bettorCount: number;
-  oddsText: string;
-}
-
-export interface PredictionSummary {
-  prediction: Prediction;
-  totalPool: number;
-  optionStats: PredictionOptionStat[];
-  bets: PredictionBet[];
-}
-
-export type CreatePredictionResult =
-  | { ok: true; summary: PredictionSummary }
-  | { ok: false; reason: 'invalid_title' | 'invalid_options' | 'invalid_duration' };
-
-export type PlaceBetResult =
-  | { ok: true; summary: PredictionSummary; betAmount: number; balance: number }
-  | {
-      ok: false;
-      reason:
-        | 'not_found'
-        | 'not_open'
-        | 'closed'
-        | 'creator_cannot_bet'
-        | 'invalid_option'
-        | 'invalid_amount'
-        | 'insufficient_funds'
-        | 'deadbeat_blocked';
-    };
-
-export type LockPredictionResult =
-  | { ok: true; summary: PredictionSummary }
-  | { ok: false; reason: 'not_found' | 'no_permission' | 'invalid_status' };
-
-export interface PredictionPayout {
-  userId: string;
-  amount: number;
-}
-
-export type SettlePredictionResult =
-  | {
-      ok: true;
-      summary: PredictionSummary;
-      winningOption: number;
-      totalPool: number;
-      refundedNoWinner: boolean;
-      payouts: PredictionPayout[];
-    }
-  | {
-      ok: false;
-      reason: 'not_found' | 'no_permission' | 'not_locked' | 'invalid_status' | 'invalid_option';
-    };
-
-export type CancelPredictionResult =
-  | { ok: true; summary: PredictionSummary; refunds: PredictionPayout[] }
-  | { ok: false; reason: 'not_found' | 'no_permission' | 'invalid_status' };
-
-export interface ExpiredLockedPredictionResult {
-  summary: PredictionSummary;
-  refunds: PredictionPayout[];
 }
 
 export type ClaimChestResult =
@@ -184,32 +116,3 @@ export const BOSS_TEMPLATES: ReadonlyArray<{ name: string; flavor: string }> = [
 
 export const CHEST_TTL_MS = 5 * 60 * 1000;
 export const BOSS_TTL_MS = 10 * 60 * 1000;
-
-export function buildPredictionSummary(
-  prediction: Prediction,
-  bets: PredictionBet[],
-): PredictionSummary {
-  const amounts = prediction.options.map(() => 0);
-  const bettorSets = prediction.options.map(() => new Set<string>());
-  let totalPool = 0;
-
-  for (const bet of bets) {
-    if (bet.optionIndex >= 0 && bet.optionIndex < prediction.options.length) {
-      amounts[bet.optionIndex] = (amounts[bet.optionIndex] ?? 0) + bet.amount;
-      bettorSets[bet.optionIndex]!.add(bet.userId);
-      totalPool += bet.amount;
-    }
-  }
-
-  const optionStats: PredictionOptionStat[] = prediction.options.map((label, index) => {
-    const totalAmount = amounts[index] ?? 0;
-    const bettorCount = bettorSets[index]!.size;
-    const oddsText =
-      totalAmount > 0 && totalPool > 0
-        ? `${(totalPool / totalAmount).toFixed(2)}x`
-        : '待开赔率';
-    return { index, label, totalAmount, bettorCount, oddsText };
-  });
-
-  return { prediction, totalPool, optionStats, bets };
-}

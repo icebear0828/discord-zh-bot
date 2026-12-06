@@ -15,7 +15,6 @@ import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import { GiveawayRepo } from '../../src/db/repositories/giveawayRepo.js';
 import { ImageRepo } from '../../src/db/repositories/imageRepo.js';
 import { ProfileRepo } from '../../src/db/repositories/profileRepo.js';
-import { RolePanelRepo } from '../../src/db/repositories/rolePanelRepo.js';
 import { initRpgSchema, RpgRepo } from '../../src/db/repositories/rpgRepo.js';
 
 describe('database schema', () => {
@@ -46,12 +45,9 @@ describe('database schema', () => {
           'user_inventory',
           'fun_fortunes',
           'fun_interactions',
-          'tickets',
           'giveaways',
           'giveaway_entries',
           'invite_records',
-          'role_panels',
-          'role_panel_options',
           'red_packets',
           'red_packet_claims',
           'user_props',
@@ -59,8 +55,6 @@ describe('database schema', () => {
           'bounties',
           'roulette_games',
           'number_bomb_games',
-          'predictions',
-          'prediction_bets',
           'world_events',
           'world_event_participants',
           'relationships',
@@ -91,6 +85,11 @@ describe('database schema', () => {
         ]),
       );
       expect(names).not.toContain('rpg_runs');
+      expect(names).not.toContain('tickets');
+      expect(names).not.toContain('role_panels');
+      expect(names).not.toContain('role_panel_options');
+      expect(names).not.toContain('predictions');
+      expect(names).not.toContain('prediction_bets');
 
       db.close();
     } finally {
@@ -98,19 +97,29 @@ describe('database schema', () => {
     }
   });
 
-  it('creates default guild config, updates it, and cascades deletes on giveaways and role panels', () => {
+  it('creates default guild config, strips retired module keys from legacy JSON, and cascades deletes on giveaways', () => {
     const db = createDatabase(':memory:');
     const configRepo = new GuildConfigRepo(db);
     const giveawayRepo = new GiveawayRepo(db);
-    const panelRepo = new RolePanelRepo(db);
 
     const cfg = configRepo.getOrCreate('g1');
     expect(cfg.modules.leveling).toBe(true);
     expect(cfg.economy.currencyName).toBe('星币');
     expect(cfg.leveling.heatMaxMultiplier).toBe(2.0);
 
-    configRepo.updateModules('g1', { ...cfg.modules, tickets: false });
-    expect(configRepo.getOrCreate('g1').modules.tickets).toBe(false);
+    configRepo.updateModules('g1', { ...cfg.modules, giveaways: false });
+    expect(configRepo.getOrCreate('g1').modules.giveaways).toBe(false);
+
+    // Production DB compatibility: legacy modules_json containing removed tickets/rolePanels keys loads cleanly
+    db.prepare('UPDATE guild_configs SET modules_json = ? WHERE guild_id = ?').run(
+      JSON.stringify({ leveling: true, economy: false, tickets: true, rolePanels: true }),
+      'g1',
+    );
+    const sanitized = configRepo.getOrCreate('g1');
+    expect(sanitized.modules.economy).toBe(false);
+    expect(sanitized.modules.leveling).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(sanitized.modules, 'tickets')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(sanitized.modules, 'rolePanels')).toBe(false);
 
     const gw = giveawayRepo.create({
       guildId: 'g1',
@@ -128,25 +137,6 @@ describe('database schema', () => {
 
     db.prepare('DELETE FROM giveaways WHERE id = ?').run(gw.id);
     expect(giveawayRepo.countEntries(gw.id)).toBe(0);
-
-    const panel = panelRepo.create({
-      guildId: 'g1',
-      title: '身份组',
-      description: '自选',
-      displayMode: 'button',
-      selectionMode: 'multi',
-    });
-    panelRepo.addOption({
-      panelId: panel.id,
-      roleId: 'r1',
-      label: '玩家',
-      emoji: '🎮',
-      description: null,
-      sortOrder: 0,
-    });
-    expect(panelRepo.listOptions(panel.id)).toHaveLength(1);
-    panelRepo.delete(panel.id, 'g1');
-    expect(panelRepo.listOptions(panel.id)).toHaveLength(0);
 
     db.close();
   });
@@ -653,24 +643,6 @@ describe('database schema', () => {
         total_count, remaining_count, greeting, status, expires_at, created_at
       ) VALUES ('g1', 'c1', 'u1', 500, 500, 5, 5, 'legacy', 'open', 99999, 1000);
 
-      CREATE TABLE predictions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        guild_id TEXT NOT NULL,
-        channel_id TEXT NOT NULL,
-        message_id TEXT,
-        creator_id TEXT NOT NULL,
-        title TEXT NOT NULL,
-        options_json TEXT NOT NULL,
-        status TEXT NOT NULL CHECK (status IN ('open', 'locked', 'settled', 'cancelled')),
-        winning_option INTEGER,
-        closes_at INTEGER NOT NULL,
-        created_at INTEGER NOT NULL,
-        resolved_at INTEGER
-      );
-      INSERT INTO predictions (
-        guild_id, channel_id, creator_id, title, options_json, status, closes_at, created_at
-      ) VALUES ('g1', 'c1', 'u1', '旧盘口', '["A","B"]', 'locked', 5000, 1000);
-
       CREATE TABLE world_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         guild_id TEXT NOT NULL,
@@ -746,7 +718,6 @@ describe('database schema', () => {
     expect(getColNames('world_event_participants')).toContain('next_attack_at');
     expect(getColNames('world_events')).toContain('rewards_json');
     expect(getColNames('number_bomb_games')).toContain('payouts_json');
-    expect(getColNames('predictions')).toContain('locked_at');
 
     const profileRow = db
       .prepare(
@@ -769,11 +740,6 @@ describe('database schema', () => {
       .prepare('SELECT greeting, system_funded FROM red_packets WHERE id = 1')
       .get() as { greeting: string; system_funded: number };
     expect(packetRow).toEqual({ greeting: 'legacy', system_funded: 0 });
-
-    const predRow = db
-      .prepare('SELECT title, locked_at FROM predictions WHERE id = 1')
-      .get() as { title: string; locked_at: number };
-    expect(predRow).toEqual({ title: '旧盘口', locked_at: 0 });
 
     const eventRow = db
       .prepare('SELECT name, rewards_json FROM world_events WHERE id = 1')

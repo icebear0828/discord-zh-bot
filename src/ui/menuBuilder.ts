@@ -4,10 +4,6 @@ import {
   buildAdminMonitorView,
   buildAdminShopView,
 } from './adminConfig/adminRewardsShopMonitorBuilder.js';
-import {
-  buildAdminRolesView,
-  buildSelfRolesView,
-} from './adminConfig/adminRolePanelsBuilder.js';
 import { buildAdminAiView } from './aiAdminMenuBuilder.js';
 import {
   buildBombView,
@@ -80,12 +76,7 @@ import {
   buildPetsView,
   buildSocialHubView,
 } from './socialPetMenuBuilder.js';
-import {
-  buildEventsHubView,
-  buildPredDetailView,
-  buildPredictionsListView,
-  buildWorldStatusView,
-} from './worldEventMenuBuilder.js';
+import { buildWorldStatusView } from './worldEventMenuBuilder.js';
 
 export {
   buildDuelMessage,
@@ -147,9 +138,7 @@ const MENU_VIEW_BUILDERS: Record<MenuView['page'], MenuViewBuilder> = {
   bounty: forPage('bounty', (ctx, g, a, _v, fb) => buildBountyView(ctx, g, a, fb)),
   roulette: forPage('roulette', (ctx, g, a, _v, fb) => buildRouletteView(ctx, g, a, fb)),
   bomb: forPage('bomb', (ctx, g, a, _v, fb) => buildBombView(ctx, g, a, fb)),
-  events: forPage('events', (ctx, g, a, _v, fb) => buildEventsHubView(ctx, g, a, fb)),
-  predictions: forPage('predictions', (ctx, g, a, _v, fb) => buildPredictionsListView(ctx, g, a, fb)),
-  pred_detail: forPage('pred_detail', (ctx, g, a, v, fb) => buildPredDetailView(ctx, g, a, v.predictionId, fb)),
+  events: forPage('events', (ctx, g, a, _v, fb) => buildWorldStatusView(ctx, g, a, fb)),
   world_status: forPage('world_status', (ctx, g, a, _v, fb) => buildWorldStatusView(ctx, g, a, fb)),
   social_hub: forPage('social_hub', (ctx, g, a, _v, fb) => buildSocialHubView(ctx, g, a, fb)),
   cp: forPage('cp', (ctx, g, a, _v, fb, now) => buildCpView(ctx, g, a, fb, now)),
@@ -159,20 +148,11 @@ const MENU_VIEW_BUILDERS: Record<MenuView['page'], MenuViewBuilder> = {
   shop: forPage('shop', (ctx, g, a, v, fb, now) => buildShopView(ctx, g, a, fb, now, v.listPage)),
   bag: forPage('bag', (ctx, g, a, v, fb, now) => buildBagView(ctx, g, a, fb, now, v.listPage)),
   rank: forPage('rank', (ctx, g, a, _v, fb, now) => buildRankView(ctx, g, a, fb, now)),
-  self_roles: forPage('self_roles', (ctx, g, a, v, fb) => buildSelfRolesView(ctx, g, a, v.panelId, fb, v.panelPage)),
   leaderboard: forPage('leaderboard', (ctx, g, _a, v, fb) => buildLeaderboardView(ctx, g, v.lbType, v.lbPage, fb)),
   admin: forPage('admin', (ctx, g, a, _v, fb) => buildAdminOverviewView(ctx, g, a, fb)),
   admin_econ: forPage('admin_econ', (ctx, g, a, v, fb) => buildAdminEconView(ctx, g, a, fb, v.confirmReset)),
   admin_lvl: forPage('admin_lvl', (ctx, g, a, v, fb) => buildAdminLvlView(ctx, g, a, fb, v.confirmReset)),
   admin_lvl_rewards: forPage('admin_lvl_rewards', (ctx, g, a, v, fb) => buildAdminLvlRewardsView(ctx, g, a, fb, v.listPage)),
-  admin_roles: forPage('admin_roles', (ctx, g, a, v, fb) =>
-    buildAdminRolesView(ctx, g, a, {
-      panelId: v.panelId,
-      panelPage: v.panelPage,
-      optPage: v.optPage,
-      confirmDeletePanelId: v.confirmDeletePanelId,
-    }, fb),
-  ),
   admin_shop: forPage('admin_shop', (ctx, g, a, v, fb) =>
     buildAdminShopView(ctx, g, a, fb, {
       listPage: v.listPage,

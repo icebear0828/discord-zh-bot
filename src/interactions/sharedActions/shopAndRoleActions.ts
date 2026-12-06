@@ -1,6 +1,5 @@
 import type { GuildMember, MessageCreateOptions } from 'discord.js';
 import type { AppContext } from '../../core/context.js';
-import { computeRoleDiff } from '../../services/rolePanelService.js';
 import type { BuyResult } from '../../services/shopService.js';
 import { createSuccessEmbed } from '../../ui/embeds.js';
 import { formatShopBuyError } from '../../ui/menuShared.js';
@@ -226,92 +225,4 @@ export async function executeShopPurchaseAndDeliverRole(params: {
     surface,
   );
   return { ok: true, res, detail, highlightBroadcast, deferred };
-}
-
-type ApplyRolePanelDiffResult =
-  | {
-      ok: true;
-      added: string[];
-      removed: string[];
-      nextRoleIds: string[];
-      summaryText: string | null;
-    }
-  | {
-      ok: false;
-      reason: 'panel_not_found' | 'role_api_error';
-      errorTitle: string;
-      errorText: string;
-    };
-
-/**
- * Applies role-panel add/remove diffs against Discord member roles.
- * IMPORTANT (Discord 10062 rule): Callers MUST defer (`deferReply` / `deferUpdate`)
- * BEFORE invoking this helper.
- */
-export async function applyRolePanelDiff(params: {
-  ctx: AppContext;
-  guildId: string;
-  panelId: number;
-  member: GuildMember;
-  selectedRoleIds: readonly string[];
-  trigger: 'button' | 'select';
-  reason: string;
-}): Promise<ApplyRolePanelDiffResult> {
-  const { ctx, guildId, panelId, member, selectedRoleIds, trigger, reason } = params;
-  const data = ctx.services.rolePanel.getPanelWithOptions(guildId, panelId);
-  if (!data) {
-    return {
-      ok: false,
-      reason: 'panel_not_found',
-      errorTitle: '❌ 面板不存在',
-      errorText: '该自助身份组面板已被管理员删除。',
-    };
-  }
-
-  const panelRoleIds = data.options.map((o) => o.roleId);
-  const currentRoles = [...member.roles.cache.keys()];
-  const diff = computeRoleDiff(
-    panelRoleIds,
-    currentRoles,
-    selectedRoleIds,
-    trigger,
-    data.panel.selectionMode,
-  );
-
-  try {
-    if (diff.toRemove.length > 0) {
-      await member.roles.remove(diff.toRemove, reason);
-    }
-    if (diff.toAdd.length > 0) {
-      await member.roles.add(diff.toAdd, reason);
-    }
-  } catch {
-    return {
-      ok: false,
-      reason: 'role_api_error',
-      errorTitle: '⚠️ 身份组更新失败',
-      errorText:
-        '身份组更新失败：机器人缺少「管理身份组」权限，或 Bot 自身身份组排序低于目标身份组。请联系管理员在服务器设置中把 Bot 身份组拖动到目标身份组上方。',
-    };
-  }
-
-  const removeSet = new Set(diff.toRemove);
-  const nextRoleIds = [
-    ...new Set([...currentRoles.filter((id) => !removeSet.has(id)), ...diff.toAdd]),
-  ];
-  const changeParts: string[] = [];
-  if (diff.toAdd.length > 0) {
-    changeParts.push(`✅ 已领取：${diff.toAdd.map((r) => `<@&${r}>`).join('、')}`);
-  }
-  if (diff.toRemove.length > 0) {
-    changeParts.push(`➖ 已移除：${diff.toRemove.map((r) => `<@&${r}>`).join('、')}`);
-  }
-
-  return {
-    ok: true,
-    added: diff.toAdd,
-    removed: diff.toRemove,
-    nextRoleIds,
-    summaryText: changeParts.length > 0 ? changeParts.join('\n') : null,
-  };
 }

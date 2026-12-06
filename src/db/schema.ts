@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS guild_configs (
   leveling_config_json TEXT NOT NULL,
   economy_config_json TEXT NOT NULL,
   welcome_config_json TEXT NOT NULL,
-  ticket_config_json TEXT NOT NULL,
+  ticket_config_json TEXT NOT NULL DEFAULT '{}',
   games_config_json TEXT NOT NULL DEFAULT '{}',
   ai_config_json TEXT NOT NULL DEFAULT '{}',
   image_config_json TEXT NOT NULL DEFAULT '{}',
@@ -133,22 +133,6 @@ CREATE TABLE IF NOT EXISTS fun_interactions (
   PRIMARY KEY (guild_id, actor_id, target_id, action)
 );
 
-CREATE TABLE IF NOT EXISTS tickets (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  guild_id TEXT NOT NULL,
-  channel_id TEXT NOT NULL UNIQUE,
-  ticket_number INTEGER NOT NULL,
-  creator_id TEXT NOT NULL,
-  subject TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('open', 'closed')),
-  created_at INTEGER NOT NULL,
-  closed_at INTEGER,
-  closed_by TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_tickets_guild_creator_status
-  ON tickets (guild_id, creator_id, status);
-
 CREATE TABLE IF NOT EXISTS giveaways (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   guild_id TEXT NOT NULL,
@@ -188,32 +172,6 @@ CREATE TABLE IF NOT EXISTS invite_records (
 
 CREATE INDEX IF NOT EXISTS idx_invite_records_inviter
   ON invite_records (guild_id, inviter_id);
-
-CREATE TABLE IF NOT EXISTS role_panels (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  guild_id TEXT NOT NULL,
-  title TEXT NOT NULL,
-  description TEXT NOT NULL,
-  display_mode TEXT NOT NULL CHECK (display_mode IN ('button', 'select')),
-  selection_mode TEXT NOT NULL CHECK (selection_mode IN ('multi', 'single')),
-  channel_id TEXT,
-  message_id TEXT,
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS role_panel_options (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  panel_id INTEGER NOT NULL,
-  role_id TEXT NOT NULL,
-  label TEXT NOT NULL,
-  emoji TEXT,
-  description TEXT,
-  sort_order INTEGER NOT NULL DEFAULT 0,
-  FOREIGN KEY (panel_id) REFERENCES role_panels(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_role_panel_options_panel
-  ON role_panel_options (panel_id, sort_order);
 `;
 
 export function initSchema(db: Database.Database): void {

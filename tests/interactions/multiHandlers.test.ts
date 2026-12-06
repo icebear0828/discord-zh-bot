@@ -23,11 +23,7 @@ import {
   executeJoinRoulette,
 } from '../../src/interactions/sharedActions/gamesAndDuelActions.js';
 import { handleSocialPetButton } from '../../src/interactions/socialPetHandler.js';
-import {
-  handleWorldEventButton,
-  handleWorldEventModal,
-  handleWorldEventStringSelect,
-} from '../../src/interactions/worldEventHandler.js';
+import { handleWorldEventButton } from '../../src/interactions/worldEventHandler.js';
 import {
   buildNumberBombCard,
   buildPropsView,
@@ -41,7 +37,6 @@ import {
   buildPetsView,
 } from '../../src/ui/socialPetMenuBuilder.js';
 import {
-  buildPredictionCard,
   buildWorldBossCard,
   buildWorldStatusView,
 } from '../../src/ui/worldEventMenuBuilder.js';
@@ -467,66 +462,25 @@ describe('Wave 2 multiplayer, chaos, worldEvent, and socialPet handlers & builde
     ctx.db.close();
   });
 
-  it('worldEventHandler & worldEventMenuBuilder: public prediction card strips admin controls, enforces module guards, syncs channel_id on post_card, and redraws Boss rewardsJson', async () => {
+  it('worldEventHandler & worldEventMenuBuilder: enforces module guards, syncs channel_id on post_card, and redraws Boss rewardsJson', async () => {
     const ctx = createTestCtx();
     ctx.repos.profile.addCoins('g1', 'creator', 5000);
     ctx.repos.profile.addCoins('g1', 'u2', 5000);
 
-    const pred = ctx.services.worldEvent.createPrediction({
-      guildId: 'g1',
-      channelId: 'c1',
-      creatorId: 'creator',
-      title: '吃瓜测试',
-      options: ['A', 'B'],
-      closeMinutes: 60,
-    });
-    expect(pred.ok).toBe(true);
-    if (!pred.ok) return;
-
-    // Public prediction card has ONLY bet & refresh buttons (NO settle/lock/cancel!)
-    const econ = ctx.repos.guildConfig.getOrCreate('g1').economy;
-    const pubCard = buildPredictionCard(pred.summary, econ);
-    const ids = pubCard.components.flatMap((r) =>
-      r.toJSON().components.map((c) => String(c.custom_id ?? '')),
-    );
-    expect(ids.some((id) => id.startsWith('ev:pred:bet:'))).toBe(true);
-    expect(ids.some((id) => id.startsWith('ev:pred:refresh:'))).toBe(true);
-    expect(ids.some((id) => id.startsWith('ev:pred:settle:'))).toBe(false);
-    expect(ids.some((id) => id.startsWith('ev:pred:lock:'))).toBe(false);
-    expect(ids.some((id) => id.startsWith('ev:pred:cancel:'))).toBe(false);
-
-    // Creator clicking bet button gets blocked immediately
-    const creatorBetBtn = makeButtonMock({
-      customId: `ev:pred:bet:${pred.summary.prediction.id}:0`,
-      userId: 'creator',
-    });
-    await handleWorldEventButton(creatorBetBtn.interaction, ctx);
-    expect(creatorBetBtn.showModal).not.toHaveBeenCalled();
-    expect(creatorBetBtn.reply.mock.calls[0]![0].embeds?.[0]?.toJSON().description).toContain('开盘人');
-
-    // Settling open prediction via select is rejected with not_locked message
-    const settleOpen = makeStringSelectMock({
-      customId: `ev:pred:settle:${pred.summary.prediction.id}`,
-      userId: 'creator',
-      values: ['0'],
-    });
-    await handleWorldEventStringSelect(settleOpen.interaction, ctx);
-    expect(settleOpen.reply.mock.calls[0]![0].embeds?.[0]?.toJSON().description).toContain('封盘');
-
-    // Module off blocks ev:pred:refresh and ev:pred:settle
-    const cfg = ctx.repos.guildConfig.getOrCreate('g1');
-    ctx.repos.guildConfig.updateModules('g1', { ...cfg.modules, worldEvents: false });
-    const refreshDisabled = makeButtonMock({
-      customId: `ev:pred:refresh:${pred.summary.prediction.id}`,
-      userId: 'u2',
-    });
-    await handleWorldEventButton(refreshDisabled.interaction, ctx);
-    expect(refreshDisabled.reply.mock.calls[0]![0].embeds?.[0]?.toJSON().title).toContain('模块未开启');
-    ctx.repos.guildConfig.updateModules('g1', { ...cfg.modules, worldEvents: true });
-
     // World Boss: non-admin cannot post_card; admin post_card syncs channel_id & disables old card
     const boss = ctx.services.worldEvent.spawnBoss('g1', 'c1');
     ctx.services.worldEvent.bindWorldEventMessage(boss.id, 'old-boss-msg', 'c1');
+
+    // Module off blocks ev:boss:hit
+    const cfg = ctx.repos.guildConfig.getOrCreate('g1');
+    ctx.repos.guildConfig.updateModules('g1', { ...cfg.modules, worldEvents: false });
+    const hitDisabled = makeButtonMock({
+      customId: `ev:boss:hit:${boss.id}:normal`,
+      userId: 'u2',
+    });
+    await handleWorldEventButton(hitDisabled.interaction, ctx);
+    expect(hitDisabled.reply.mock.calls[0]![0].embeds?.[0]?.toJSON().title).toContain('模块未开启');
+    ctx.repos.guildConfig.updateModules('g1', { ...cfg.modules, worldEvents: true });
 
     const statusNonAdmin = buildWorldStatusView(ctx, 'g1', makeActor('u2', false), undefined);
     const statusIds = statusNonAdmin.components.flatMap((r) =>
@@ -638,18 +592,9 @@ describe('Wave 2 multiplayer, chaos, worldEvent, and socialPet handlers & builde
     ctx.services.worldEvent.attackBoss(smallBoss.id, 'u2', 'heavy', Date.now() - 30_000, () => 0.99);
     const afterBoss = ctx.services.worldEvent.getWorldEventDetail(smallBoss.id)!;
     expect(afterBoss.event.status).toBe('completed');
-    const redrawnBoss = buildWorldBossCard(afterBoss.event, afterBoss.participants, econ);
+    const redrawnBoss = buildWorldBossCard(afterBoss.event, afterBoss.participants, cfg.economy);
     expect(redrawnBoss.embeds[0]!.toJSON().description).toContain('含尾刀+');
     expect(killBtn.channelSend).not.toHaveBeenCalled();
-
-    // Prediction bet modal rejects creator
-    const creatorModal = makeModalMock({
-      customId: `ev:pred_bet_sub:${pred.summary.prediction.id}:0`,
-      userId: 'creator',
-      fields: { amount: '100' },
-    });
-    await handleWorldEventModal(creatorModal.interaction, ctx);
-    expect(creatorModal.reply.mock.calls[0]![0].embeds?.[0]?.toJSON().description).toContain('开盘人');
 
     ctx.db.close();
   });

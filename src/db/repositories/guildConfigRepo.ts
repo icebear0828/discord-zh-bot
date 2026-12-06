@@ -21,7 +21,6 @@ import {
   DEFAULT_LEVELING_CONFIG,
   DEFAULT_MODULES,
   DEFAULT_RPG_CONFIG,
-  DEFAULT_TICKET_CONFIG,
   DEFAULT_WELCOME_CONFIG,
   MAX_IMAGE_STEPS,
   VALID_IMAGE_ASPECT_RATIOS,
@@ -34,9 +33,9 @@ import {
   type ImageAspectRatio,
   type ImageGenConfig,
   type LevelingConfig,
+  type ModuleKey,
   type ModuleToggles,
   type RpgConfig,
-  type TicketConfig,
   type WelcomeConfig,
 } from '../../config/defaults.js';
 
@@ -210,6 +209,17 @@ function sanitizeImageGenConfig(raw: string | undefined): ImageGenConfig {
   };
 }
 
+function sanitizeModules(raw: string | undefined): ModuleToggles {
+  const obj = parseJsonObject(raw);
+  const result: ModuleToggles = { ...DEFAULT_MODULES };
+  for (const key of Object.keys(DEFAULT_MODULES) as ModuleKey[]) {
+    if (typeof obj[key] === 'boolean') {
+      result[key] = obj[key];
+    }
+  }
+  return result;
+}
+
 export class GuildConfigRepo {
   constructor(private readonly db: Database.Database) {}
 
@@ -230,7 +240,7 @@ export class GuildConfigRepo {
       });
       return {
         guildId: row.guild_id,
-        modules: parseJsonRecord<ModuleToggles>(row.modules_json, { ...DEFAULT_MODULES }),
+        modules: sanitizeModules(row.modules_json),
         adminRoleIds: parseStringArray(row.admin_role_ids_json),
         adminUserIds: parseStringArray(row.admin_user_ids_json),
         leveling: {
@@ -250,10 +260,6 @@ export class GuildConfigRepo {
         welcome: parseJsonRecord<WelcomeConfig>(row.welcome_config_json, {
           ...DEFAULT_WELCOME_CONFIG,
           autoRoleIds: [],
-        }),
-        ticket: parseJsonRecord<TicketConfig>(row.ticket_config_json, {
-          ...DEFAULT_TICKET_CONFIG,
-          staffRoleIds: [],
         }),
         games: parseJsonRecord<GamesConfig>(row.games_config_json, {
           ...DEFAULT_GAMES_CONFIG,
@@ -348,7 +354,7 @@ export class GuildConfigRepo {
         JSON.stringify(created.leveling),
         JSON.stringify(created.economy),
         JSON.stringify(created.welcome),
-        JSON.stringify(created.ticket),
+        '{}',
         JSON.stringify(created.games),
         JSON.stringify(created.ai),
         JSON.stringify(created.imageGen),
@@ -411,15 +417,6 @@ export class GuildConfigRepo {
       .run(JSON.stringify(welcome), Date.now(), guildId);
   }
 
-  updateTicket(guildId: string, ticket: TicketConfig): void {
-    this.getOrCreate(guildId);
-    this.db
-      .prepare(
-        'UPDATE guild_configs SET ticket_config_json = ?, updated_at = ? WHERE guild_id = ?',
-      )
-      .run(JSON.stringify(ticket), Date.now(), guildId);
-  }
-
   updateGames(guildId: string, games: GamesConfig): void {
     this.getOrCreate(guildId);
     this.db
@@ -463,12 +460,5 @@ export class GuildConfigRepo {
         'UPDATE guild_configs SET rpg_config_json = ?, updated_at = ? WHERE guild_id = ?',
       )
       .run(JSON.stringify(rpg), Date.now(), guildId);
-  }
-
-  incrementTicketCounter(guildId: string): number {
-    const cfg = this.getOrCreate(guildId);
-    const nextCounter = cfg.ticket.counter + 1;
-    this.updateTicket(guildId, { ...cfg.ticket, counter: nextCounter });
-    return nextCounter;
   }
 }

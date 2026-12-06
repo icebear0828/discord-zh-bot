@@ -8,9 +8,7 @@ import {
 import type { AppContext } from '../core/context.js';
 import { createErrorEmbed } from '../ui/embeds.js';
 import { handleHelpSelect } from './helpHandler.js';
-import { handleTicketButton, handleTicketModal } from './ticketHandler.js';
 import { handleGiveawayButton } from './giveawayHandler.js';
-import { handleRolePanelButton, handleRolePanelSelect } from './rolePanelHandler.js';
 import {
   handleMenuButton,
   handleMenuChannelSelect,
@@ -21,11 +19,7 @@ import {
 } from './menuHandler.js';
 import { handleMultiplayerButton } from './multiplayerHandler.js';
 import { handleChaosButton, handleChaosModal } from './chaosHandler.js';
-import {
-  handleWorldEventButton,
-  handleWorldEventModal,
-  handleWorldEventStringSelect,
-} from './worldEventHandler.js';
+import { handleWorldEventButton } from './worldEventHandler.js';
 import { handleSocialPetButton } from './socialPetHandler.js';
 import { handleCreditLoanButton, handleCreditLoanModal, handleCreditLoanUserSelect } from './creditLoanHandler.js';
 import { handleDuelArenaButton } from './duelArena/duelArenaButtons.js';
@@ -237,12 +231,8 @@ export async function routeInteraction(
       }
     } else if (interaction.isButton()) {
       const prefix = interaction.customId.split(':')[0];
-      if (prefix === 'ticket') {
-        await handleTicketButton(interaction, ctx);
-      } else if (prefix === 'giveaway') {
+      if (prefix === 'giveaway') {
         await handleGiveawayButton(interaction, ctx);
-      } else if (prefix === 'rolepanel') {
-        await handleRolePanelButton(interaction, ctx);
       } else if (prefix === 'menu') {
         await handleMenuButton(interaction, ctx);
       } else if (prefix === 'mp') {
@@ -266,12 +256,8 @@ export async function routeInteraction(
       const prefix = interaction.customId.split(':')[0];
       if (prefix === 'help') {
         await handleHelpSelect(interaction);
-      } else if (prefix === 'rolepanel') {
-        await handleRolePanelSelect(interaction, ctx);
       } else if (prefix === 'menu') {
         await handleMenuStringSelect(interaction, ctx);
-      } else if (prefix === 'ev') {
-        await handleWorldEventStringSelect(interaction, ctx);
       } else if (prefix === 'rpg') {
         await handleRpgStringSelect(interaction, ctx);
       } else if (prefix === 'da') {
@@ -300,14 +286,10 @@ export async function routeInteraction(
       }
     } else if (interaction.isModalSubmit()) {
       const prefix = interaction.customId.split(':')[0];
-      if (interaction.customId === 'ticket:create') {
-        await handleTicketModal(interaction, ctx);
-      } else if (prefix === 'menu') {
+      if (prefix === 'menu') {
         await handleMenuModal(interaction, ctx);
       } else if (prefix === 'ch') {
         await handleChaosModal(interaction, ctx);
-      } else if (prefix === 'ev') {
-        await handleWorldEventModal(interaction, ctx);
       } else if (prefix === 'cl') {
         await handleCreditLoanModal(interaction, ctx);
       } else if (prefix === 'da') {

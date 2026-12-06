@@ -1,5 +1,5 @@
 import type { ActionRowBuilder, ButtonBuilder, EmbedBuilder } from 'discord.js';
-import { MAX_COIN_AMOUNT, PREDICTION_MAX_BET } from '../../config/economyConstants.js';
+import { MAX_COIN_AMOUNT } from '../../config/economyConstants.js';
 import type { AppContext } from '../../core/context.js';
 import { MAX_CUSTOM_WAGER_LEN } from '../../services/duelArenaService.js';
 import type { BossAttackMode } from '../../services/worldEventService.js';
@@ -7,18 +7,15 @@ import { buildNumberBombCard, buildRouletteCard } from '../../ui/chaosMenuBuilde
 import { buildRouletteDuelCard, buildRpsDuelCard } from '../../ui/duelArenaBuilder.js';
 import { buildDuelMessage } from '../../ui/menuBuilder.js';
 import {
-  buildPredictionCard,
   buildWorldBossCard,
   buildWorldChestCard,
   formatBossAttackLog,
 } from '../../ui/worldEventMenuBuilder.js';
 import { checkModuleDisabled } from '../menuHelpers.js';
 
-type CardPayload = ReturnType<typeof buildPredictionCard>;
-
 export function checkWorldAndEconomyModules(ctx: AppContext, guildId: string): string | null {
   return (
-    checkModuleDisabled(ctx, guildId, 'worldEvents', '吃瓜与世界事件') ??
+    checkModuleDisabled(ctx, guildId, 'worldEvents', '世界事件') ??
     checkModuleDisabled(ctx, guildId, 'economy', '经济系统')
   );
 }
@@ -31,7 +28,7 @@ export function checkChaosAndEconomyModules(ctx: AppContext, guildId: string): s
 }
 
 // ---------------------------------------------------------------------------
-// World Events (Chest / Boss / Predictions)
+// World Events (Chest / Boss)
 // ---------------------------------------------------------------------------
 
 type ClaimChestOutcome =
@@ -194,183 +191,6 @@ export function executeAttackWorldBoss(
     channelId: res.event.channelId,
     messageId: res.event.messageId,
     cardPayload: buildWorldBossCard(res.event, res.participants, cfg, logText, res.rewards),
-  };
-}
-
-export function executeLockPrediction(
-  ctx: AppContext,
-  guildId: string,
-  predId: number,
-  actorId: string,
-  isAdmin: boolean,
-):
-  | { ok: true; channelId: string; messageId: string | null; cardPayload: CardPayload }
-  | { ok: false; errorText: string } {
-  const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
-  const res = ctx.services.worldEvent.lockPrediction(predId, actorId, isAdmin);
-  if (!res.ok) {
-    const msgMap: Record<typeof res.reason, string> = {
-      not_found: '找不到该盘口。',
-      no_permission: '只有开盘人或 Bot 管理员才能提前封盘！',
-      invalid_status: '当前盘口不是开放状态，无法封盘。',
-    };
-    return { ok: false, errorText: msgMap[res.reason] };
-  }
-  return {
-    ok: true,
-    channelId: res.summary.prediction.channelId,
-    messageId: res.summary.prediction.messageId,
-    cardPayload: buildPredictionCard(
-      res.summary,
-      cfg,
-      `🔒 已由 <@${actorId}> 封盘，等待宣布胜方结果`,
-    ),
-  };
-}
-
-export function executeCancelPrediction(
-  ctx: AppContext,
-  guildId: string,
-  predId: number,
-  actorId: string,
-  isAdmin: boolean,
-):
-  | {
-      ok: true;
-      refundCount: number;
-      channelId: string;
-      messageId: string | null;
-      cardPayload: CardPayload;
-    }
-  | { ok: false; errorText: string } {
-  const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
-  const res = ctx.services.worldEvent.cancelPrediction(predId, actorId, isAdmin);
-  if (!res.ok) {
-    const msgMap: Record<typeof res.reason, string> = {
-      not_found: '找不到该盘口。',
-      no_permission: '只有开盘人或 Bot 管理员才能作废盘口！',
-      invalid_status: '该盘口已经结算或已作废。',
-    };
-    return { ok: false, errorText: msgMap[res.reason] };
-  }
-  return {
-    ok: true,
-    refundCount: res.refunds.length,
-    channelId: res.summary.prediction.channelId,
-    messageId: res.summary.prediction.messageId,
-    cardPayload: buildPredictionCard(
-      res.summary,
-      cfg,
-      `❌ 已由 <@${actorId}> 作废，全部 **${res.refunds.length}** 位下注人已全额退币。`,
-    ),
-  };
-}
-
-export function executeSettlePrediction(
-  ctx: AppContext,
-  guildId: string,
-  predId: number,
-  actorId: string,
-  isAdmin: boolean,
-  winningOption: number,
-):
-  | {
-      ok: true;
-      note: string;
-      winLabel: string;
-      channelId: string;
-      messageId: string | null;
-      cardPayload: CardPayload;
-    }
-  | { ok: false; errorText: string } {
-  const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
-  const res = ctx.services.worldEvent.settlePrediction(predId, actorId, isAdmin, winningOption);
-  if (!res.ok) {
-    const msgMap: Record<typeof res.reason, string> = {
-      not_found: '找不到该盘口。',
-      no_permission: '只有开盘人或 Bot 管理员才能公布结果并结算！',
-      not_locked: '请先封盘（锁定押注）后再公布胜出结果并结算！',
-      invalid_status: '该盘口已结算或已作废。',
-      invalid_option: '无效的胜出选项。',
-    };
-    return { ok: false, errorText: msgMap[res.reason] };
-  }
-  const winLabel = res.summary.prediction.options[res.winningOption] ?? '';
-  const note = res.refundedNoWinner
-    ? `🏆 胜方：**${winLabel}**（无人押中，已全额退还全部押注）`
-    : `🏆 胜方：**${winLabel}** ｜ 奖池 **${res.totalPool}** ${cfg.currencyName} 已派发给 **${res.payouts.length}** 位赢家！`;
-  return {
-    ok: true,
-    note,
-    winLabel,
-    channelId: res.summary.prediction.channelId,
-    messageId: res.summary.prediction.messageId,
-    cardPayload: buildPredictionCard(res.summary, cfg, note),
-  };
-}
-
-export function executePlacePredictionBet(
-  ctx: AppContext,
-  guildId: string,
-  predId: number,
-  userId: string,
-  optionIndex: number,
-  amount: number,
-):
-  | {
-      ok: true;
-      optName: string;
-      betAmount: number;
-      balance: number;
-      channelId: string;
-      messageId: string | null;
-      cardPayload: CardPayload;
-    }
-  | {
-      ok: false;
-      errorText: string;
-      staleCard?: { channelId: string; messageId: string | null; payload: CardPayload };
-    } {
-  const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
-  const res = ctx.services.worldEvent.placeBet({
-    predictionId: predId,
-    userId,
-    optionIndex,
-    amount,
-  });
-  if (!res.ok) {
-    let staleCard: { channelId: string; messageId: string | null; payload: CardPayload } | undefined;
-    if (res.reason === 'closed' || res.reason === 'not_open') {
-      const latest = ctx.services.worldEvent.getPredictionSummary(predId);
-      if (latest) {
-        staleCard = {
-          channelId: latest.prediction.channelId,
-          messageId: latest.prediction.messageId,
-          payload: buildPredictionCard(latest, cfg),
-        };
-      }
-    }
-    const msgMap: Record<typeof res.reason, string> = {
-      not_found: '找不到该吃瓜盘口。',
-      not_open: '盘口已封盘或已结算，无法继续押注。',
-      closed: '盘口已经到封盘时间啦！',
-      creator_cannot_bet: '开盘人不能押注自己发起的盘口，以保证公平！',
-      invalid_option: '选项无效。',
-      invalid_amount: `下注金额必须为 1 ~ ${PREDICTION_MAX_BET.toLocaleString()} ${cfg.currencyName}。`,
-      insufficient_funds: `你的口袋现金不足以押注 **${amount}** ${cfg.currencyName}。`,
-      deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清逾期欠款前禁止参与吃瓜押注！',
-    };
-    return { ok: false, errorText: msgMap[res.reason], staleCard };
-  }
-  const optName = res.summary.prediction.options[optionIndex] ?? '';
-  return {
-    ok: true,
-    optName,
-    betAmount: res.betAmount,
-    balance: res.balance,
-    channelId: res.summary.prediction.channelId,
-    messageId: res.summary.prediction.messageId,
-    cardPayload: buildPredictionCard(res.summary, cfg),
   };
 }
 

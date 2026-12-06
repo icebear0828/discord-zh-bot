@@ -134,15 +134,14 @@ export function buildAdminOverviewView(
         makeButton('menu:nav:admin_ops', '👥 发币/红包/管理', ButtonStyle.Secondary),
       ),
       buttonRow(
-        makeButton('menu:nav:admin_roles', '🎭 自助身份组', ButtonStyle.Primary),
         makeButton('menu:nav:admin_shop', '🛒 商店管理', ButtonStyle.Primary),
         makeButton('menu:nav:admin_ai', '🤖 AI 对话配置', ButtonStyle.Primary),
+        makeButton('menu:nav:admin_image', '🎨 AI 生图配置', ButtonStyle.Primary),
+        makeButton('menu:nav:admin_credit_rpg', '💳 信用/借贷/RPG', ButtonStyle.Primary),
         makeButton('menu:nav:admin_monitor', '📊 运行监控与日志', ButtonStyle.Danger),
-        makeButton('menu:admin:send_lobby', '📌 发送频道大厅入口', ButtonStyle.Success),
       ),
       buttonRow(
-        makeButton('menu:nav:admin_credit_rpg', '💳 信用/借贷/RPG', ButtonStyle.Primary),
-        makeButton('menu:nav:admin_image', '🎨 AI 生图配置', ButtonStyle.Primary),
+        makeButton('menu:admin:send_lobby', '📌 发送频道大厅入口', ButtonStyle.Success),
         makeButton('menu:nav:admin', '🔄 刷新配置', ButtonStyle.Secondary),
         makeButton('menu:nav:home', '🏠 主菜单', ButtonStyle.Secondary),
       ),

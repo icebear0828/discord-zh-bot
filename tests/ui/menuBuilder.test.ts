@@ -23,7 +23,6 @@ import {
 } from '../../src/ui/menuBuilder.js';
 import { buildPetBattleCard, buildProposalCard } from '../../src/ui/socialPetMenuBuilder.js';
 import {
-  buildPredictionCard,
   buildWorldBossCard,
   buildWorldChestCard,
 } from '../../src/ui/worldEventMenuBuilder.js';
@@ -185,16 +184,6 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
       ctx.services.shop.buyItem('g1', 'u1', itemId);
     }
 
-    const predRes = ctx.services.worldEvent.createPrediction({
-      guildId: 'g1',
-      channelId: 'c1',
-      creatorId: 'u1',
-      title: '测试吃瓜盘口：今天会不会下雨？',
-      options: ['会下暴雨', '绝对晴天', '看心情'],
-      closeMinutes: 60,
-    });
-    const predId = predRes.ok ? predRes.summary.prediction.id : 1;
-
     const rouletteRes = ctx.services.chaos.createRoulette({
       guildId: 'g1',
       channelId: 'c1',
@@ -226,33 +215,6 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
     ctx.repos.profile.setLevelReward('g1', 5, 'role-lv5');
     ctx.repos.profile.setLevelReward('g1', 10, 'role-lv10');
 
-    const rp1 = ctx.services.rolePanel.createPanel({
-      guildId: 'g1',
-      title: '身份标签面板1',
-      description: '选你喜欢的身份标签',
-      displayMode: 'button',
-      selectionMode: 'multi',
-    });
-    ctx.services.rolePanel.addOption('g1', rp1.id, {
-      roleId: 'role-a',
-      label: '夜猫子',
-      emoji: '🌙',
-      description: '凌晨在线',
-    });
-    const rp2 = ctx.services.rolePanel.createPanel({
-      guildId: 'g1',
-      title: '游戏分组面板2',
-      description: '单选互斥测试',
-      displayMode: 'select',
-      selectionMode: 'single',
-    });
-    ctx.services.rolePanel.addOption('g1', rp2.id, {
-      roleId: 'role-b',
-      label: '瓦罗兰特',
-      emoji: '🎯',
-      description: null,
-    });
-
     const views: MenuView[] = [
       { page: 'home' },
       { page: 'solo' },
@@ -278,8 +240,6 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
       { page: 'roulette' },
       { page: 'bomb' },
       { page: 'events' },
-      { page: 'predictions' },
-      { page: 'pred_detail', predictionId: predId },
       { page: 'world_status' },
       { page: 'social_hub' },
       { page: 'cp' },
@@ -289,8 +249,6 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
       { page: 'shop' },
       { page: 'bag' },
       { page: 'rank' },
-      { page: 'self_roles' },
-      { page: 'self_roles', panelId: rp2.id },
       { page: 'leaderboard', lbType: 'xp', lbPage: 1 },
       { page: 'leaderboard', lbType: 'coins', lbPage: 1 },
       { page: 'leaderboard', lbType: 'invites', lbPage: 1 },
@@ -305,8 +263,6 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
       { page: 'admin_econ' },
       { page: 'admin_lvl' },
       { page: 'admin_lvl_rewards' },
-      { page: 'admin_roles' },
-      { page: 'admin_roles', panelId: rp2.id },
       { page: 'admin_shop' },
       { page: 'admin_games' },
       { page: 'admin_mod' },
@@ -325,7 +281,6 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
       { page: 'admin_monitor', filter: 'issues', confirmClear: true },
       { page: 'admin_econ', confirmReset: true },
       { page: 'admin_lvl', confirmReset: true },
-      { page: 'admin_roles', panelId: rp2.id, confirmDeletePanelId: rp2.id },
       { page: 'admin_shop', listPage: 2, confirmDeleteItemId: 1 },
       { page: 'shop', listPage: 2 },
       { page: 'bag', listPage: 2 },
@@ -374,18 +329,6 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
     );
     expect(rankShareIds).toContain('menu:share:rank');
     expect(rankShareIds).toContain('menu:modal:edit_card');
-
-    // Empty role panels edge case + custom ID card fields rendering
-    ctx.services.rolePanel.deletePanel('g1', rp1.id);
-    ctx.services.rolePanel.deletePanel('g1', rp2.id);
-    assertDiscordMessageLimits(
-      buildMenuMessage(ctx, 'g1', { ...ACTOR, isAdmin: true }, { page: 'admin_roles' }),
-      'view:admin_roles:empty',
-    );
-    assertDiscordMessageLimits(
-      buildMenuMessage(ctx, 'g1', { ...ACTOR, isAdmin: true }, { page: 'self_roles' }),
-      'view:self_roles:empty',
-    );
 
     ctx.repos.profile.updateCard('g1', 'u1', {
       cardNickname: '黑吊国王',
@@ -525,18 +468,6 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
       assertDiscordMessageLimits(buildNumberBombCard(nbRes.game, cfg), 'bomb:open');
     }
 
-    const predRes = ctx.services.worldEvent.createPrediction({
-      guildId: 'g1',
-      channelId: 'c1',
-      creatorId: 'u1',
-      title: '测试公开盘口卡片限制',
-      options: ['选A', '选B', '选C', '选D'],
-      closeMinutes: 30,
-    });
-    if (predRes.ok) {
-      assertDiscordMessageLimits(buildPredictionCard(predRes.summary, cfg), 'prediction:open');
-    }
-
     const chest = ctx.services.worldEvent.spawnChest('g1', 'c1');
     assertDiscordMessageLimits(buildWorldChestCard(chest, [], cfg), 'world:chest');
 
@@ -602,26 +533,6 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
       ctx.services.shop.buyItem('g1', 'u1', i);
     }
 
-    const panelIds: number[] = [];
-    for (let i = 1; i <= 24; i++) {
-      const p = ctx.services.rolePanel.createPanel({
-        guildId: 'g1',
-        title: `身份组面板_${i}`,
-        description: '说明',
-        displayMode: 'button',
-        selectionMode: 'multi',
-      });
-      panelIds.push(p.id);
-    }
-    for (let i = 1; i <= 25; i++) {
-      ctx.services.rolePanel.addOption('g1', panelIds[0]!, {
-        roleId: `opt-role-${i}`,
-        label: `选项_${i}`,
-        emoji: '🎮',
-        description: null,
-      });
-    }
-
     // 1. Shop & Bag pagination (20 per page)
     const shopP1 = buildMenuMessage(ctx, 'g1', ACTOR, { page: 'shop', listPage: 1 });
     const shopP2 = buildMenuMessage(ctx, 'g1', ACTOR, { page: 'shop', listPage: 2 });
@@ -656,18 +567,6 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
     if (adminShopSelect.type === ComponentType.StringSelect) {
       expect(adminShopSelect.options).toHaveLength(6);
     }
-
-    const adminRolesP2 = buildMenuMessage(ctx, 'g1', { ...ACTOR, isAdmin: true }, { page: 'admin_roles', panelId: panelIds[0]!, panelPage: 2, optPage: 2 });
-    assertDiscordMessageLimits(adminRolesP2, 'admin_roles:p2:opt2');
-    const panelSelectP2 = adminRolesP2.components[0]!.toJSON().components[0]!;
-    const optSelectP2 = adminRolesP2.components[2]!.toJSON().components[0]!;
-    if (panelSelectP2.type === ComponentType.StringSelect && optSelectP2.type === ComponentType.StringSelect) {
-      expect(panelSelectP2.options).toHaveLength(4);
-      expect(optSelectP2.options).toHaveLength(5);
-    }
-
-    const selfRolesP2 = buildMenuMessage(ctx, 'g1', ACTOR, { page: 'self_roles', panelId: panelIds[0]!, panelPage: 2 });
-    assertDiscordMessageLimits(selfRolesP2, 'self_roles:p2');
 
     // 3. Single-source constants & custom currency rendering (no hardcoded 星币 or stale numbers)
     const robJson = buildMenuMessage(ctx, 'g1', ACTOR, { page: 'rob' }).embeds[0]!.toJSON();

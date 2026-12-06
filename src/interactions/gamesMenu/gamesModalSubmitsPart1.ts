@@ -1,11 +1,9 @@
 import type { ModalSubmitInteraction } from 'discord.js';
-import { PREDICTION_MAX_BET } from '../../config/economyConstants.js';
 import type { AppContext } from '../../core/context.js';
 import { isMemberBotAdmin } from '../../services/permissionService.js';
 import { createSuccessEmbed } from '../../ui/embeds.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import type { MenuActor, MenuFeedback, MenuView } from '../../ui/menuShared.js';
-import { buildPredictionCard } from '../../ui/worldEventMenuBuilder.js';
 import { dispatchByAction, type ActionRouteTable } from '../menu/subRouter.js';
 import {
   checkModuleDisabled,
@@ -17,9 +15,7 @@ import {
 } from '../menuHelpers.js';
 import {
   checkChaosAndEconomyModules,
-  checkWorldAndEconomyModules,
   executeGuessNumberBomb,
-  executePlacePredictionBet,
 } from '../sharedActions/gamesAndDuelActions.js';
 import { launchNumberBomb, launchRouletteRoom } from './gamesLaunchHelpers.js';
 
@@ -207,151 +203,6 @@ const MODAL_PART1_ROUTES: ActionRouteTable<GamesModalInput> = {
         ? { type: 'error', text: `💥 踩雷了！猜中 **${res.guess}** 被扣除 **${res.penaltyPaid}** ${cfg.currencyName}！` }
         : { type: 'success', text: `😅 没炸！安全区间缩小为 **[${res.minBound} ~ ${res.maxBound}]**！` };
       return replyModalMenu(interaction, ctx, guildId, actor, { page: 'bomb' }, fb);
-    },
-
-    pred_create: async ({ interaction, ctx, guildId, actor }) => {
-      const disabledMsg = checkWorldAndEconomyModules(ctx, guildId);
-      if (disabledMsg) {
-        return replyModalMenu(interaction, ctx, guildId, actor, { page: 'predictions' }, { type: 'error', text: disabledMsg });
-      }
-      if (!interaction.channel?.isSendable()) {
-        return replyModalMenu(interaction, ctx, guildId, actor, { page: 'predictions' }, { type: 'error', text: '当前频道不支持发消息。' });
-      }
-
-      const title = interaction.fields.getTextInputValue('title').trim();
-      const opt1 = interaction.fields.getTextInputValue('opt1').trim();
-      const opt2 = interaction.fields.getTextInputValue('opt2').trim();
-      const extraRaw = interaction.fields.getTextInputValue('extraOpts').trim();
-      const extras = extraRaw
-        ? extraRaw
-            .split(/[/,，]/)
-            .map((s) => s.trim())
-            .filter(Boolean)
-            .slice(0, 2)
-        : [];
-      const closeMinutes = parseIntInRange(interaction.fields.getTextInputValue('closeMinutes'), 1, 10_080);
-
-      if (!closeMinutes) {
-        return replyModalMenu(
-          interaction,
-          ctx,
-          guildId,
-          actor,
-          { page: 'predictions' },
-          { type: 'error', text: '封盘时间必须是 1 ~ 10080 之间的正整数分钟。' },
-        );
-      }
-
-      const res = ctx.services.worldEvent.createPrediction({
-        guildId,
-        channelId: interaction.channel.id,
-        creatorId: actor.id,
-        title,
-        options: [opt1, opt2, ...extras],
-        closeMinutes,
-      });
-      if (!res.ok) {
-        const text =
-          res.reason === 'invalid_options'
-            ? '请提供 2 ~ 4 个不重复的有效选项（每项不超过 40 字）。'
-            : '盘口标题无效或超出长度限制。';
-        return replyModalMenu(interaction, ctx, guildId, actor, { page: 'predictions' }, { type: 'error', text });
-      }
-
-      const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
-      const broadcast = await sendPublicBroadcast(interaction, {
-        content: `📊 <@${actor.id}> 发起了新吃瓜盘口「**${res.summary.prediction.title}**」，快来押宝分奖池！`,
-        ...buildPredictionCard(res.summary, cfg),
-      });
-      if (broadcast.sent && broadcast.messageId) {
-        ctx.services.worldEvent.bindPredictionMessage(
-          res.summary.prediction.id,
-          broadcast.messageId,
-          interaction.channel.id,
-        );
-      }
-      return replyModalMenu(
-        interaction,
-        ctx,
-        guildId,
-        actor,
-        { page: 'pred_detail', predictionId: res.summary.prediction.id },
-        { type: 'success', text: `📊 吃瓜盘口 **#${res.summary.prediction.id}** 已发起并在频道公开开盘！` },
-      );
-    },
-
-    pred_bet: async ({ interaction, ctx, guildId, actor, parts }) => {
-      const predId = Number(parts[3]);
-      const optionIndex = Number(parts[4]);
-      if (!Number.isInteger(predId) || !Number.isInteger(optionIndex)) return false;
-
-      const disabledMsg = checkWorldAndEconomyModules(ctx, guildId);
-      if (disabledMsg) {
-        return replyModalMenu(
-          interaction,
-          ctx,
-          guildId,
-          actor,
-          { page: 'pred_detail', predictionId: predId },
-          { type: 'error', text: disabledMsg },
-        );
-      }
-
-      const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
-      const amount = parsePositiveInt(interaction.fields.getTextInputValue('amount'));
-      if (!amount) {
-        return replyModalMenu(
-          interaction,
-          ctx,
-          guildId,
-          actor,
-          { page: 'pred_detail', predictionId: predId },
-          {
-            type: 'error',
-            text: `下注金额必须是 1 ~ ${PREDICTION_MAX_BET.toLocaleString()} ${cfg.currencyName} 的正整数。`,
-          },
-        );
-      }
-
-      const res = executePlacePredictionBet(ctx, guildId, predId, actor.id, optionIndex, amount);
-      if (!res.ok) {
-        if (res.staleCard) {
-          await editChannelMessage(
-            interaction.client,
-            res.staleCard.channelId,
-            res.staleCard.messageId,
-            res.staleCard.payload,
-            interaction.guild,
-          );
-        }
-        return replyModalMenu(
-          interaction,
-          ctx,
-          guildId,
-          actor,
-          { page: 'pred_detail', predictionId: predId },
-          { type: 'error', text: res.errorText },
-        );
-      }
-
-      await editChannelMessage(
-        interaction.client,
-        res.channelId,
-        res.messageId,
-        res.cardPayload,
-        interaction.guild,
-      );
-      return replyModalMenu(
-        interaction,
-        ctx,
-        guildId,
-        actor,
-        { page: 'pred_detail', predictionId: predId },
-        {
-          type: 'success',
-          text: `🪙 已成功押注「**${res.optName}**」${cfg.currencyEmoji} **${res.betAmount}** ${cfg.currencyName}，剩余现金 **${res.balance}** ${cfg.currencyName}！`,
-        },
-      );
     },
   },
 };

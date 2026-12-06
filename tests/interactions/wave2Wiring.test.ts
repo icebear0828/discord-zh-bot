@@ -16,7 +16,6 @@ import {
   BLACKJACK_TTL_MS,
   DUEL_TTL_MS,
   MAX_SOLO_GAMBLE_BET,
-  PREDICTION_LOCKED_EXPIRE_MS,
   ROB_ATTACKER_MIN_ASSETS,
 } from '../../src/config/economyConstants.js';
 import { robCommand } from '../../src/commands/economy/rob.js';
@@ -134,53 +133,13 @@ describe('Wave 2 final wiring: persistent repos, expiry timers, and unified menu
     ctx.services.multiplayer.bindDuelMessage(duelCreated.duel.id, 'msg-duel-exp');
     expect(ctx.repos.profile.getOrCreate('g1', 'duel-c').coins).toBe(700);
 
-    // 3. Prediction locked > 72h ago
-    const predCreated = ctx.services.worldEvent.createPrediction({
-      guildId: 'g1',
-      channelId: 'c-pred',
-      creatorId: 'pred-creator',
-      title: '超期未结算盘口',
-      options: ['选项A', '选项B'],
-      closeMinutes: 10,
-      nowMs: now - PREDICTION_LOCKED_EXPIRE_MS - 120_000,
-    });
-    expect(predCreated.ok).toBe(true);
-    if (!predCreated.ok) return;
-    const predId = predCreated.summary.prediction.id;
-    ctx.services.worldEvent.bindPredictionMessage(predId, 'msg-pred-exp', 'c-pred');
-    const betRes = ctx.services.worldEvent.placeBet({
-      predictionId: predId,
-      userId: 'pred-bettor',
-      optionIndex: 0,
-      amount: 400,
-      nowMs: now - PREDICTION_LOCKED_EXPIRE_MS - 60_000,
-    });
-    expect(betRes.ok).toBe(true);
-    expect(ctx.repos.profile.getOrCreate('g1', 'pred-bettor').coins).toBe(600);
-    const lockRes = ctx.services.worldEvent.lockPrediction(
-      predId,
-      'pred-creator',
-      false,
-      now - PREDICTION_LOCKED_EXPIRE_MS - 10_000,
-    );
-    expect(lockRes.ok).toBe(true);
-
     const duelEdit = vi.fn(async (_p: MockPayload) => undefined);
-    const predEdit = vi.fn(async (_p: MockPayload) => undefined);
     const duelChannel = {
       id: 'c-duel',
       isTextBased: () => true,
       messages: { fetch: vi.fn(async (id: string) => (id === 'msg-duel-exp' ? { edit: duelEdit } : null)) },
     };
-    const predChannel = {
-      id: 'c-pred',
-      isTextBased: () => true,
-      messages: { fetch: vi.fn(async (id: string) => (id === 'msg-pred-exp' ? { edit: predEdit } : null)) },
-    };
-    const channelMap = new Map<string, unknown>([
-      ['c-duel', duelChannel],
-      ['c-pred', predChannel],
-    ]);
+    const channelMap = new Map<string, unknown>([['c-duel', duelChannel]]);
     const fakeClient = {
       guilds: {
         cache: new Map([
@@ -213,26 +172,18 @@ describe('Wave 2 final wiring: persistent repos, expiry timers, and unified menu
     expect(duelEditPayload.components).toEqual([]);
     expect(duelEditPayload.embeds?.[0]?.toJSON().title).toContain('已过期');
 
-    // Locked 72h prediction auto-cancelled, refunded, and public card edited with buttons removed
-    expect(ctx.repos.profile.getOrCreate('g1', 'pred-bettor').coins).toBe(1000);
-    expect(ctx.repos.worldEvent.getPredictionById(predId)?.status).toBe('cancelled');
-    expect(predEdit).toHaveBeenCalledTimes(1);
-    const predEditPayload = predEdit.mock.calls[0]![0];
-    expect(predEditPayload.components).toEqual([]);
-    expect(predEditPayload.embeds?.[0]?.toJSON().description).toContain('72 小时');
-
-    // Error isolation: throwing in blackjack expireDueGames does not block duel/prediction expiry
+    // Error isolation: throwing in blackjack expireDueGames does not block duel/worldEvent expiry
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.spyOn(ctx.services.blackjack, 'expireDueGames').mockImplementation(() => {
       throw new Error('bj boom');
     });
     const duelSpy = vi.spyOn(ctx.services.multiplayer, 'expireDueDuels').mockReturnValue([]);
-    const predExpireSpy = vi
-      .spyOn(ctx.services.worldEvent, 'expireDueLockedPredictions')
+    const worldExpireSpy = vi
+      .spyOn(ctx.services.worldEvent, 'expireDueWorldEvents')
       .mockReturnValue([]);
     await expect(runGamesTick(fakeClient, ctx)).resolves.toBeUndefined();
     expect(duelSpy).toHaveBeenCalledTimes(1);
-    expect(predExpireSpy).toHaveBeenCalledTimes(1);
+    expect(worldExpireSpy).toHaveBeenCalledTimes(1);
     errSpy.mockRestore();
 
     ctx.db.close();

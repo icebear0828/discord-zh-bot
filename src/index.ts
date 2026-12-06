@@ -7,10 +7,8 @@ import { GuildConfigRepo } from './db/repositories/guildConfigRepo.js';
 import { ProfileRepo } from './db/repositories/profileRepo.js';
 import { ShopRepo } from './db/repositories/shopRepo.js';
 import { FunRepo } from './db/repositories/funRepo.js';
-import { TicketRepo } from './db/repositories/ticketRepo.js';
 import { GiveawayRepo } from './db/repositories/giveawayRepo.js';
 import { InviteRepo } from './db/repositories/inviteRepo.js';
-import { RolePanelRepo } from './db/repositories/rolePanelRepo.js';
 import { RedPacketRepo } from './db/repositories/redPacketRepo.js';
 import { ChaosRepo } from './db/repositories/chaosRepo.js';
 import { WorldEventRepo } from './db/repositories/worldEventRepo.js';
@@ -27,10 +25,8 @@ import { EconomyService } from './services/economyService.js';
 import { BlackjackManager } from './services/blackjackService.js';
 import { ShopService } from './services/shopService.js';
 import { FunService } from './services/funService.js';
-import { TicketService } from './services/ticketService.js';
 import { GiveawayService } from './services/giveawayService.js';
 import { InviteService } from './services/inviteService.js';
-import { RolePanelService } from './services/rolePanelService.js';
 import { MultiplayerService } from './services/multiplayerService.js';
 import { ChaosService } from './services/chaosService.js';
 import { WorldEventService } from './services/worldEventService.js';
@@ -62,10 +58,8 @@ function main(): void {
   const profileRepo = new ProfileRepo(db);
   const shopRepo = new ShopRepo(db);
   const funRepo = new FunRepo(db);
-  const ticketRepo = new TicketRepo(db);
   const giveawayRepo = new GiveawayRepo(db);
   const inviteRepo = new InviteRepo(db);
-  const rolePanelRepo = new RolePanelRepo(db);
   const redPacketRepo = new RedPacketRepo(db);
   const chaosRepo = new ChaosRepo(db);
   const worldEventRepo = new WorldEventRepo(db);
@@ -132,10 +126,8 @@ function main(): void {
       profile: profileRepo,
       shop: shopRepo,
       fun: funRepo,
-      ticket: ticketRepo,
       giveaway: giveawayRepo,
       invite: inviteRepo,
-      rolePanel: rolePanelRepo,
       redPacket: redPacketRepo,
       chaos: chaosRepo,
       worldEvent: worldEventRepo,
@@ -174,10 +166,8 @@ function main(): void {
         timezone: env.timezone,
       }),
       fun: new FunService(db, profileRepo, shopRepo, funRepo, env.timezone),
-      ticket: new TicketService(guildConfigRepo, ticketRepo),
       giveaway: new GiveawayService(giveawayRepo),
       invite: new InviteService(inviteRepo),
-      rolePanel: new RolePanelService(rolePanelRepo),
       multiplayer: new MultiplayerService(
         db,
         profileRepo,

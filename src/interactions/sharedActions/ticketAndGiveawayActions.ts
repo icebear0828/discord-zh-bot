@@ -6,111 +6,11 @@ import {
   EmbedBuilder,
   type Client,
   type Guild,
-  type GuildMember,
-  type GuildTextBasedChannel,
-  type TextChannel,
-  type User,
 } from 'discord.js';
-import { checkMemberIsBotAdmin } from '../../commands/guards.js';
-import type { GuildConfig } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
 import type { GiveawayRecord } from '../../db/repositories/giveawayRepo.js';
-import type { TicketRecord } from '../../db/repositories/ticketRepo.js';
-import { COLORS, createSuccessEmbed } from '../../ui/embeds.js';
+import { COLORS } from '../../ui/embeds.js';
 import { editChannelMessage, fetchSendableChannel } from '../menuHelpers.js';
-
-export function checkTicketPermissions(
-  member: GuildMember,
-  cfg: GuildConfig,
-  ticket: TicketRecord,
-): { isAdminOrStaff: boolean; canClose: boolean } {
-  const memberRoles = [...member.roles.cache.keys()];
-  const isAdminOrStaff =
-    checkMemberIsBotAdmin(member, cfg) ||
-    cfg.ticket.staffRoleIds.some((roleId) => memberRoles.includes(roleId));
-  return {
-    isAdminOrStaff,
-    canClose: isAdminOrStaff || member.id === ticket.creatorId,
-  };
-}
-
-export async function closeTicketChannelWithSummary(params: {
-  ctx: AppContext;
-  cfg: GuildConfig;
-  ticket: TicketRecord;
-  channelId: string;
-  actorUser: Pick<User, 'id' | 'tag'>;
-  guild: Guild | null;
-  channel: GuildTextBasedChannel | null;
-  sourceMessageId?: string | null;
-  disabledCloseRow?: ActionRowBuilder<ButtonBuilder>;
-  onAcknowledge: () => Promise<void>;
-  postChannelCloseNotice?: boolean;
-}): Promise<void> {
-  const {
-    ctx,
-    cfg,
-    ticket,
-    channelId,
-    actorUser,
-    guild,
-    channel,
-    sourceMessageId,
-    disabledCloseRow,
-    onAcknowledge,
-    postChannelCloseNotice = false,
-  } = params;
-
-  ctx.services.ticket.closeTicket(channelId, actorUser.id);
-
-  if (sourceMessageId && disabledCloseRow && channel && channel.isTextBased()) {
-    const sourceMsg = await channel.messages.fetch(sourceMessageId).catch(() => null);
-    if (sourceMsg) {
-      await sourceMsg.edit({ components: [disabledCloseRow] }).catch(() => undefined);
-    }
-  }
-
-  await onAcknowledge();
-
-  if (postChannelCloseNotice && channel && channel.isSendable()) {
-    await channel
-      .send({
-        embeds: [
-          createSuccessEmbed(
-            '🔒 工单即将关闭',
-            `本工单已由 <@${actorUser.id}> 标记关闭，频道将在 5 秒后删除。`,
-          ),
-        ],
-      })
-      .catch(() => undefined);
-  }
-
-  if (cfg.ticket.logChannelId && guild) {
-    const logCh = await fetchSendableChannel(guild, cfg.ticket.logChannelId);
-    if (logCh) {
-      await logCh
-        .send({
-          embeds: [
-            createSuccessEmbed(
-              `🎫 工单 #${String(ticket.ticketNumber).padStart(4, '0')} 已关闭`,
-              [
-                `主题：**${ticket.subject}**`,
-                `创建人：<@${ticket.creatorId}>`,
-                `关闭人：<@${actorUser.id}>`,
-              ].join('\n'),
-            ),
-          ],
-        })
-        .catch(() => undefined);
-    }
-  }
-
-  if (channel && channel.type === ChannelType.GuildText) {
-    setTimeout(() => {
-      void (channel as TextChannel).delete(`工单由 ${actorUser.tag} 关闭`).catch(() => undefined);
-    }, 5000);
-  }
-}
 
 export function buildGiveawayMessage(
   gw: GiveawayRecord,

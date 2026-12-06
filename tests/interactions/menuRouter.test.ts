@@ -1677,50 +1677,11 @@ describe('menu router & multiplayer interaction flows', () => {
     ctx.db.close();
   });
 
-  it('routes world events, predictions, CP/pets, and admin_games tuning end-to-end', async () => {
+  it('routes world events, CP/pets, and admin_games tuning end-to-end', async () => {
     const ctx = createTestCtx();
     ctx.repos.profile.addCoins('g1', 'u1', 10_000);
     ctx.repos.profile.addCoins('g1', 'u2', 10_000);
     ctx.repos.guildConfig.updateAdminUsers('g1', ['u1']);
-
-    // Create prediction via modal -> public card ev:pred:bet modal (never defers!) -> ev:pred:settle
-    const createPredModal = createModalMock({
-      customId: 'menu:modal_sub:pred_create',
-      userId: 'u1',
-      fields: {
-        title: '今晚大老板发红包吗',
-        opt1: '发大包',
-        opt2: '肯定鸽',
-        extraOpts: '发一元',
-        closeMinutes: '60',
-      },
-    });
-    await routeInteraction(createPredModal.interaction, ctx);
-    const pred = ctx.services.worldEvent.listPredictions('g1')[0]!;
-    expect(pred.options).toEqual(['发大包', '肯定鸽', '发一元']);
-
-    const predBetBtn = createButtonMock({ customId: `ev:pred:bet:${pred.id}:0`, userId: 'u2' });
-    await routeInteraction(predBetBtn.interaction, ctx);
-    expect(predBetBtn.showModal).toHaveBeenCalledTimes(1);
-    expect(predBetBtn.deferUpdate).not.toHaveBeenCalled();
-
-    const predBetSub = createModalMock({
-      customId: `ev:pred_bet_sub:${pred.id}:0`,
-      userId: 'u2',
-      fields: { amount: '500' },
-    });
-    await routeInteraction(predBetSub.interaction, ctx);
-    expect(ctx.repos.profile.getOrCreate('g1', 'u2').coins).toBe(9500);
-
-    // Lock prediction before settling (per #9 P0-3)
-    ctx.services.worldEvent.lockPrediction(pred.id, 'u1', true);
-    const predSettle = createStringSelectMock({
-      customId: `ev:pred:settle:${pred.id}`,
-      userId: 'u1',
-      values: ['0'],
-    });
-    await routeInteraction(predSettle.interaction, ctx);
-    expect(ctx.repos.profile.getOrCreate('g1', 'u2').coins).toBe(10_000);
 
     // Spawn chest & claim via ev:chest:claim
     const chest = ctx.services.worldEvent.spawnChest('g1', 'c1');
@@ -1792,7 +1753,7 @@ describe('menu router & multiplayer interaction flows', () => {
     ctx.db.close();
   });
 
-  it('routes level-up rewards, custom level-up messages, self-role panels, and personal ID card editing', async () => {
+  it('routes level-up rewards, custom level-up messages, and personal ID card editing', async () => {
     const ctx = createTestCtx();
     ctx.repos.guildConfig.updateAdminUsers('g1', ['admin1']);
 
@@ -1882,119 +1843,7 @@ describe('menu router & multiplayer interaction flows', () => {
     await routeInteraction(rewardDel.interaction, ctx);
     expect(ctx.repos.profile.listLevelRewards('g1')).toHaveLength(0);
 
-    // 4. Admin creates & populates self-role panel in menu, publishes to channel, and toggles modes
-    const createPanelModal = createModalMock({
-      customId: 'menu:modal_sub:admin_rp_create',
-      userId: 'admin1',
-      fields: {
-        title: '身份标签',
-        description: '自由挑选喜欢的身份组',
-        selectionMode: '多选',
-        displayMode: '按钮',
-      },
-    });
-    await routeInteraction(createPanelModal.interaction, ctx);
-    const panels = ctx.services.rolePanel.listPanels('g1');
-    expect(panels).toHaveLength(1);
-    const panelId = panels[0]!.id;
-
-    const addRolePick = createRoleSelectMock({
-      customId: `menu:role:admin_rp_add:${panelId}`,
-      userId: 'admin1',
-      role: { id: 'role-gamer', name: '游戏搭子' },
-    });
-    await routeInteraction(addRolePick.interaction, ctx);
-    expect(addRolePick.showModal).toHaveBeenCalledTimes(1);
-
-    const addRoleModal = createModalMock({
-      customId: `menu:modal_sub:admin_rp_add:${panelId}:role-gamer`,
-      userId: 'admin1',
-      fields: { label: '游戏搭子', emoji: '🎮', description: '随时开黑' },
-    });
-    await routeInteraction(addRoleModal.interaction, ctx);
-
-    const addRole2Modal = createModalMock({
-      customId: `menu:modal_sub:admin_rp_add:${panelId}:role-owl`,
-      userId: 'admin1',
-      fields: { label: '夜猫子', emoji: '🌙', description: '' },
-    });
-    await routeInteraction(addRole2Modal.interaction, ctx);
-    expect(ctx.services.rolePanel.getPanelWithOptions('g1', panelId)?.options).toHaveLength(2);
-
-    const toggleMode = createButtonMock({
-      customId: `menu:admin:rp_toggle_mode:${panelId}`,
-      userId: 'admin1',
-    });
-    await routeInteraction(toggleMode.interaction, ctx);
-    expect(ctx.services.rolePanel.getPanelWithOptions('g1', panelId)?.panel.selectionMode).toBe('single');
-
-    const toggleModeBack = createButtonMock({
-      customId: `menu:admin:rp_toggle_mode:${panelId}`,
-      userId: 'admin1',
-    });
-    await routeInteraction(toggleModeBack.interaction, ctx);
-    expect(ctx.services.rolePanel.getPanelWithOptions('g1', panelId)?.panel.selectionMode).toBe('multi');
-
-    const sendPanel = createButtonMock({
-      customId: `menu:admin:rp_send:${panelId}`,
-      userId: 'admin1',
-    });
-    await routeInteraction(sendPanel.interaction, ctx);
-    expect(sendPanel.channel.send).toHaveBeenCalledTimes(1);
-    expect(ctx.services.rolePanel.getPanelWithOptions('g1', panelId)?.panel.messageId).toBe('pub-msg-1');
-
-    // 5. Member picks self-service roles directly in /menu
-    const navSelfRoles = createButtonMock({
-      customId: 'menu:nav:self_roles',
-      userId: 'member1',
-    });
-    await routeInteraction(navSelfRoles.interaction, ctx);
-    expect(navSelfRoles.update.mock.calls[0]![0].embeds?.[0]?.toJSON().title).toContain('自助身份组');
-
-    const pickRoles = createStringSelectMock({
-      customId: `menu:self_role_pick:${panelId}`,
-      userId: 'member1',
-      values: ['role-owl'],
-      initialRoles: ['role-gamer'],
-    });
-    await routeInteraction(pickRoles.interaction, ctx);
-    expect(pickRoles.member.roles.remove).toHaveBeenCalledWith(['role-gamer'], expect.any(String));
-    expect(pickRoles.member.roles.add).toHaveBeenCalledWith(['role-owl'], expect.any(String));
-
-    const failPickRoles = createStringSelectMock({
-      customId: `menu:self_role_pick:${panelId}`,
-      userId: 'member1',
-      values: ['role-owl'],
-      failRoleAdd: true,
-    });
-    await routeInteraction(failPickRoles.interaction, ctx);
-    expect(failPickRoles.deferUpdate).toHaveBeenCalledTimes(1);
-    expect(failPickRoles.editReply.mock.calls[0]![0].embeds?.[0]?.toJSON().description).toContain('身份组更新失败');
-
-    // Admin removes an option & deletes panel (two-step confirm)
-    const delOpt = createStringSelectMock({
-      customId: `menu:admin_rp_del_opt:${panelId}`,
-      userId: 'admin1',
-      values: ['role-owl'],
-    });
-    await routeInteraction(delOpt.interaction, ctx);
-    expect(ctx.services.rolePanel.getPanelWithOptions('g1', panelId)?.options).toHaveLength(1);
-
-    const delPanelStep1 = createButtonMock({
-      customId: `menu:admin:rp_delete:${panelId}`,
-      userId: 'admin1',
-    });
-    await routeInteraction(delPanelStep1.interaction, ctx);
-    expect(ctx.services.rolePanel.listPanels('g1')).toHaveLength(1);
-
-    const delPanelConfirm = createButtonMock({
-      customId: `menu:admin:rp_delete:${panelId}:confirm`,
-      userId: 'admin1',
-    });
-    await routeInteraction(delPanelConfirm.interaction, ctx);
-    expect(ctx.services.rolePanel.listPanels('g1')).toHaveLength(0);
-
-    // 6. Member edits personal ID card via modal (rejects invalid color, saves valid card)
+    // 4. Member edits personal ID card via modal (rejects invalid color, saves valid card)
     const openCardModal = createButtonMock({
       customId: 'menu:modal:edit_card',
       userId: 'member1',

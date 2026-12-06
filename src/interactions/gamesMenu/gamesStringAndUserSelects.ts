@@ -18,9 +18,7 @@ import {
 } from '../menuHelpers.js';
 import {
   checkChaosAndEconomyModules,
-  checkWorldAndEconomyModules,
   executeJoinRoulette,
-  executeSettlePrediction,
 } from '../sharedActions/gamesAndDuelActions.js';
 import { isValidPropKey, launchCpProposal } from './gamesLaunchHelpers.js';
 import {
@@ -170,70 +168,6 @@ const STRING_SELECT_ROUTES: ActionRouteTable<StringSelectInput> = {
         ),
       );
       return true;
-    },
-
-    pred_select: async ({ interaction, ctx, guildId, actor, selected }) => {
-      const disabledMsg = checkModuleDisabled(ctx, guildId, 'worldEvents', '吃瓜与世界事件');
-      if (disabledMsg) {
-        return updateMenu(interaction, ctx, guildId, actor, { page: 'predictions' }, { type: 'error', text: disabledMsg });
-      }
-      const predId = Number(selected);
-      if (!Number.isInteger(predId) || predId <= 0) return true;
-      ctx.services.worldEvent.lockPredictionIfDue(predId);
-      return updateMenu(interaction, ctx, guildId, actor, { page: 'pred_detail', predictionId: predId });
-    },
-
-    pred_settle: async ({ interaction, ctx, guildId, actor, parts, selected }) => {
-      const predId = Number(parts[2]);
-      const winningOption = Number(selected);
-      if (!Number.isInteger(predId) || !Number.isInteger(winningOption)) return true;
-
-      const disabledMsg = checkWorldAndEconomyModules(ctx, guildId);
-      if (disabledMsg) {
-        return updateMenu(
-          interaction,
-          ctx,
-          guildId,
-          actor,
-          { page: 'pred_detail', predictionId: predId },
-          { type: 'error', text: disabledMsg },
-        );
-      }
-
-      const res = executeSettlePrediction(
-        ctx,
-        guildId,
-        predId,
-        actor.id,
-        Boolean(actor.isAdmin),
-        winningOption,
-      );
-      if (!res.ok) {
-        return updateMenu(
-          interaction,
-          ctx,
-          guildId,
-          actor,
-          { page: 'pred_detail', predictionId: predId },
-          { type: 'error', text: res.errorText },
-        );
-      }
-
-      await editChannelMessage(
-        interaction.client,
-        res.channelId,
-        res.messageId,
-        res.cardPayload,
-        interaction.guild,
-      );
-      return updateMenu(
-        interaction,
-        ctx,
-        guildId,
-        actor,
-        { page: 'pred_detail', predictionId: predId },
-        { type: 'success', text: `结算完成！${res.note}` },
-      );
     },
 
     cp_checkin: async ({ interaction, ctx, guildId, actor, selected }) => {

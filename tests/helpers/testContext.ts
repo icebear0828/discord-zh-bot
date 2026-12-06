@@ -16,11 +16,9 @@ import { InviteRepo } from '../../src/db/repositories/inviteRepo.js';
 import { MonitorRepo } from '../../src/db/repositories/monitorRepo.js';
 import { ProfileRepo } from '../../src/db/repositories/profileRepo.js';
 import { RedPacketRepo } from '../../src/db/repositories/redPacketRepo.js';
-import { RolePanelRepo } from '../../src/db/repositories/rolePanelRepo.js';
 import { RpgRepo } from '../../src/db/repositories/rpgRepo.js';
 import { ShopRepo } from '../../src/db/repositories/shopRepo.js';
 import { SocialPetRepo } from '../../src/db/repositories/socialPetRepo.js';
-import { TicketRepo } from '../../src/db/repositories/ticketRepo.js';
 import { WorldEventRepo } from '../../src/db/repositories/worldEventRepo.js';
 import type { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
 import { AiService } from '../../src/services/aiService.js';
@@ -38,11 +36,9 @@ import { InviteService } from '../../src/services/inviteService.js';
 import { LevelingService } from '../../src/services/levelingService.js';
 import { LlmClient } from '../../src/services/llmClient.js';
 import { MultiplayerService } from '../../src/services/multiplayerService.js';
-import { RolePanelService } from '../../src/services/rolePanelService.js';
 import { RpgService } from '../../src/services/rpgService.js';
 import { ShopService } from '../../src/services/shopService.js';
 import { SocialPetService } from '../../src/services/socialPetService.js';
-import { TicketService } from '../../src/services/ticketService.js';
 import {
   WorldEventService,
   type RpgWorldBossBridge,
@@ -74,10 +70,8 @@ export function createTestHarness(options?: TestContextOptions): TestHarness {
   const profile = new ProfileRepo(db);
   const shop = new ShopRepo(db);
   const fun = new FunRepo(db);
-  const ticket = new TicketRepo(db);
   const giveaway = new GiveawayRepo(db);
   const invite = new InviteRepo(db);
-  const rolePanel = new RolePanelRepo(db);
   const redPacket = new RedPacketRepo(db);
   const chaos = new ChaosRepo(db);
   const worldEvent = new WorldEventRepo(db);
@@ -179,10 +173,8 @@ export function createTestHarness(options?: TestContextOptions): TestHarness {
       profile,
       shop,
       fun,
-      ticket,
       giveaway,
       invite,
-      rolePanel,
       redPacket,
       chaos,
       worldEvent,
@@ -208,10 +200,8 @@ export function createTestHarness(options?: TestContextOptions): TestHarness {
         timezone,
       }),
       fun: new FunService(db, profile, shop, fun, timezone),
-      ticket: new TicketService(guildConfig, ticket, db),
       giveaway: new GiveawayService(giveaway),
       invite: new InviteService(invite),
-      rolePanel: new RolePanelService(rolePanel),
       multiplayer: new MultiplayerService(db, profile, redPacket, chaos, duelRepo, creditLoan),
       chaos: new ChaosService(db, guildConfig, profile, chaos, creditLoan),
       worldEvent: new WorldEventService(

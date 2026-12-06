@@ -311,7 +311,7 @@ describe('economy, credit, deadbeat, garnish, gambling & RPG integration', () =>
     db.close();
   });
 
-  it('blocks deadbeats across transfers, dice, slots, blackjack, duels, roulette, bombs, predictions, and pet gacha/wagers', () => {
+  it('blocks deadbeats across transfers, dice, slots, blackjack, duels, roulette, bombs, and pet gacha/wagers', () => {
     const {
       db,
       profileRepo,
@@ -320,7 +320,6 @@ describe('economy, credit, deadbeat, garnish, gambling & RPG integration', () =>
       blackjack,
       multiplayer,
       chaos,
-      worldEvent,
       socialPet,
     } = createIntegratedFixture();
 
@@ -422,30 +421,7 @@ describe('economy, credit, deadbeat, garnish, gambling & RPG integration', () =>
       });
     }
 
-    // 7. WorldEvent prediction bet blocked
-    const pred = worldEvent.createPrediction({
-      guildId: 'g1',
-      channelId: 'c1',
-      creatorId: 'peer',
-      title: '测试封禁',
-      options: ['A', 'B'],
-      closeMinutes: 60,
-      nowMs: overdueNow,
-    });
-    expect(pred.ok).toBe(true);
-    if (pred.ok) {
-      expect(
-        worldEvent.placeBet({
-          predictionId: pred.summary.prediction.id,
-          userId: 'debtor',
-          optionIndex: 0,
-          amount: 100,
-          nowMs: overdueNow,
-        }),
-      ).toEqual({ ok: false, reason: 'deadbeat_blocked' });
-    }
-
-    // 8. Pet gacha & wagered pet arena blocked, but 0-bet friendly battle allowed
+    // 7. Pet gacha & wagered pet arena blocked, but 0-bet friendly battle allowed
     expect(socialPet.pullPetGacha('g1', 'debtor', overdueNow)).toEqual({
       ok: false,
       reason: 'deadbeat_blocked',
@@ -557,7 +533,6 @@ describe('economy, credit, deadbeat, garnish, gambling & RPG integration', () =>
       blackjack,
       multiplayer,
       chaos,
-      worldEvent,
       socialPet,
       rpg,
       leveling,
@@ -626,50 +601,7 @@ describe('economy, credit, deadbeat, garnish, gambling & RPG integration', () =>
       expect(boom.ok && boom.exploded).toBe(true);
     }
 
-    // 6. Prediction settle (neutral creator host_referee; p1 bets 600 on 0, p2 bets 400 on 1 -> option 0 wins -> p1 +400, p2 -400)
-    const pred = worldEvent.createPrediction({
-      guildId: 'g1',
-      channelId: 'c1',
-      creatorId: 'host_referee',
-      title: '测试胜负',
-      options: ['赢', '输'],
-      closeMinutes: 30,
-      nowMs: BASE_TIME,
-    });
-    expect(pred.ok).toBe(true);
-    if (pred.ok) {
-      expect(
-        worldEvent.placeBet({
-          predictionId: pred.summary.prediction.id,
-          userId: 'p1',
-          optionIndex: 0,
-          amount: 600,
-          nowMs: BASE_TIME,
-        }).ok,
-      ).toBe(true);
-      expect(
-        worldEvent.placeBet({
-          predictionId: pred.summary.prediction.id,
-          userId: 'p2',
-          optionIndex: 1,
-          amount: 400,
-          nowMs: BASE_TIME,
-        }).ok,
-      ).toBe(true);
-      expect(
-        worldEvent.lockPrediction(pred.summary.prediction.id, 'host_referee', true, BASE_TIME).ok,
-      ).toBe(true);
-      const settled = worldEvent.settlePrediction(
-        pred.summary.prediction.id,
-        'host_referee',
-        true,
-        0,
-        BASE_TIME,
-      );
-      expect(settled.ok).toBe(true);
-    }
-
-    // 7. Wagered pet arena (bet 250)
+    // 6. Wagered pet arena (bet 250)
     expect(socialPet.pullPetGacha('g1', 'p1', BASE_TIME).ok).toBe(true);
     expect(socialPet.pullPetGacha('g1', 'p2', BASE_TIME).ok).toBe(true);
     const pb = socialPet.createPetBattle({
@@ -687,10 +619,10 @@ describe('economy, credit, deadbeat, garnish, gambling & RPG integration', () =>
 
     const p1Stats = creditLoan.getGamblingStats('g1', 'p1');
     const p2Stats = creditLoan.getGamblingStats('g1', 'p2');
-    expect(p1Stats.gamesPlayed).toBe(8);
-    expect(p2Stats.gamesPlayed).toBe(5);
-    expect(p1Stats.totalWagered).toBe(100 + 100 + 200 + 500 + 300 + 400 + 600 + 250);
-    expect(p2Stats.totalWagered).toBe(500 + 300 + 400 + 400 + 250);
+    expect(p1Stats.gamesPlayed).toBe(7);
+    expect(p2Stats.gamesPlayed).toBe(4);
+    expect(p1Stats.totalWagered).toBe(100 + 100 + 200 + 500 + 300 + 400 + 250);
+    expect(p2Stats.totalWagered).toBe(500 + 300 + 400 + 250);
 
     // Seed hustle, deadbeat, and RPG records to verify all 6 new leaderboards in LevelingService
     creditLoan.sellButt('g1', 'p1', BASE_TIME, () => 0.5);

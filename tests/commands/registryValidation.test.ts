@@ -28,8 +28,8 @@ function validateNode(node: JsonOptionLike, path: string): void {
 }
 
 describe('command registry localization & Discord constraints', () => {
-  it('registers 33 unique commands with valid names, zh-CN localizations, and descriptions', () => {
-    expect(commands).toHaveLength(33);
+  it('registers 30 unique commands with valid names, zh-CN localizations, and descriptions', () => {
+    expect(commands).toHaveLength(30);
 
     const names = new Set<string>();
     const zhNames = new Set<string>();

@@ -26,10 +26,8 @@ export interface ModuleToggles {
   economy: boolean;
   fun: boolean;
   welcome: boolean;
-  tickets: boolean;
   giveaways: boolean;
   invites: boolean;
-  rolePanels: boolean;
   socialGames: boolean;
   worldEvents: boolean;
   petsAndCp: boolean;
@@ -46,12 +44,10 @@ export const MODULE_META: ReadonlyArray<{ key: ModuleKey; label: string; emoji: 
   { key: 'economy', label: '经济系统', emoji: '🪙' },
   { key: 'fun', label: '娱乐互动', emoji: '🎴' },
   { key: 'welcome', label: '欢迎与离开', emoji: '👋' },
-  { key: 'tickets', label: '工单系统', emoji: '🎫' },
   { key: 'giveaways', label: '抽奖系统', emoji: '🎁' },
   { key: 'invites', label: '邀请追踪', emoji: '📨' },
-  { key: 'rolePanels', label: '自助身份组', emoji: '🎭' },
   { key: 'socialGames', label: '整蛊与博弈', emoji: '💣' },
-  { key: 'worldEvents', label: '吃瓜与世界事件', emoji: '🎯' },
+  { key: 'worldEvents', label: '世界事件', emoji: '👹' },
   { key: 'petsAndCp', label: '关系与宠物', emoji: '💞' },
   { key: 'ai', label: 'AI 对话', emoji: '🤖' },
   { key: 'imageGen', label: 'AI 绘图', emoji: '🎨' },
@@ -121,14 +117,6 @@ export interface WelcomeConfig {
   leaveChannelId: string | null;
   leaveTemplate: string;
   autoRoleIds: string[];
-}
-
-export interface TicketConfig {
-  categoryId: string | null;
-  staffRoleIds: string[];
-  logChannelId: string | null;
-  counter: number;
-  maxOpenPerUser: number;
 }
 
 export interface GamesConfig {
@@ -298,7 +286,6 @@ export interface GuildConfig {
   leveling: LevelingConfig;
   economy: EconomyConfig;
   welcome: WelcomeConfig;
-  ticket: TicketConfig;
   games: GamesConfig;
   ai: AiConfig;
   imageGen: ImageGenConfig;
@@ -312,10 +299,8 @@ export const DEFAULT_MODULES: ModuleToggles = {
   economy: true,
   fun: true,
   welcome: true,
-  tickets: true,
   giveaways: true,
   invites: true,
-  rolePanels: true,
   socialGames: true,
   worldEvents: true,
   petsAndCp: true,
@@ -377,14 +362,6 @@ export const DEFAULT_WELCOME_CONFIG: WelcomeConfig = {
   leaveChannelId: null,
   leaveTemplate: '👋 **{username}** 离开了服务器，当前成员数：{memberCount}。',
   autoRoleIds: [],
-};
-
-export const DEFAULT_TICKET_CONFIG: TicketConfig = {
-  categoryId: null,
-  staffRoleIds: [],
-  logChannelId: null,
-  counter: 0,
-  maxOpenPerUser: 2,
 };
 
 export const DEFAULT_GAMES_CONFIG: GamesConfig = {
@@ -539,10 +516,6 @@ export function createDefaultGuildConfig(guildId: string, nowMs = Date.now()): G
     welcome: {
       ...DEFAULT_WELCOME_CONFIG,
       autoRoleIds: [],
-    },
-    ticket: {
-      ...DEFAULT_TICKET_CONFIG,
-      staffRoleIds: [],
     },
     games: { ...DEFAULT_GAMES_CONFIG },
     ai: {

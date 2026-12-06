@@ -65,7 +65,6 @@ const V1_ENSURE_COLUMNS: ReadonlyArray<readonly [table: string, column: string, 
   ['world_event_participants', 'next_attack_at', 'INTEGER NOT NULL DEFAULT 0'],
   ['world_events', 'rewards_json', "TEXT NOT NULL DEFAULT '[]'"],
   ['number_bomb_games', 'payouts_json', "TEXT NOT NULL DEFAULT '[]'"],
-  ['predictions', 'locked_at', 'INTEGER NOT NULL DEFAULT 0'],
 
   // RPG rpg/schema.ts (23 columns)
   ['rpg_characters', 'last_idle_claim_at', 'INTEGER NOT NULL DEFAULT 0'],

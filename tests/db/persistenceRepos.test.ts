@@ -24,7 +24,6 @@ import {
   PET_PVP_COOLDOWN_MS,
   PET_PVP_DAILY_XP_CAP,
   PET_WORK_LEVEL_BONUS_CAP,
-  PREDICTION_LOCKED_EXPIRE_MS,
   ROB_ATTACKER_MIN_ASSETS,
   ROB_LOCKPICK_CAP,
   ROB_STEAL_MAX_RATE,
@@ -330,67 +329,9 @@ describe('Wave 1 persistence repositories & economy constants', () => {
     db.close();
   });
 
-  it('supports WorldEventRepo new fields, channelId rebinding, pagination, and due locked queries', () => {
+  it('supports WorldEventRepo chest/boss fields, channelId rebinding, and participant nextAttackAt', () => {
     const db = createDatabase(':memory:');
     const repo = new WorldEventRepo(db);
-
-    const p1 = repo.createPrediction({
-      guildId: 'g1',
-      channelId: 'c1',
-      creatorId: 'u1',
-      title: '盘口1',
-      options: ['A', 'B'],
-      closesAt: 5_000,
-      createdAt: 1_000,
-    });
-    const p2 = repo.createPrediction({
-      guildId: 'g1',
-      channelId: 'c1',
-      creatorId: 'u1',
-      title: '盘口2',
-      options: ['A', 'B'],
-      closesAt: 6_000,
-      createdAt: 2_000,
-    });
-    const p3 = repo.createPrediction({
-      guildId: 'g1',
-      channelId: 'c1',
-      creatorId: 'u1',
-      title: '盘口3',
-      options: ['A', 'B'],
-      closesAt: 7_000,
-      createdAt: 3_000,
-    });
-
-    expect(p1.lockedAt).toBe(0);
-
-    // Rebind messageId with and without channelId
-    repo.bindPredictionMessage(p1.id, 'm-1');
-    expect(repo.getPredictionById(p1.id)?.messageId).toBe('m-1');
-    expect(repo.getPredictionById(p1.id)?.channelId).toBe('c1');
-
-    repo.bindPredictionMessage(p1.id, 'm-2', 'c-new');
-    expect(repo.getPredictionById(p1.id)?.messageId).toBe('m-2');
-    expect(repo.getPredictionById(p1.id)?.channelId).toBe('c-new');
-
-    // Lock with explicit lockedAt & query due locked predictions
-    repo.updatePredictionStatus(p1.id, 'locked', null, null, 10_000);
-    repo.updatePredictionStatus(p2.id, 'locked', null, null, 30_000);
-    expect(repo.getPredictionById(p1.id)?.lockedAt).toBe(10_000);
-    expect(repo.listDueLockedPredictions(20_000).map((p) => p.id)).toEqual([p1.id]);
-    expect(repo.listDueLockedPredictions(30_000).map((p) => p.id)).toEqual([p1.id, p2.id]);
-
-    // Legacy row fallback when locked_at = 0 uses closes_at
-    db.prepare("UPDATE predictions SET status = 'locked', locked_at = 0 WHERE id = ?").run(p3.id);
-    expect(repo.listDueLockedPredictions(7_000).map((p) => p.id)).toEqual([p3.id]);
-
-    // Pagination
-    const page1 = repo.listPredictionsPaginated('g1', 0, 2);
-    expect(page1.total).toBe(3);
-    expect(page1.items.map((p) => p.id)).toEqual([p3.id, p2.id]);
-    const page2 = repo.listPredictionsPaginated('g1', 2, 2);
-    expect(page2.total).toBe(3);
-    expect(page2.items.map((p) => p.id)).toEqual([p1.id]);
 
     // World events: rewardsJson, channelId rebind, listActiveWorldEvents with limit, participant nextAttackAt
     const e1 = repo.createWorldEvent({
@@ -551,7 +492,6 @@ describe('Wave 1 persistence repositories & economy constants', () => {
     expect(PET_PVP_DAILY_XP_CAP).toBe(120);
     expect(PET_PVP_COOLDOWN_MS).toBe(60_000);
     expect(SHOP_MYSTERY_BOX_MIN_PRICE).toBe(100);
-    expect(PREDICTION_LOCKED_EXPIRE_MS).toBe(72 * 3600_000);
     expect(MONITOR_RETENTION_MS).toBe(14 * 86_400_000);
   });
 });

@@ -11,7 +11,6 @@ import { buildRpgCoopRaidCard } from '../../ui/rpg/rpgCoopViews.js';
 import { buildRpgPublicDuelCard } from '../../ui/rpg/rpgPvpViews.js';
 import { buildPetBattleCard, buildProposalCard } from '../../ui/socialPetMenuBuilder.js';
 import {
-  buildPredictionCard,
   buildWorldBossCard,
   buildWorldChestCard,
 } from '../../ui/worldEventMenuBuilder.js';
@@ -62,27 +61,6 @@ async function settleChaosAndWorldEvents(readyClient: Client, ctx: AppContext): 
     }
   } catch (subErr) {
     console.error('[timer:games:bomb]', subErr);
-  }
-
-  try {
-    const lockedPreds = ctx.services.worldEvent.autoLockDuePredictions();
-    for (const summary of lockedPreds) {
-      try {
-        const cfg = ctx.repos.guildConfig.getOrCreate(summary.prediction.guildId).economy;
-        const guild = readyClient.guilds.cache.get(summary.prediction.guildId);
-        await editChannelMessage(
-          readyClient,
-          summary.prediction.channelId,
-          summary.prediction.messageId,
-          buildPredictionCard(summary, cfg, '🔒 封盘倒计时结束，等待开盘人或管理员宣布胜出结果'),
-          guild,
-        );
-      } catch (itemErr) {
-        console.error(`[timer:games:prediction:${summary.prediction.id}]`, itemErr);
-      }
-    }
-  } catch (subErr) {
-    console.error('[timer:games:prediction]', subErr);
   }
 
   try {
@@ -409,31 +387,6 @@ async function settleSocialAndDuelArena(
     }
   } catch (subErr) {
     console.error('[timer:games:nickLock]', subErr);
-  }
-
-  try {
-    const expiredLockedPreds = ctx.services.worldEvent.expireDueLockedPredictions();
-    for (const { summary } of expiredLockedPreds) {
-      try {
-        const cfg = ctx.repos.guildConfig.getOrCreate(summary.prediction.guildId).economy;
-        const guild = readyClient.guilds.cache.get(summary.prediction.guildId);
-        await editChannelMessage(
-          readyClient,
-          summary.prediction.channelId,
-          summary.prediction.messageId,
-          buildPredictionCard(
-            summary,
-            cfg,
-            '⌛ 封盘超过 72 小时未结算，系统已自动作废并全额退还全部押注',
-          ),
-          guild,
-        );
-      } catch (itemErr) {
-        console.error(`[timer:games:predictionExpire:${summary.prediction.id}]`, itemErr);
-      }
-    }
-  } catch (subErr) {
-    console.error('[timer:games:predictionExpire]', subErr);
   }
 }
 

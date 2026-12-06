@@ -63,8 +63,6 @@ export type MenuView =
   | { page: 'roulette' }
   | { page: 'bomb' }
   | { page: 'events' }
-  | { page: 'predictions' }
-  | { page: 'pred_detail'; predictionId: number }
   | { page: 'world_status' }
   | { page: 'social_hub' }
   | { page: 'cp' }
@@ -74,19 +72,11 @@ export type MenuView =
   | { page: 'shop'; listPage?: number }
   | { page: 'bag'; listPage?: number }
   | { page: 'rank' }
-  | { page: 'self_roles'; panelId?: number; panelPage?: number }
   | { page: 'leaderboard'; lbType: LeaderboardType; lbPage: number }
   | { page: 'admin' }
   | { page: 'admin_econ'; confirmReset?: boolean }
   | { page: 'admin_lvl'; confirmReset?: boolean }
   | { page: 'admin_lvl_rewards'; listPage?: number }
-  | {
-      page: 'admin_roles';
-      panelId?: number;
-      panelPage?: number;
-      optPage?: number;
-      confirmDeletePanelId?: number;
-    }
   | { page: 'admin_shop'; listPage?: number; confirmDeleteItemId?: number }
   | { page: 'admin_games' }
   | { page: 'admin_mod' }

@@ -454,16 +454,7 @@ describe('menu guards, super-admin tiering, confirm flows, role panel sync & cha
       return { interaction, update, editReply, deferUpdate };
     };
 
-    // Strict enum rejection for admin_rp_create & admin_shop_special
-    const badPanel = makeModal('menu:modal_sub:admin_rp_create', {
-      title: '测试面板',
-      description: '说明',
-      selectionMode: '随便填',
-      displayMode: '按钮',
-    });
-    await routeInteraction(badPanel.interaction, ctx);
-    expect(ctx.services.rolePanel.listPanels('g1')).toHaveLength(0);
-
+    // Strict enum rejection for admin_shop_special
     const badSpecial = makeModal('menu:modal_sub:admin_shop_special', {
       kind: '未知类型',
       name: '神秘物',
@@ -479,81 +470,6 @@ describe('menu guards, super-admin tiering, confirm flows, role panel sync & cha
     });
     await routeInteraction(cheapBox.interaction, ctx);
     expect(ctx.services.shop.listItems('g1')).toHaveLength(0);
-
-    // Create valid panel, reject invalid emoji, accept valid emoji & publish
-    const panel = ctx.services.rolePanel.createPanel({
-      guildId: 'g1',
-      title: '兴趣标签',
-      description: '选标签',
-      displayMode: 'button',
-      selectionMode: 'multi',
-    });
-
-    const badEmoji = makeModal(`menu:modal_sub:admin_rp_add:${panel.id}:r1`, {
-      label: '游戏',
-      emoji: 'not-an-emoji',
-      description: '',
-    });
-    await routeInteraction(badEmoji.interaction, ctx);
-    expect(ctx.services.rolePanel.getPanelWithOptions('g1', panel.id)?.options).toHaveLength(0);
-
-    const okEmoji = makeModal(`menu:modal_sub:admin_rp_add:${panel.id}:r1`, {
-      label: '游戏',
-      emoji: '🎮',
-      description: '',
-    });
-    await routeInteraction(okEmoji.interaction, ctx);
-    expect(ctx.services.rolePanel.getPanelWithOptions('g1', panel.id)?.options).toHaveLength(1);
-
-    // Bind published channel message, then add another option -> auto-syncs channel card
-    ctx.services.rolePanel.setPanelMessage(panel.id, 'c1', 'rp-msg-1');
-    const customEmojiAdd = makeModal(`menu:modal_sub:admin_rp_add:${panel.id}:r2`, {
-      label: '音乐',
-      emoji: '<:music:123456789012345678>',
-      description: '',
-    });
-    await routeInteraction(customEmojiAdd.interaction, ctx);
-    expect(customEmojiAdd.deferUpdate).toHaveBeenCalledTimes(1);
-    expect(mockChannelMsg.edit).toHaveBeenCalledTimes(1);
-
-    // Toggle display mode -> auto-syncs channel card
-    const toggleDisplay = {
-      customId: `menu:admin:rp_toggle_display:${panel.id}`,
-      guildId: 'g1',
-      guild: { id: 'g1', name: 'Test', channels: { cache: channelsCache } },
-      channelId: 'c1',
-      channel: mockTextChannel,
-      client: { channels: { cache: channelsCache, fetch: vi.fn(async () => mockTextChannel) } },
-      user: makeUser('admin1'),
-      member: { id: 'admin1', permissions: makePerms([]), roles: { cache: new Map() } },
-      replied: false,
-      deferred: false,
-      inCachedGuild: () => true,
-      isChatInputCommand: () => false,
-      isButton: () => true,
-      isStringSelectMenu: () => false,
-      isUserSelectMenu: () => false,
-      isRoleSelectMenu: () => false,
-      isChannelSelectMenu: () => false,
-      isModalSubmit: () => false,
-      isRepliable: () => true,
-      update: vi.fn(async () => undefined),
-      deferUpdate: vi.fn(async () => undefined),
-      editReply: vi.fn(async () => undefined),
-      reply: vi.fn(async () => undefined),
-      followUp: vi.fn(async () => undefined),
-    } as unknown as ButtonInteraction & Interaction;
-    await routeInteraction(toggleDisplay, ctx);
-    expect(mockChannelMsg.edit).toHaveBeenCalledTimes(2);
-
-    // Confirm delete -> clears buttons on published channel card
-    const deleteConfirm = {
-      ...(toggleDisplay as unknown as Record<string, unknown>),
-      customId: `menu:admin:rp_delete:${panel.id}:confirm`,
-    } as unknown as ButtonInteraction & Interaction;
-    await routeInteraction(deleteConfirm, ctx);
-    expect(mockChannelMsg.edit).toHaveBeenCalledTimes(3);
-    expect(editedPayloads[2]?.components).toEqual([]);
 
     // ChannelSelectMenu for admin_lvl_announce, admin_games_event, and admin_ai_allowed
     const runChanSelect = async (customId: string, values: string[]) => {

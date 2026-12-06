@@ -49,8 +49,6 @@ export const PET_PVP_COOLDOWN_MS = 60_000;
 export const BOSS_LIGHT_ATTACK_COOLDOWN_MS = 12_000;
 export const BOSS_HEAVY_ATTACK_COOLDOWN_MS = 25_000;
 
-// Shop, predictions & monitoring
+// Shop & monitoring
 export const SHOP_MYSTERY_BOX_MIN_PRICE = 100;
-export const PREDICTION_MAX_BET = 1_000_000;
-export const PREDICTION_LOCKED_EXPIRE_MS = 72 * 3600_000;
 export const MONITOR_RETENTION_MS = 14 * 86_400_000;

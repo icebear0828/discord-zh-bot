@@ -10,7 +10,7 @@ import {
   type User,
   type UserSelectMenuInteraction,
 } from 'discord.js';
-import type { ModuleKey } from '../../../config/defaults.js';
+import { MODULE_META, type ModuleKey } from '../../../config/defaults.js';
 import { MAX_COIN_AMOUNT } from '../../../config/economyConstants.js';
 import type { AppContext } from '../../../core/context.js';
 import type { DiceChoice } from '../../../services/economyService.js';
@@ -80,23 +80,9 @@ const VALID_SOCIAL_ACTIONS: ReadonlySet<string> = new Set([
   'snowball',
 ]);
 
-export const VALID_MODULE_KEYS: ReadonlySet<string> = new Set<ModuleKey>([
-  'leveling',
-  'economy',
-  'fun',
-  'welcome',
-  'tickets',
-  'giveaways',
-  'invites',
-  'rolePanels',
-  'socialGames',
-  'worldEvents',
-  'petsAndCp',
-  'ai',
-  'imageGen',
-  'creditLoan',
-  'rpg',
-]);
+export const VALID_MODULE_KEYS: ReadonlySet<string> = new Set<ModuleKey>(
+  MODULE_META.map((entry) => entry.key),
+);
 
 export function parseDiceChoice(raw: string | undefined): DiceChoice {
   if (raw === 'small' || raw === 'triple') return raw;

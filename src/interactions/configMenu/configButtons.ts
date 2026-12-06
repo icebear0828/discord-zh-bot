@@ -13,17 +13,12 @@ import {
   parsePositiveInt,
 } from '../menuHelpers.js';
 import {
-  buildCreateRolePanelModal,
   buildCreditLoanConfigModal,
   buildEditCardModal,
   buildHustleConfigModal,
   buildLevelMsgModal,
   buildRpgConfigModal,
 } from './configModalBuilders.js';
-import {
-  handleRolePanelAdminButton,
-  ROLE_PANEL_ADMIN_ACTIONS,
-} from './configRolePanelHandlers.js';
 import { buildShopCreateModal, SHOP_MODAL_TYPES } from './configShopModalBuilders.js';
 
 interface ConfigButtonInput {
@@ -42,53 +37,16 @@ async function handleNavButton({
   parts,
 }: ConfigButtonInput): Promise<boolean> {
   const target = parts[2];
-  if (target === 'self_roles') {
-    const disabledMsg = checkModuleDisabled(ctx, guildId, 'rolePanels', '自助身份组');
-    if (disabledMsg) {
-      await interaction.update(
-        buildMenuMessage(ctx, guildId, actor, { page: 'home' }, { type: 'error', text: disabledMsg }),
-      );
-      return true;
-    }
-    const panelId = parsePositiveInt(parts[3] ?? '') ?? undefined;
-    const panelPage = parsePositiveInt(parts[4] ?? '') ?? undefined;
-    await interaction.update(
-      buildMenuMessage(ctx, guildId, actor, { page: 'self_roles', panelId, panelPage }),
-    );
-    return true;
-  }
-
-  if (target === 'admin_lvl_rewards' || target === 'admin_roles' || target === 'admin_shop') {
+  if (target === 'admin_lvl_rewards' || target === 'admin_shop') {
     if (!actor.isAdmin) {
       await interaction.update(
         buildMenuMessage(ctx, guildId, actor, { page: 'home' }, ADMIN_DENIED_FEEDBACK),
       );
       return true;
     }
-    if (target === 'admin_lvl_rewards') {
-      const listPage = parsePositiveInt(parts[3] ?? '') ?? 1;
-      await interaction.update(
-        buildMenuMessage(ctx, guildId, actor, { page: 'admin_lvl_rewards', listPage }),
-      );
-      return true;
-    }
-    if (target === 'admin_roles') {
-      const panelId = parsePositiveInt(parts[3] ?? '') ?? undefined;
-      const panelPage = parsePositiveInt(parts[4] ?? '') ?? undefined;
-      const optPage = parsePositiveInt(parts[5] ?? '') ?? undefined;
-      await interaction.update(
-        buildMenuMessage(ctx, guildId, actor, {
-          page: 'admin_roles',
-          panelId,
-          panelPage,
-          optPage,
-        }),
-      );
-      return true;
-    }
     const listPage = parsePositiveInt(parts[3] ?? '') ?? 1;
     await interaction.update(
-      buildMenuMessage(ctx, guildId, actor, { page: 'admin_shop', listPage }),
+      buildMenuMessage(ctx, guildId, actor, { page: target, listPage }),
     );
     return true;
   }
@@ -103,7 +61,6 @@ const ADMIN_CONFIG_ACTIONS: ReadonlySet<string> = new Set([
   'reset_credit_rpg',
   'reset_hustle_cd',
   'shop_del_confirm',
-  ...ROLE_PANEL_ADMIN_ACTIONS,
 ]);
 
 async function handleAdminButton({
@@ -234,7 +191,7 @@ async function handleAdminButton({
     return true;
   }
 
-  return handleRolePanelAdminButton(interaction, ctx, guildId, actor, action, parts);
+  return false;
 }
 
 async function handleModalOpenButton({
@@ -259,21 +216,17 @@ async function handleModalOpenButton({
     return true;
   }
 
-  if (modalType === 'admin_lvl_msg' || modalType === 'admin_rp_create') {
+  if (modalType === 'admin_lvl_msg') {
     if (!actor.isAdmin) {
       await interaction.update(
         buildMenuMessage(ctx, guildId, actor, { page: 'home' }, ADMIN_DENIED_FEEDBACK),
       );
       return true;
     }
-    if (modalType === 'admin_lvl_msg') {
-      const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
-      await interaction.showModal(
-        buildLevelMsgModal(cfg.leveling.levelUpTitle, cfg.leveling.levelUpTemplate),
-      );
-      return true;
-    }
-    await interaction.showModal(buildCreateRolePanelModal());
+    const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
+    await interaction.showModal(
+      buildLevelMsgModal(cfg.leveling.levelUpTitle, cfg.leveling.levelUpTemplate),
+    );
     return true;
   }
 

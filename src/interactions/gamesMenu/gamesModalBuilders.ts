@@ -5,7 +5,6 @@ import {
   TextInputStyle,
 } from 'discord.js';
 import type { GuildConfig } from '../../config/defaults.js';
-import { PREDICTION_MAX_BET } from '../../config/economyConstants.js';
 import { truncateText } from '../../ui/menuBuilder.js';
 import { prefilledField } from '../menuHelpers.js';
 
@@ -35,54 +34,6 @@ export function buildTextModal(input: {
     .setCustomId(input.customId)
     .setTitle(truncateText(input.title, 45))
     .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(field));
-}
-
-export function buildCreatePredictionModal(): ModalBuilder {
-  return new ModalBuilder()
-    .setCustomId('menu:modal_sub:pred_create')
-    .setTitle(truncateText('📊 发起全群吃瓜盘口', 45))
-    .addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder()
-          .setCustomId('title')
-          .setLabel(truncateText('盘口问题 / 吃瓜标题（1~100字）', 45))
-          .setStyle(TextInputStyle.Short)
-          .setMinLength(1)
-          .setMaxLength(100)
-          .setPlaceholder('例如：今晚群主会不会发大红包？')
-          .setRequired(true),
-      ),
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder()
-          .setCustomId('opt1')
-          .setLabel(truncateText('选项 1', 45))
-          .setStyle(TextInputStyle.Short)
-          .setMinLength(1)
-          .setMaxLength(40)
-          .setPlaceholder('例如：一定会发')
-          .setRequired(true),
-      ),
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder()
-          .setCustomId('opt2')
-          .setLabel(truncateText('选项 2', 45))
-          .setStyle(TextInputStyle.Short)
-          .setMinLength(1)
-          .setMaxLength(40)
-          .setPlaceholder('例如：绝对鸽了')
-          .setRequired(true),
-      ),
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder()
-          .setCustomId('extraOpts')
-          .setLabel(truncateText('额外选项（可选，用 / 分隔最多再填2个）', 45))
-          .setStyle(TextInputStyle.Short)
-          .setMaxLength(80)
-          .setPlaceholder('例如：只发1块钱/半夜才发')
-          .setRequired(false),
-      ),
-      prefilledField('closeMinutes', '封盘倒计时分钟（1 ~ 10080）', 60, 8),
-    );
 }
 
 export function buildRouletteModal(currencyName: string): ModalBuilder {
@@ -178,22 +129,6 @@ export function buildAdminBountyModal(g: GuildConfig['games']): ModalBuilder {
       prefilledField('minAmount', '最低悬赏金额（1~100000）', g.bountyMinAmount),
       prefilledField('clearMult', '自费撤单倍率（1.0~5.0）', g.bountyClearMultiplier),
     );
-}
-
-export function buildPredBetModal(
-  predId: number,
-  optIdx: number,
-  optLabel: string,
-  currencyName: string,
-): ModalBuilder {
-  return buildTextModal({
-    customId: `menu:modal_sub:pred_bet:${predId}:${optIdx}`,
-    title: '📊 吃瓜盘口押注',
-    fieldId: 'amount',
-    label: `押注「${optLabel.slice(0, 14)}」金额 (${currencyName})`,
-    placeholder: `1 ~ ${PREDICTION_MAX_BET.toLocaleString()}`,
-    maxLength: 12,
-  });
 }
 
 export function buildPropNickModal(targetId: string): ModalBuilder {

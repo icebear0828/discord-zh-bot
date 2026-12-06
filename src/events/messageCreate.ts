@@ -593,7 +593,6 @@ export async function handleMessageCreate(
   // 2. World Event auto-spawn (isolated; only counts and spawns inside the dedicated #游戏聊天 / eventChannelId)
   try {
     const cfg = ctx.repos.guildConfig.getOrCreate(message.guild.id);
-    const isTicketChannel = Boolean(ctx.repos.ticket.getByChannel(message.channelId));
     const isIgnoredChannel = cfg.leveling.ignoredChannelIds.includes(message.channelId);
     const targetEventChannelId = resolveGameChatChannelId(
       message.guild,
@@ -604,7 +603,6 @@ export async function handleMessageCreate(
     if (
       cfg.modules.worldEvents &&
       cfg.modules.economy &&
-      !isTicketChannel &&
       !isIgnoredChannel &&
       targetEventChannelId !== null &&
       message.channelId === targetEventChannelId

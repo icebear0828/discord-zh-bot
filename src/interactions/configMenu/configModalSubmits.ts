@@ -2,7 +2,6 @@ import type { ModalSubmitInteraction } from 'discord.js';
 import type { AppContext } from '../../core/context.js';
 import type { MenuActor } from '../../ui/menuShared.js';
 import { chainMenuHandlers } from '../menu/subRouter.js';
-import { handleRolePanelModalSubmit } from './configRolePanelHandlers.js';
 import { tryHandleConfigShopModal } from './configShopModalSubmits.js';
 import { tryHandleConfigSystemModal } from './configSystemModalSubmits.js';
 
@@ -14,7 +13,7 @@ export async function tryHandleConfigMenuModal(
   parts: readonly string[],
 ): Promise<boolean> {
   return chainMenuHandlers(
-    [tryHandleConfigSystemModal, handleRolePanelModalSubmit, tryHandleConfigShopModal],
+    [tryHandleConfigSystemModal, tryHandleConfigShopModal],
     interaction,
     ctx,
     guildId,

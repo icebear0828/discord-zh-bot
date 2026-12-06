@@ -4,21 +4,14 @@ import type {
   StringSelectMenuInteraction,
 } from 'discord.js';
 import type { AppContext } from '../../core/context.js';
-import { applyRolePanelDiff } from '../sharedActions/shopAndRoleActions.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import type { MenuActor, MenuFeedback, MenuView } from '../../ui/menuShared.js';
 import { dispatchByAction, type ActionRouteTable } from '../menu/subRouter.js';
 import {
   ADMIN_DENIED_FEEDBACK,
-  checkModuleDisabled,
   parsePositiveInt,
-  safeEditOrFollowUp,
 } from '../menuHelpers.js';
-import {
-  buildAddRoleOptionModal,
-  buildLevelRewardAddModal,
-} from './configModalBuilders.js';
-import { syncPublishedRolePanel } from './configRolePanelHandlers.js';
+import { buildLevelRewardAddModal } from './configModalBuilders.js';
 import { buildShopRoleModal } from './configShopModalBuilders.js';
 
 interface StringSelectInput {
@@ -90,129 +83,6 @@ const STRING_SELECT_ROUTES: ActionRouteTable<StringSelectInput> = {
           ? { type: 'success', text: `已移除 **Lv.${level}** 的升级身份组奖励。` }
           : { type: 'error', text: `未找到 Lv.${level} 的奖励记录。` },
       );
-    },
-
-    admin_rp_select: async ({ interaction, ctx, guildId, actor, parts, selected }) => {
-      if (!actor.isAdmin) {
-        return updateMenu(interaction, ctx, guildId, actor, { page: 'home' }, ADMIN_DENIED_FEEDBACK);
-      }
-      const panelPage = parsePositiveInt(parts[2] ?? '') ?? undefined;
-      const panelId = parsePositiveInt(selected ?? '');
-      return updateMenu(interaction, ctx, guildId, actor, {
-        page: 'admin_roles',
-        panelId: panelId ?? undefined,
-        panelPage,
-      });
-    },
-
-    admin_rp_del_opt: async ({ interaction, ctx, guildId, actor, parts, selected }) => {
-      if (!actor.isAdmin) {
-        return updateMenu(interaction, ctx, guildId, actor, { page: 'home' }, ADMIN_DENIED_FEEDBACK);
-      }
-      const panelId = parsePositiveInt(parts[2] ?? '');
-      const optPage = parsePositiveInt(parts[3] ?? '') ?? 1;
-      if (!panelId || !selected) {
-        return updateMenu(interaction, ctx, guildId, actor, { page: 'admin_roles' }, { type: 'error', text: '无效的面板或身份组选项。' });
-      }
-      await interaction.deferUpdate();
-      const removed = ctx.services.rolePanel.removeOption(guildId, panelId, selected);
-      const synced = removed
-        ? await syncPublishedRolePanel(interaction, ctx, guildId, panelId)
-        : false;
-      await safeEditOrFollowUp(
-        interaction,
-        buildMenuMessage(
-          ctx,
-          guildId,
-          actor,
-          { page: 'admin_roles', panelId, optPage },
-          removed
-            ? {
-                type: 'success',
-                text: `已从面板 **#${panelId}** 移除 <@&${selected}>${synced ? '（已同步刷新频道卡片）' : ''}。`,
-              }
-            : { type: 'error', text: `面板 **#${panelId}** 中未找到该身份组选项。` },
-        ),
-      );
-      return true;
-    },
-
-    self_rp_select: async ({ interaction, ctx, guildId, actor, parts, selected }) => {
-      const disabledMsg = checkModuleDisabled(ctx, guildId, 'rolePanels', '自助身份组');
-      if (disabledMsg) {
-        return updateMenu(interaction, ctx, guildId, actor, { page: 'home' }, { type: 'error', text: disabledMsg });
-      }
-      const panelPage = parsePositiveInt(parts[2] ?? '') ?? undefined;
-      const panelId = parsePositiveInt(selected ?? '');
-      return updateMenu(interaction, ctx, guildId, actor, {
-        page: 'self_roles',
-        panelId: panelId ?? undefined,
-        panelPage,
-      });
-    },
-
-    self_role_pick: async ({ interaction, ctx, guildId, actor, parts }) => {
-      const disabledMsg = checkModuleDisabled(ctx, guildId, 'rolePanels', '自助身份组');
-      if (disabledMsg) {
-        return updateMenu(interaction, ctx, guildId, actor, { page: 'home' }, { type: 'error', text: disabledMsg });
-      }
-      const panelId = parsePositiveInt(parts[2] ?? '');
-      if (!panelId) {
-        return updateMenu(interaction, ctx, guildId, actor, { page: 'self_roles' }, { type: 'error', text: '无法识别身份组面板编号。' });
-      }
-      const data = ctx.services.rolePanel.getPanelWithOptions(guildId, panelId);
-      if (!data) {
-        return updateMenu(interaction, ctx, guildId, actor, { page: 'self_roles' }, { type: 'error', text: '该自助身份组面板已被管理员删除。' });
-      }
-
-      await interaction.deferUpdate();
-      const member = interaction.inCachedGuild()
-        ? interaction.member
-        : ((await interaction.guild?.members?.fetch(actor.id).catch(() => null)) ?? null);
-      if (!member) {
-        await safeEditOrFollowUp(
-          interaction,
-          buildMenuMessage(
-            ctx,
-            guildId,
-            actor,
-            { page: 'self_roles', panelId },
-            { type: 'error', text: '无法识别服务器成员上下文，请稍后重试。' },
-          ),
-        );
-        return true;
-      }
-
-      const res = await applyRolePanelDiff({
-        ctx,
-        guildId,
-        panelId,
-        member,
-        selectedRoleIds: interaction.values,
-        trigger: 'select',
-        reason: `菜单自助身份组 #${panelId}`,
-      });
-      if (!res.ok) {
-        await safeEditOrFollowUp(
-          interaction,
-          buildMenuMessage(ctx, guildId, actor, { page: 'self_roles', panelId }, {
-            type: 'error',
-            text: res.errorText,
-          }),
-        );
-        return true;
-      }
-
-      const nextActor: MenuActor = { ...actor, roleIds: res.nextRoleIds };
-      const feedback: MenuFeedback = res.summaryText
-        ? { type: 'success', text: res.summaryText }
-        : { type: 'info', text: '你的身份组配置未发生变更。' };
-
-      await safeEditOrFollowUp(
-        interaction,
-        buildMenuMessage(ctx, guildId, nextActor, { page: 'self_roles', panelId }, feedback),
-      );
-      return true;
     },
   },
 };
@@ -300,11 +170,7 @@ export async function tryHandleConfigMenuRoleSelect(
   parts: readonly string[],
 ): Promise<boolean> {
   const actionType = parts[2];
-  if (
-    actionType !== 'admin_lvl_reward_add' &&
-    actionType !== 'admin_rp_add' &&
-    actionType !== 'admin_shop_add_role'
-  ) {
+  if (actionType !== 'admin_lvl_reward_add' && actionType !== 'admin_shop_add_role') {
     return false;
   }
 
@@ -332,76 +198,16 @@ export async function tryHandleConfigMenuRoleSelect(
     return true;
   }
 
-  if (actionType === 'admin_lvl_reward_add') {
-    if (roleId === guildId || selectedRole?.managed) {
-      return updateMenu(
-        interaction,
-        ctx,
-        guildId,
-        actor,
-        { page: 'admin_lvl_rewards' },
-        { type: 'error', text: '不能将 `@everyone` 或机器人/系统托管身份组设为升级奖励。' },
-      );
-    }
-    await interaction.showModal(buildLevelRewardAddModal(roleId));
-    return true;
-  }
-
-  const panelId = parsePositiveInt(parts[3] ?? '');
-  if (!panelId) {
-    return updateMenu(
-      interaction,
-      ctx,
-      guildId,
-      actor,
-      { page: 'admin_roles' },
-      { type: 'error', text: '无效的身份组面板编号。' },
-    );
-  }
-
   if (roleId === guildId || selectedRole?.managed) {
     return updateMenu(
       interaction,
       ctx,
       guildId,
       actor,
-      { page: 'admin_roles', panelId },
-      { type: 'error', text: '不能将 `@everyone` 或机器人/系统托管身份组添加到自助面板。' },
+      { page: 'admin_lvl_rewards' },
+      { type: 'error', text: '不能将 `@everyone` 或机器人/系统托管身份组设为升级奖励。' },
     );
   }
-
-  const data = ctx.services.rolePanel.getPanelWithOptions(guildId, panelId);
-  if (!data) {
-    return updateMenu(
-      interaction,
-      ctx,
-      guildId,
-      actor,
-      { page: 'admin_roles' },
-      { type: 'error', text: `未找到面板 **#${panelId}**。` },
-    );
-  }
-  if (data.options.length >= 25) {
-    return updateMenu(
-      interaction,
-      ctx,
-      guildId,
-      actor,
-      { page: 'admin_roles', panelId },
-      { type: 'error', text: '单个面板最多支持 25 个身份组选项。' },
-    );
-  }
-  if (data.options.some((o) => o.roleId === roleId)) {
-    return updateMenu(
-      interaction,
-      ctx,
-      guildId,
-      actor,
-      { page: 'admin_roles', panelId },
-      { type: 'error', text: `面板中已存在 <@&${roleId}>。` },
-    );
-  }
-
-  await interaction.showModal(buildAddRoleOptionModal(panelId, roleId, selectedRole?.name));
+  await interaction.showModal(buildLevelRewardAddModal(roleId));
   return true;
 }
