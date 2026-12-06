@@ -11,6 +11,7 @@ import { isMemberBotAdmin } from '../services/permissionService.js';
 import {
   inferAttachmentImageMime,
   stripBotMention,
+  type AttachmentSource,
   type ContextMentionedUser,
   type DiscordAttachmentLike,
   type RawContextMessage,
@@ -118,7 +119,25 @@ interface MessageEmbedShape {
   } | null;
 }
 
-function toAttachmentLikes(msg: Message): DiscordAttachmentLike[] {
+interface AttachmentOriginMeta {
+  source: AttachmentSource;
+  authorId: string;
+  authorName: string;
+  isBotAuthor: boolean;
+}
+
+function toAttachmentLikes(
+  msg: Message,
+  origin?: AttachmentOriginMeta,
+): DiscordAttachmentLike[] {
+  const originFields = origin
+    ? {
+        source: origin.source,
+        authorId: origin.authorId,
+        authorName: origin.authorName,
+        isBotAuthor: origin.isBotAuthor,
+      }
+    : {};
   const items: DiscordAttachmentLike[] = [...msg.attachments.values()].map((att) => ({
     url: att.url,
     proxyUrl: att.proxyURL ?? null,
@@ -127,6 +146,7 @@ function toAttachmentLikes(msg: Message): DiscordAttachmentLike[] {
     width: att.width ?? null,
     height: att.height ?? null,
     name: att.name ?? null,
+    ...originFields,
   }));
 
   if (items.some((att) => inferAttachmentImageMime(att) !== null)) {
@@ -154,6 +174,7 @@ function toAttachmentLikes(msg: Message): DiscordAttachmentLike[] {
       width: media.width ?? null,
       height: media.height ?? null,
       name,
+      ...originFields,
     };
     if (inferAttachmentImageMime(candidate) !== null) {
       items.push(candidate);
@@ -478,9 +499,22 @@ async function handleAiMessage(client: Client, message: Message, ctx: AppContext
   });
   if (!triggered) return;
 
-  const ownAttachments = toAttachmentLikes(message);
+  const ownAttachments = toAttachmentLikes(message, {
+    source: 'current_message',
+    authorId: message.author.id,
+    authorName: getMessageAuthorName(message),
+    isBotAuthor: message.author.bot,
+  });
   const ownHasImage = ownAttachments.some((att) => inferAttachmentImageMime(att) !== null);
-  const refAttachments = !ownHasImage && directRef ? toAttachmentLikes(directRef) : [];
+  const refAttachments =
+    !ownHasImage && directRef
+      ? toAttachmentLikes(directRef, {
+          source: 'replied_message',
+          authorId: directRef.author.id,
+          authorName: getMessageAuthorName(directRef),
+          isBotAuthor: directRef.author.bot,
+        })
+      : [];
   const attachments = ownHasImage
     ? ownAttachments
     : ownAttachments.length > 0

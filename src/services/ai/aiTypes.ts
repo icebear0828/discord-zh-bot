@@ -28,6 +28,8 @@ export const EMPTY_AI_REPLY_FALLBACK = '嗯？刚才没听清，能再说一遍�
 export const EMPTY_AI_MEMORY_ONLY_FALLBACK = '嗯，我记下了。';
 export const EMPTY_AI_SELFIE_ONLY_FALLBACK = '喏，刚拍好的。';
 
+export type AttachmentSource = 'current_message' | 'replied_message';
+
 export interface DiscordAttachmentLike {
   url: string;
   proxyUrl?: string | null;
@@ -36,6 +38,10 @@ export interface DiscordAttachmentLike {
   width?: number | null;
   height?: number | null;
   name?: string | null;
+  source?: AttachmentSource;
+  authorId?: string | null;
+  authorName?: string | null;
+  isBotAuthor?: boolean;
 }
 
 export interface ContextMentionedUser {

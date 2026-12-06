@@ -115,6 +115,7 @@ import type {
 
 export {
   MAX_AI_IMAGE_BYTES,
+  type AttachmentSource,
   type ContextMentionedUser,
   type DiscordAttachmentLike,
   type RawContextMessage,

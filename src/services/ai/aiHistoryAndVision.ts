@@ -24,11 +24,19 @@ import type {
   RawContextMessage,
 } from './aiTypes.js';
 import {
+  filterVisionAttachments,
   hasImageAttachmentCandidate,
-  loadImageParts,
+  isBotDrawAttachment,
+  loadImagePartsWithMeta,
+  type LoadedImagePartEntry,
 } from './aiVisionLoader.js';
 
-export { inferAttachmentImageMime, loadImageParts } from './aiVisionLoader.js';
+export {
+  inferAttachmentImageMime,
+  isBotSelfieAttachment,
+  loadImageParts,
+  shouldLoadRepliedBotSelfieImage,
+} from './aiVisionLoader.js';
 
 const SELFIE_FALLBACK_FOOTNOTE_RE = /(?:\r?\n)?\*（📷 [^\r\n]*）\*\s*$/u;
 const REAL_EPOCH_MS_FLOOR = 1_000_000_000_000;
@@ -337,21 +345,46 @@ export async function prepareReplyTurnContext(params: {
   }
 
   const vipAliases = extractVipAliases(aiCfg.userProfiles);
-  const hadImageCandidate = hasImageAttachmentCandidate(input.attachments);
-  const imageParts =
-    aiCfg.visionEnabled && input.attachments && input.attachments.length > 0
-      ? await loadImageParts(input.attachments, fetchFn)
-      : [];
-
   const trimmedUserContent = normalizeDiscordCustomEmojis(input.userContent.trim());
+  const effectiveAttachments = filterVisionAttachments(
+    input.attachments,
+    trimmedUserContent,
+    botId,
+  );
+  const hadImageCandidate = hasImageAttachmentCandidate(effectiveAttachments);
+  const loadedImageEntries: LoadedImagePartEntry[] =
+    aiCfg.visionEnabled && effectiveAttachments.length > 0
+      ? await loadImagePartsWithMeta(effectiveAttachments, fetchFn)
+      : [];
+  const imageParts = loadedImageEntries.map((entry) => entry.part);
+
+  const repliedOnlyCandidates =
+    effectiveAttachments.length > 0 &&
+    effectiveAttachments.every((att) => att.source === 'replied_message');
+  const repliedCandidatesFromBot =
+    repliedOnlyCandidates &&
+    effectiveAttachments.every((att) => Boolean(botId && att.authorId === botId));
+
   const rawUserText =
     trimmedUserContent ||
     (imageParts.length > 0
-      ? '请看看这张图片。'
+      ? repliedCandidatesFromBot
+        ? '（回复了你刚才发的图片）'
+        : repliedOnlyCandidates
+          ? '（回复了刚才的图片）'
+          : '请看看这张图片。'
       : hadImageCandidate
         ? aiCfg.visionEnabled
-          ? '（发送了一张图片，但图片体积过大或加载失败，未能读取画面）'
-          : '（发送了一张图片，当前未开启图片识图）'
+          ? repliedCandidatesFromBot
+            ? '（回复了你刚才发的图片，但图片体积过大或加载失败，未能读取画面）'
+            : repliedOnlyCandidates
+              ? '（回复了一张图片，但图片体积过大或加载失败，未能读取画面）'
+              : '（发送了一张图片，但图片体积过大或加载失败，未能读取画面）'
+          : repliedCandidatesFromBot
+            ? '（回复了你刚才发的图片，当前未开启图片识图）'
+            : repliedOnlyCandidates
+              ? '（回复了一张图片，当前未开启图片识图）'
+              : '（发送了一张图片，当前未开启图片识图）'
         : '你好');
   const sanitizeSeg = (text: string): string =>
     normalizeChatInputSegment({
@@ -495,9 +528,43 @@ export async function prepareReplyTurnContext(params: {
     ].join('\n');
   }
 
+  let imageProvenanceHint = '';
+  const repliedLoadedEntries = loadedImageEntries.filter(
+    (entry) => entry.attachment.source === 'replied_message',
+  );
+  if (repliedLoadedEntries.length > 0) {
+    const allFromSelfBot = repliedLoadedEntries.every(
+      (entry) => Boolean(botId && entry.attachment.authorId === botId),
+    );
+    if (allFromSelfBot) {
+      const allFromDrawCard = repliedLoadedEntries.every((entry) =>
+        isBotDrawAttachment(entry.attachment, botId),
+      );
+      imageProvenanceHint = allFromDrawCard
+        ? '\n（附图来源：下方图片来自被回复消息中你之前生成的绘图结果，并非当前发言人本轮新上传的图。）'
+        : '\n（附图来源：下方图片是你自己在被回复的那条消息里发出的，不是当前发言人发的；请站在「这是我发出去的图」的视角自然接话，切勿误认为对方发了这张图。）';
+    } else if (
+      repliedLoadedEntries.every((entry) => entry.attachment.authorId === input.userId)
+    ) {
+      imageProvenanceHint = '\n（附图来源：下方图片来自当前发言人之前发出的被回复消息。）';
+    } else {
+      const firstReplied = repliedLoadedEntries[0]!.attachment;
+      const refAuthorId = firstReplied.authorId ?? input.replyToAuthorId;
+      const rawRefName =
+        firstReplied.authorName?.trim() || input.replyToAuthorName?.trim() || '群友';
+      const refAuthorBase = normalizeName(rawRefName);
+      const refAuthorLabel = formatSpeakerLabel({
+        displayName: refAuthorBase,
+        profile: refAuthorId ? profileByUserId.get(refAuthorId) : undefined,
+        vipAliases,
+      });
+      imageProvenanceHint = `\n（附图来源：下方图片来自被回复的「${refAuthorLabel}」发出的原消息，不是当前发言人新发的。）`;
+    }
+  }
+
   const userMessageContent: string | LlmContentPart[] =
     imageParts.length > 0
-      ? [{ type: 'text', text: formattedText }, ...imageParts]
+      ? [{ type: 'text', text: `${formattedText}${imageProvenanceHint}` }, ...imageParts]
       : formattedText;
 
   const mentionParticipants: MentionParticipant[] = [...participantNamesById.entries()].map(
