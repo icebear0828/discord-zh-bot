@@ -56,21 +56,6 @@ export {
   PROP_CATALOG,
   PROP_KEYS,
   type BombPayout,
-  type BuyPropResult,
-  type CancelRouletteResult,
-  type ClearBountyResult,
-  type CreateBombResult,
-  type CreateRouletteResult,
-  type GuessBombResult,
-  type JoinRouletteResult,
-  type LeaveRouletteResult,
-  type PlaceBountyResult,
-  type PropDefinition,
-  type PullTriggerResult,
-  type StartRouletteResult,
-  type TimedOutRouletteUpdate,
-  type UseCursePropResult,
-  type UseSelfPropResult,
 } from './chaos/chaosCatalogAndTypes.js';
 
 export class ChaosService {
@@ -102,10 +87,6 @@ export class ChaosService {
 
   hasProp(guildId: string, userId: string, propKey: PropKey): boolean {
     return this.chaosRepo.getPropQuantity(guildId, userId, propKey) > 0;
-  }
-
-  consumeProp(guildId: string, userId: string, propKey: PropKey): boolean {
-    return this.chaosRepo.consumeProp(guildId, userId, propKey);
   }
 
   reserveProp(guildId: string, userId: string, propKey: PropKey): boolean {

@@ -3,8 +3,6 @@ import {
   DEFAULT_AI_SELFIE_CONFIG,
   DEFAULT_CUSTOM_OC_CONFIG,
   VALID_OC_PRESET_ID_RE,
-  type AiCustomOcConfig,
-  type AiOcPresetKey,
   type AiSelfieConfig,
   type OcSelfieFraming,
   type OcSelfieStyle,
@@ -12,45 +10,17 @@ import {
 import { isRecord } from '../../../utils/common.js';
 import type { NaiCharCaption } from '../../imageClient.js';
 import { sanitizeTagSegment, splitTopLevelTags } from '../../imagePromptProcessor.js';
-import {
-  OC_CAMERA_ANGLE_TAGS,
-  type OcCameraAngle,
-  type OcPoseCluster,
-  type OcPosePreset,
-  type OcPoseTier,
-} from '../../ocPoseCatalog.js';
-import {
-  EXPLICIT_DUO_INTENT_RE,
-  EXPLICIT_FULL_NUDE_REQUEST_RE,
-  EXPLICIT_NUDITY_OUTFIT_TAG_RE,
-  EXPLICIT_TAG_FILTER_RE,
-  EXPLICIT_USER_NSFW_RE,
-  SPICY_POSE_HINT_RE,
-  USER_UNDRESS_INTENT_RE,
-  YURI_DUO_RE,
-} from './selfieLexicon.js';
+import type { OcCameraAngle, OcPoseCluster, OcPosePreset } from '../../ocPoseCatalog.js';
+import { EXPLICIT_FULL_NUDE_REQUEST_RE } from './selfieLexicon.js';
 
 export {
   DEFAULT_AI_SELFIE_CONFIG,
   DEFAULT_CUSTOM_OC_CONFIG,
-  EXPLICIT_DUO_INTENT_RE,
   EXPLICIT_FULL_NUDE_REQUEST_RE,
-  EXPLICIT_NUDITY_OUTFIT_TAG_RE,
-  EXPLICIT_TAG_FILTER_RE,
-  EXPLICIT_USER_NSFW_RE,
   isRecord,
-  OC_CAMERA_ANGLE_TAGS,
-  SPICY_POSE_HINT_RE,
-  USER_UNDRESS_INTENT_RE,
   VALID_OC_PRESET_ID_RE,
-  YURI_DUO_RE,
-  type AiCustomOcConfig,
-  type AiOcPresetKey,
   type AiSelfieConfig,
-  type OcCameraAngle,
-  type OcPoseCluster,
   type OcPosePreset,
-  type OcPoseTier,
   type OcSelfieFraming,
   type OcSelfieStyle,
 };
@@ -132,7 +102,7 @@ export interface CompiledOcSelfiePrompt {
 }
 
 // Shared core components for NovelAI V5 Undesired Content (UC) presets
-export const V5_SOLO_UC_CORE = {
+const V5_SOLO_UC_CORE = {
   heavyHands:
     'extra fingers, extra toes, extra digits, fewer digits, fused fingers, mutated hands, poorly drawn hands, claw',
   heavyRender: 'deformed, 3d, realistic, photorealistic',

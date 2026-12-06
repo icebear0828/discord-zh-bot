@@ -13,13 +13,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { requireModuleEnabled } from '../../src/commands/guards.js';
 import { MODULE_LABEL_MAP } from '../../src/config/defaults.js';
 import { MONITOR_RETENTION_MS } from '../../src/config/economyConstants.js';
+import { runGamesTick } from '../../src/events/timers/gamesSettlementTimer.js';
 import {
-  runGamesTick,
   runGiveawayTick,
   runMonitorPruneTick,
-  runRedPacketTick,
   runVoiceXpTick,
-} from '../../src/events/ready.js';
+} from '../../src/events/timers/voiceAndGiveawayTimers.js';
+import { runRedPacketTick } from '../../src/events/timers/redPacketAndLoanTimers.js';
 import {
   checkModuleDisabled,
   deferModalForWrite,

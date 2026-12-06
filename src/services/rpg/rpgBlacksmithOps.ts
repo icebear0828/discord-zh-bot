@@ -21,23 +21,23 @@ import {
   type RpgOpsContext,
 } from './rpgTypesAndConfig.js';
 
-export type EquipItemResult =
+type EquipItemResult =
   | { ok: true; item: RpgItem; unequippedItem: RpgItem | null; stats: CombatStats }
   | { ok: false; reason: 'not_found' | 'already_equipped' };
 
-export type UnequipItemResult =
+type UnequipItemResult =
   | { ok: true; item: RpgItem; stats: CombatStats }
   | { ok: false; reason: 'not_found' | 'not_equipped' };
 
-export type EnhanceItemResult =
+type EnhanceItemResult =
   | { ok: true; success: boolean; item: RpgItem; cost: number; balance: number; successRate: number }
   | { ok: false; reason: 'not_found' | 'max_enhance_level' | 'insufficient_funds'; cost?: number };
 
-export type ToggleItemLockResult =
+type ToggleItemLockResult =
   | { ok: true; item: RpgItem; locked: boolean }
   | { ok: false; reason: 'not_found' };
 
-export type ReforgeItemAffixesResult =
+type ReforgeItemAffixesResult =
   | {
       ok: true;
       item: RpgItem;
@@ -61,7 +61,7 @@ export type ReforgeItemAffixesResult =
       currentDust?: number;
     };
 
-export type SalvageItemResult =
+type SalvageItemResult =
   | {
       ok: true;
       salvagedItem: RpgItem;
@@ -72,17 +72,17 @@ export type SalvageItemResult =
     }
   | { ok: false; reason: 'not_found' | 'item_equipped' | 'item_locked' };
 
-export interface EquipBestGearChange {
+interface EquipBestGearChange {
   slot: RpgItemSlot;
   item: RpgItem;
   previousItem?: RpgItem;
 }
 
-export type EquipBestGearResult =
+type EquipBestGearResult =
   | { ok: true; changed: EquipBestGearChange[]; unchangedCount: number; stats: RpgCombatStats }
   | { ok: false; reason: 'no_items' };
 
-export type BulkSalvageItemsResult =
+type BulkSalvageItemsResult =
   | {
       ok: true;
       salvagedCount: number;

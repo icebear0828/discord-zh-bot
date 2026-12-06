@@ -1,4 +1,4 @@
-export interface WelcomeTemplateVars {
+interface WelcomeTemplateVars {
   user: string;
   username: string;
   server: string;

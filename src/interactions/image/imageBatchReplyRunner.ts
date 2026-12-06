@@ -32,7 +32,7 @@ import {
   readOptionalModalField,
 } from '../menuHelpers.js';
 
-export interface ImageBatchReplyTarget {
+interface ImageBatchReplyTarget {
   editReply(options: InteractionEditReplyOptions): Promise<unknown>;
   followUp?: (options: InteractionReplyOptions) => Promise<unknown>;
 }
@@ -194,26 +194,26 @@ export function parseModalStrengthAndNoise(
   };
 }
 
-export interface EmbedImageLike {
+interface EmbedImageLike {
   url?: string | null;
   proxyURL?: string | null;
   proxy_url?: string | null;
   content_type?: string | null;
 }
 
-export interface MessageEmbedLike {
+interface MessageEmbedLike {
   image?: EmbedImageLike | null;
   data?: {
     image?: EmbedImageLike | null;
   } | null;
 }
 
-export interface MessageAttachmentCollectionLike {
+interface MessageAttachmentCollectionLike {
   first?: () => InitAttachmentLike | null | undefined;
   values?: () => IterableIterator<InitAttachmentLike>;
 }
 
-export interface InitSourceMessageLike {
+interface InitSourceMessageLike {
   attachments?: MessageAttachmentCollectionLike | null;
   embeds?: ReadonlyArray<MessageEmbedLike> | null;
 }

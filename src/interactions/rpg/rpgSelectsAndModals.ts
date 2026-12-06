@@ -15,11 +15,11 @@ import {
 import { createErrorEmbed } from '../../ui/embeds.js';
 import {
   buildRpgDuelBetModal,
-  buildRpgGearView,
-  buildRpgHomeView,
   buildRpgPublicDuelCard,
   buildRpgPvpView,
-} from '../../ui/rpgMenuBuilder.js';
+} from '../../ui/rpg/rpgPvpViews.js';
+import { buildRpgGearView } from '../../ui/rpg/rpgGearView.js';
+import { buildRpgHomeView } from '../../ui/rpg/rpgHomeAndClassViews.js';
 import {
   getActor,
   parseIntInRange,

@@ -12,7 +12,9 @@ import { img2imgCommand } from '../../src/commands/ai/img2img.js';
 import { IMAGE_MODEL_V5_FULL } from '../../src/config/defaults.js';
 import { runMigrations } from '../../src/db/migrations.js';
 import { ImageRepo } from '../../src/db/repositories/imageRepo.js';
-import { handleImageStringSelect } from '../../src/interactions/imageHandler.js';
+import {
+  handleImageStringSelect,
+} from '../../src/interactions/image/imageUserButtonsAndSelects.js';
 import type { ImageClient, ImageGenerateRequest } from '../../src/services/imageClient.js';
 import {
   applyNaiStylePresetToPrompt,

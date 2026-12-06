@@ -1,8 +1,4 @@
-import {
-  isValidNaiStylePresetId,
-  NAI_STYLE_PRESET_IDS,
-  type NaiStylePresetId,
-} from '../../types/domainTypes.js';
+import { isValidNaiStylePresetId, type NaiStylePresetId } from '../../types/domainTypes.js';
 import {
   hasMultiCharacterOrViewCue,
   mergeNegativePrompts,
@@ -10,9 +6,9 @@ import {
   stripTermsFromNegative,
 } from './prompt/naiPromptMerger.js';
 
-export { isValidNaiStylePresetId, NAI_STYLE_PRESET_IDS, type NaiStylePresetId };
+export { isValidNaiStylePresetId, type NaiStylePresetId };
 
-export interface NaiStylePresetChoice {
+interface NaiStylePresetChoice {
   readonly id: NaiStylePresetId;
   readonly shortLabel: string;
   readonly selectLabel: string;
@@ -245,7 +241,7 @@ const EXPLICIT_SCENE_PROMPT_RE =
 
 const EXISTING_ARTIST_TAG_RE = /\bartist\s*:/i;
 
-export interface NaiSceneTraits {
+interface NaiSceneTraits {
   hasExplicitLight: boolean;
   hasExplicitScene: boolean;
   isHardcoreExplicit: boolean;

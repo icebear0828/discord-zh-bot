@@ -159,7 +159,7 @@ export function hasExplicitSelfieRequest(
   return false;
 }
 
-export function didAssistantRefuseAllPhoto(replyText: string): boolean {
+function didAssistantRefuseAllPhoto(replyText: string): boolean {
   const trimmed = replyText.trim();
   if (!trimmed) return false;
   if (
@@ -171,7 +171,7 @@ export function didAssistantRefuseAllPhoto(replyText: string): boolean {
   return FULL_PHOTO_REFUSAL_RE.test(trimmed);
 }
 
-export function didAssistantRefuseDuo(replyText: string): boolean {
+function didAssistantRefuseDuo(replyText: string): boolean {
   const trimmed = replyText.trim();
   if (!trimmed) return false;
   return DUO_REFUSAL_RE.test(trimmed);

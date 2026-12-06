@@ -22,7 +22,7 @@ export interface SocialPetOpsDeps {
   creditLoanService?: CreditLoanService;
 }
 
-export interface PetSpecies {
+interface PetSpecies {
   key: string;
   name: string;
   emoji: string;

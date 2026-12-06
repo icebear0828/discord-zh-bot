@@ -11,7 +11,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { aiCommand } from '../../src/commands/ai/ai.js';
 import type { AppContext } from '../../src/core/context.js';
-import { AiPackStore } from '../../src/services/aiPackStore.js';
+import { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
 import { LlmClient } from '../../src/services/llmClient.js';
 import { createTestCtx } from '../helpers/testContext.js';
 

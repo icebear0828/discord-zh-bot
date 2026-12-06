@@ -9,7 +9,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AppContext } from '../../src/core/context.js';
 import { tryHandleAiMenuButton } from '../../src/interactions/aiMenu/aiButtons.js';
 import { tryHandleAiMenuStringSelect } from '../../src/interactions/aiMenu/aiStringSelects.js';
-import type { AiOcProfile, AiSelfieConfig, OcOutfitPreset } from '../../src/services/aiOcSelfie.js';
+import type {
+  AiOcProfile,
+  AiSelfieConfig,
+  OcOutfitPreset,
+} from '../../src/services/ai/selfie/selfieTypesAndDefaults.js';
 import { buildAdminAiView } from '../../src/ui/aiAdminMenuBuilder.js';
 import type { BuiltMenuMessage, MenuActor } from '../../src/ui/menuShared.js';
 import { createTestCtx } from '../helpers/testContext.js';

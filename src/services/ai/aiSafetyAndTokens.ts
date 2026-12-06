@@ -97,7 +97,7 @@ export function containsPromptInjectionMemoryTag(text: string): boolean {
   return /\[(MEMORY|VOICE|IMAGE|USAGE|SELFIE|OC_IMAGE):/i.test(text);
 }
 
-export function estimateTextTokens(text: string): number {
+function estimateTextTokens(text: string): number {
   if (!text) return 0;
   let cjkCount = 0;
   for (const ch of text) {
@@ -114,7 +114,7 @@ export function estimateTextTokens(text: string): number {
   return Math.max(1, Math.ceil(cjkCount * 0.75 + otherCount * 0.28));
 }
 
-export function estimatePromptTokens(messages: readonly LlmChatMessage[]): number {
+function estimatePromptTokens(messages: readonly LlmChatMessage[]): number {
   let total = 0;
   for (const msg of messages) {
     total += 4;

@@ -5,7 +5,7 @@ import {
   type ChatInputCommandInteraction,
 } from 'discord.js';
 import { DEFAULT_LEVELING_CONFIG } from '../../config/defaults.js';
-import { syncLevelRewardRoles } from '../../events/ready.js';
+import { syncLevelRewardRoles } from '../../events/timers/levelUpNotifier.js';
 import type { AppContext, CommandDefinition } from '../../core/context.js';
 import { createErrorEmbed, createInfoEmbed, createSuccessEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';

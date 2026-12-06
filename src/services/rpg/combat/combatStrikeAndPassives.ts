@@ -5,7 +5,7 @@ import {
   type StrikeOptions,
 } from './combatTypes.js';
 
-export function getEffectiveAtk(unit: BattleUnitState): number {
+function getEffectiveAtk(unit: BattleUnitState): number {
   return Math.max(1, unit.baseAtk + unit.stolenAtk - unit.lostAtk);
 }
 

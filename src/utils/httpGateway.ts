@@ -1,6 +1,6 @@
 import { sleep } from './common.js';
 
-export interface GatewayRetryOptions {
+interface GatewayRetryOptions {
   readonly maxRetries: number;
   readonly maxRateLimitRetries?: number;
   readonly retryDelaysMs: readonly number[];
@@ -9,7 +9,7 @@ export interface GatewayRetryOptions {
   readonly nowFn?: () => number;
 }
 
-export interface GatewayAttemptContext {
+interface GatewayAttemptContext {
   readonly attempt: number;
   readonly remainingWallMs: number | undefined;
 }

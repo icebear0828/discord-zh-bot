@@ -11,8 +11,6 @@ import {
   rollRandomAffixes,
   RPG_AFFIX_KINDS,
   RPG_LEGENDARY_EFFECTS,
-  type AffixMeta,
-  type LegendaryEffectMeta,
   type RpgAffix,
   type RpgAffixKind,
   type RpgLegendaryEffect,
@@ -30,14 +28,12 @@ export {
   rollRandomAffixes,
   RPG_AFFIX_KINDS,
   RPG_LEGENDARY_EFFECTS,
-  type AffixMeta,
-  type LegendaryEffectMeta,
   type RpgAffix,
   type RpgAffixKind,
   type RpgLegendaryEffect,
 };
 
-export function formatBpPercent(valueBp: number): string {
+function formatBpPercent(valueBp: number): string {
   const pct = Math.max(0, valueBp) / 100;
   if (Number.isInteger(pct)) {
     return `${pct}%`;
@@ -150,18 +146,6 @@ export function createEmptyAffixBonuses(): AggregatedAffixBonuses {
   };
 }
 
-export const EMPTY_AFFIX_BONUSES: Readonly<AggregatedAffixBonuses> = Object.freeze({
-  lifestealBp: 0,
-  comboBp: 0,
-  thornsBp: 0,
-  critDmgBp: 0,
-  armorPenBp: 0,
-  dodgeBp: 0,
-  dmgReduceBp: 0,
-  greedBp: 0,
-  legendaryEffects: [],
-});
-
 function resolveItemAffixes(item: AffixBearingItem): readonly RpgAffix[] {
   if (item.affixes && Array.isArray(item.affixes)) {
     return item.affixes;
@@ -232,7 +216,7 @@ export function aggregateEquippedAffixes(
   return totals;
 }
 
-export interface ScorableRpgItem extends AffixBearingItem {
+interface ScorableRpgItem extends AffixBearingItem {
   rarity: RpgItemRarity;
   baseHp: number;
   baseAtk: number;

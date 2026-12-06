@@ -4,12 +4,9 @@ import type {
   RpgRaid,
   RpgRaidPayout,
 } from '../../db/repositories/rpgRepo.js';
-import {
-  buildCoopRaidBossCombatant,
-  simulateCoopRaidBattle,
-  type CoopPartyMemberInput,
-  type CoopRaidBattleReport,
-} from '../rpgCombatEngine.js';
+import { buildCoopRaidBossCombatant } from './combat/combatSnapshots.js';
+import { simulateCoopRaidBattle } from './combat/coopRaidSim.js';
+import type { CoopPartyMemberInput, CoopRaidBattleReport } from './combat/combatTypes.js';
 import {
   buildFallbackGuardianMercenary,
   generateTierItem,
@@ -27,7 +24,7 @@ import {
   type RpgOpsContext,
 } from './rpgTypesAndConfig.js';
 
-export type StartCoopRaidResult =
+type StartCoopRaidResult =
   | { ok: true; raid: RpgRaid; character: RpgCharacter; ticketsRemaining: number }
   | {
       ok: false;
@@ -36,7 +33,7 @@ export type StartCoopRaidResult =
       raid?: RpgRaid;
     };
 
-export type JoinCoopRaidResult =
+type JoinCoopRaidResult =
   | { ok: true; raid: RpgRaid; character: RpgCharacter }
   | {
       ok: false;
@@ -48,7 +45,7 @@ export type JoinCoopRaidResult =
         | 'no_class_selected';
     };
 
-export type LaunchCoopRaidResult =
+type LaunchCoopRaidResult =
   | {
       ok: true;
       raid: RpgRaid;

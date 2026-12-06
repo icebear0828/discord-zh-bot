@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 
-export const RPG_SCHEMA_SQL = `
+const RPG_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS rpg_characters (
   guild_id TEXT NOT NULL,
   user_id TEXT NOT NULL,

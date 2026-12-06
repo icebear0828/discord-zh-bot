@@ -5,7 +5,7 @@ import {
   rollLegendaryEffect,
   rollRandomAffixes,
 } from '../rpgAffixes.js';
-import type { CoopPartyMemberInput } from '../rpgCombatEngine.js';
+import type { CoopPartyMemberInput } from './combat/combatTypes.js';
 import { RPG_CLASS_MAP, RPG_TIERS } from './rpgCatalogClassesAndTiers.js';
 import {
   clampUnit,
@@ -31,7 +31,7 @@ export const RARITY_META: Record<RpgItemRarity, { label: string; emoji: string }
   legendary: { label: '传说', emoji: '🟠' },
 };
 
-export const RARITY_STAT_MULT: Record<RpgItemRarity, number> = {
+const RARITY_STAT_MULT: Record<RpgItemRarity, number> = {
   common: 1.0,
   uncommon: 1.35,
   rare: 1.8,
@@ -114,7 +114,7 @@ const ITEM_NAMES: Record<RpgItemSlot, Record<RpgItemRarity, readonly string[]>> 
   },
 };
 
-export function rollItemRarity(
+function rollItemRarity(
   tier: number,
   source: RpgLootSource,
   rng: () => number,

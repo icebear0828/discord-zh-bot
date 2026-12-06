@@ -29,7 +29,7 @@ import {
   executeSettlePrediction,
 } from './sharedActions/gamesAndDuelActions.js';
 
-export function buildPredictionBetModal(
+function buildPredictionBetModal(
   customId: string,
   optionLabel: string,
   currencyName = '星币',

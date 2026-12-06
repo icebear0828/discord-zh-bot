@@ -9,39 +9,41 @@ import {
 } from 'discord.js';
 import type { AppContext } from '../core/context.js';
 import { buildMenuMessage } from '../ui/menuBuilder.js';
+import { tryHandleAiMenuButton } from './aiMenu/aiButtons.js';
+import { tryHandleAiMenuModal } from './aiMenu/aiModalSubmits.js';
+import { tryHandleAiMenuStringSelect } from './aiMenu/aiStringSelects.js';
 import {
-  tryHandleAiMenuButton,
-  tryHandleAiMenuModal,
-  tryHandleAiMenuStringSelect,
+  tryHandleAiMenuChannelSelect,
   tryHandleAiMenuUserSelect,
-} from './aiMenuHandler.js';
+} from './aiMenu/aiChannelAndUserSelects.js';
+import { tryHandleConfigMenuButton } from './configMenu/configButtons.js';
+import { tryHandleConfigMenuModal } from './configMenu/configModalSubmits.js';
 import {
-  tryHandleConfigMenuButton,
-  tryHandleConfigMenuModal,
+  tryHandleConfigMenuChannelSelect,
+  tryHandleConfigMenuRoleSelect,
   tryHandleConfigMenuStringSelect,
-} from './configMenuHandler.js';
+} from './configMenu/configSelects.js';
 import {
   tryHandleGamesMenuButton,
   tryHandleGamesMenuModal,
+} from './gamesMenu/gamesMenuDispatch.js';
+import {
   tryHandleGamesMenuStringSelect,
   tryHandleGamesMenuUserSelect,
-} from './gamesMenuHandler.js';
+} from './gamesMenu/gamesStringAndUserSelects.js';
 import {
   tryHandleAdminImageButton,
+  tryHandleAdminImageChannelSelect,
   tryHandleAdminImageModal,
   tryHandleAdminImageStringSelect,
-} from './imageHandler.js';
+} from './image/imageAdminHandlers.js';
 import { resolveActor } from './menuHelpers.js';
 import { tryHandleAdminQuickButton } from './menu/handlers/adminQuickButtons.js';
 import { tryHandleEconomyBankRobButton } from './menu/handlers/economyBankRobButtons.js';
 import { tryHandleAdminAndMiscModal } from './menu/handlers/menuAdminAndMiscModals.js';
 import { tryHandleEconomyModal } from './menu/handlers/menuEconomyModals.js';
 import { tryHandleMenuStringSelect } from './menu/handlers/menuStringSelects.js';
-import {
-  dispatchMenuChannelSelect,
-  dispatchMenuRoleSelect,
-  tryHandleMenuUserSelect,
-} from './menu/handlers/menuUserRoleChannelSelects.js';
+import { tryHandleMenuUserSelect } from './menu/handlers/menuUserRoleChannelSelects.js';
 import { tryHandleShopBagSocialRankButton } from './menu/handlers/shopBagSocialRankButtons.js';
 import { tryHandleSoloGameButton } from './menu/handlers/soloGameButtons.js';
 import { chainMenuHandlers, splitCustomId } from './menu/subRouter.js';
@@ -156,7 +158,7 @@ export async function handleMenuRoleSelect(
   const guildId = interaction.guildId;
   const actor = await resolveActor(interaction, ctx, guildId);
   const { parts } = splitCustomId(interaction.customId);
-  await dispatchMenuRoleSelect(interaction, ctx, guildId, actor, parts);
+  await tryHandleConfigMenuRoleSelect(interaction, ctx, guildId, actor, parts);
 }
 
 export async function handleMenuChannelSelect(
@@ -167,5 +169,9 @@ export async function handleMenuChannelSelect(
   const guildId = interaction.guildId;
   const actor = await resolveActor(interaction, ctx, guildId);
   const { parts } = splitCustomId(interaction.customId);
-  await dispatchMenuChannelSelect(interaction, ctx, guildId, actor, parts);
+  await chainMenuHandlers([
+    () => tryHandleConfigMenuChannelSelect(interaction, ctx, guildId, actor, parts),
+    () => tryHandleAiMenuChannelSelect(interaction, ctx, guildId, actor, parts),
+    () => tryHandleAdminImageChannelSelect(interaction, ctx, guildId, actor),
+  ]);
 }

@@ -100,24 +100,6 @@ export class RpgCharacterQueries {
       );
   }
 
-  listUnbackfilledCharacters(): RpgCharacter[] {
-    const rows = this.db
-      .prepare(
-        'SELECT * FROM rpg_characters WHERE class_selected = 1 AND dust_backfilled = 0 ORDER BY guild_id ASC, user_id ASC',
-      )
-      .all() as RpgCharacterSqlRow[];
-    return rows.map(mapCharacter);
-  }
-
-  backfillCharacterDust(guildId: string, userId: string, dustToAdd: number): boolean {
-    const res = this.db
-      .prepare(
-        'UPDATE rpg_characters SET arcane_dust = arcane_dust + ?, dust_backfilled = 1 WHERE guild_id = ? AND user_id = ? AND dust_backfilled = 0',
-      )
-      .run(Math.max(0, Math.floor(dustToAdd)), guildId, userId);
-    return res.changes > 0;
-  }
-
   addArcaneDust(guildId: string, userId: string, delta: number): number {
     const clean = Math.max(0, Math.floor(delta));
     if (clean > 0) {

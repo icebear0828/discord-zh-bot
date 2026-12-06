@@ -14,7 +14,7 @@ import {
   clearNicknameRevertCooldownForTest,
   handleGuildMemberUpdate,
 } from '../../src/events/guildMemberUpdate.js';
-import { runGamesTick } from '../../src/events/ready.js';
+import { runGamesTick } from '../../src/events/timers/gamesSettlementTimer.js';
 import { routeInteraction } from '../../src/interactions/router.js';
 import { ROULETTE_1V1_TURN_TTL_MS } from '../../src/services/duelArenaService.js';
 import {

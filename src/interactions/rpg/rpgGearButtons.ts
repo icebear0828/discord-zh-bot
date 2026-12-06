@@ -1,11 +1,8 @@
 import { formatAffixList, formatAffixTag } from '../../services/rpgAffixes.js';
 import { RARITY_META } from '../../services/rpgService.js';
 import type { MenuActor, MenuFeedback } from '../../ui/menuShared.js';
-import {
-  RPG_SLOT_META,
-  buildRpgGearView,
-  formatRpgItemDisplay,
-} from '../../ui/rpgMenuBuilder.js';
+import { RPG_SLOT_META, formatRpgItemDisplay } from '../../ui/rpg/rpgFormatters.js';
+import { buildRpgGearView } from '../../ui/rpg/rpgGearView.js';
 import { parsePositiveInt } from '../menuHelpers.js';
 import { dispatchByAction } from '../menu/subRouter.js';
 import { parseLockAffixArg, type RpgButtonContext } from './rpgInteractionHelpers.js';

@@ -8,7 +8,7 @@ import {
   IMAGE_MODEL_V45_FULL,
 } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
-import { listOcOutfits } from '../../services/aiOcSelfie.js';
+import { listOcOutfits } from '../../services/ai/selfie/selfieOutfitsAndOotd.js';
 import { cloneDefaultAiRegexRules } from '../../services/aiRegex.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import type { MenuActor } from '../../ui/menuShared.js';

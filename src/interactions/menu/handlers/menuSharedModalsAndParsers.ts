@@ -71,7 +71,7 @@ export interface ActionWithHighlight {
   highlight?: MessageCreateOptions;
 }
 
-export const VALID_SOCIAL_ACTIONS: ReadonlySet<string> = new Set([
+const VALID_SOCIAL_ACTIONS: ReadonlySet<string> = new Set([
   'pat',
   'hug',
   'cuddle',

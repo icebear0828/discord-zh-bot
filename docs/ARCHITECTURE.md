@@ -53,8 +53,8 @@ flowchart LR
 - **`src/interactions/`**：
   - `router.ts`：统一路由全部交互类型（Command / Button / StringSelect / UserSelect / RoleSelect / ChannelSelect / Modal），记录耗时与错误遥测至 `interaction_logs`，并做友好错误码翻译（`50013` / `50001` / `10008` / `50027` / `10062` / `50035`）。
   - `menuHelpers.ts`：统一 Actor 解析、管理员/超管鉴权、参数解析、Modal 回写与公开广播工具。
-  - 模块化处理器子目录：`menu/`（含 `menu/handlers/` 与 `menu/subRouter.ts`）、`configMenu/`、`gamesMenu/`、`aiMenu/`、`image/`、`duelArena/`、`rpg/`，及各领域 `*Handler.ts`。
-- **`src/ui/`**：`embeds.ts`、`localization.ts`、`menuShared.ts`、`soloFormatters.ts` 与各业务视图构建器，大型视图拆分于 `ui/menu/` 与 `ui/rpg/`。
+  - 模块化处理器子目录：`menu/`（含 `menu/handlers/` 与 `menu/subRouter.ts`）、`sharedActions/`、`configMenu/`、`gamesMenu/`、`aiMenu/`、`image/`、`duelArena/`、`rpg/`，及各领域 `*Handler.ts`（`router.ts` 与 `menuHandler.ts` 直接分发至具体子模块，无外层空转发 Barrel）。
+- **`src/ui/`**：`embeds.ts`、`localization.ts`、`menuShared.ts`、`soloFormatters.ts` 与各业务视图构建器，大型视图拆分于 `ui/menu/`、`ui/adminConfig/` 与 `ui/rpg/`。
 - **`src/commands/`**：`registry.ts` 汇总全部 **33 个斜杠指令**，`guards.ts` 提供公会/模块/管理员鉴权守卫；子命令密集域拆分为 `commands/ai/subcommands/` 与 `commands/economy/shop/`。
 - **`src/events/`**：`ready.ts`、`messageCreate.ts`、`guildMemberAdd.ts`、`guildMemberRemove.ts`、`inviteEvents.ts`、`interactionCreate.ts`，后台定时任务与升级通知拆分为 `events/timers/`。
 - **`scripts/`**：
@@ -114,8 +114,6 @@ flowchart LR
 | `ch` | Button / Modal | 公开俄罗斯轮盘与数字炸弹抢猜 |
 | `ev` | Button / StringSelect / Modal | 吃瓜开盘下注/结算、天降宝箱与世界 Boss 攻击 |
 | `sp` | Button | CP 求婚/结拜仪式与宠物斗兽场应战 |
-| `lb` | Button / StringSelect | 公开互动排行榜翻页与切榜 |
-| `bj` | Button | `/二十一点` 独立牌局按钮 |
 | `help` | StringSelect | `/帮助` 分类下拉菜单（唯一允许 DM 交互） |
 | `ticket` | Button / Modal | 工单面板开单与两步确认关单 |
 | `giveaway` | Button | 定时抽奖参与/退出 |

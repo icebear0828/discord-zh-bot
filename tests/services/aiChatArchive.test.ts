@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDatabase } from '../../src/db/database.js';
 import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
-import { AiPackStore } from '../../src/services/aiPackStore.js';
+import { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
 import { stripCotBlocks } from '../../src/services/aiCompiler.js';
 import * as aiServiceFacade from '../../src/services/aiService.js';
 import { AiService } from '../../src/services/aiService.js';

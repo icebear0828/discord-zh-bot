@@ -1,5 +1,4 @@
 import type Database from 'better-sqlite3';
-import { MAX_COIN_AMOUNT } from '../../config/economyConstants.js';
 import type { ChaosRepo } from '../../db/repositories/chaosRepo.js';
 import type { DuelChallengeRecord, DuelRepo } from '../../db/repositories/duelRepo.js';
 import type { ProfileRepo } from '../../db/repositories/profileRepo.js';
@@ -9,8 +8,6 @@ import type {
   RedPacketRepo,
 } from '../../db/repositories/redPacketRepo.js';
 import type { CreditLoanService } from '../creditLoanService.js';
-
-export { MAX_COIN_AMOUNT };
 
 export interface MultiplayerDeps {
   db: Database.Database;

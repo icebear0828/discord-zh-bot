@@ -22,7 +22,7 @@ import { ShopRepo } from '../../src/db/repositories/shopRepo.js';
 import { SocialPetRepo } from '../../src/db/repositories/socialPetRepo.js';
 import { TicketRepo } from '../../src/db/repositories/ticketRepo.js';
 import { WorldEventRepo } from '../../src/db/repositories/worldEventRepo.js';
-import type { AiPackStore } from '../../src/services/aiPackStore.js';
+import type { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
 import { AiService } from '../../src/services/aiService.js';
 import { BlackjackManager } from '../../src/services/blackjackService.js';
 import { ChaosService } from '../../src/services/chaosService.js';

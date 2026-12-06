@@ -4,14 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export interface BuildInfo {
+interface BuildInfo {
   readonly commitShort: string;
   readonly commitFull: string;
   readonly builtAt: string;
   readonly ocPresetsHash: string | null;
 }
 
-export interface ResolveBuildInfoOptions {
+interface ResolveBuildInfoOptions {
   readonly buildInfoPath?: string;
   readonly ocPresetsPath?: string;
   readonly repoDir?: string;

@@ -4,8 +4,11 @@ import { createDatabase } from '../../src/db/database.js';
 import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import { ImageRepo } from '../../src/db/repositories/imageRepo.js';
-import { listOcOutfits, type CompiledOcSelfiePrompt } from '../../src/services/aiOcSelfie.js';
-import { AiPackStore } from '../../src/services/aiPackStore.js';
+import { listOcOutfits } from '../../src/services/ai/selfie/selfieOutfitsAndOotd.js';
+import type {
+  CompiledOcSelfiePrompt,
+} from '../../src/services/ai/selfie/selfieTypesAndDefaults.js';
+import { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
 import { AiService } from '../../src/services/aiService.js';
 import { ImageClient } from '../../src/services/imageClient.js';
 import { DefaultImagePromptProcessor } from '../../src/services/imagePromptProcessor.js';

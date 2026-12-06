@@ -2,11 +2,8 @@ import { MessageFlags } from 'discord.js';
 import { GUARD_ELIXIR_PRICE, PROMO_PILL_PRICE } from '../../services/rpgService.js';
 import { createErrorEmbed } from '../../ui/embeds.js';
 import type { MenuActor } from '../../ui/menuShared.js';
-import {
-  buildPublicTrialCard,
-  buildRpgHomeView,
-  buildRpgTrialView,
-} from '../../ui/rpgMenuBuilder.js';
+import { buildPublicTrialCard, buildRpgTrialView } from '../../ui/rpg/rpgTrialViews.js';
+import { buildRpgHomeView } from '../../ui/rpg/rpgHomeAndClassViews.js';
 import { parsePositiveInt, resolveGameChatChannelId } from '../menuHelpers.js';
 import {
   buildBreakthroughCelebrationEmbed,

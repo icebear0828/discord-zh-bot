@@ -16,7 +16,7 @@ import {
 import {
   composeOcAppearanceForOutfit,
   listOcOutfits,
-} from '../services/aiOcSelfie.js';
+} from '../services/ai/selfie/selfieOutfitsAndOotd.js';
 import {
   formatAiRelationBadge,
   MAX_AI_USER_PROFILES,

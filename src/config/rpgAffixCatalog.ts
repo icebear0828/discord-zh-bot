@@ -19,7 +19,7 @@ export {
 const AFFIX_KIND_SET: ReadonlySet<string> = new Set<string>(RPG_AFFIX_KINDS);
 const LEGENDARY_EFFECT_SET: ReadonlySet<string> = new Set<string>(RPG_LEGENDARY_EFFECTS);
 
-export interface AffixMeta {
+interface AffixMeta {
   kind: RpgAffixKind;
   name: string;
   shortLabel: string;
@@ -113,7 +113,7 @@ export const AFFIX_META: Record<RpgAffixKind, AffixMeta> = {
   },
 };
 
-export interface LegendaryEffectMeta {
+interface LegendaryEffectMeta {
   key: RpgLegendaryEffect;
   name: string;
   emoji: string;

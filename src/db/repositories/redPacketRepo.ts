@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 
-export const RED_PACKET_SCHEMA_SQL = `
+const RED_PACKET_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS red_packets (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   guild_id TEXT NOT NULL,
@@ -35,7 +35,7 @@ export function initRedPacketSchema(db: Database.Database): void {
   db.exec(RED_PACKET_SCHEMA_SQL);
 }
 
-export type RedPacketStatus = 'open' | 'finished' | 'expired';
+type RedPacketStatus = 'open' | 'finished' | 'expired';
 
 export interface RedPacket {
   id: number;

@@ -1,7 +1,7 @@
 import { PermissionFlagsBits } from 'discord.js';
 import type { GuildConfig, ModuleKey } from '../config/defaults.js';
 
-export interface AdminCheckInput {
+interface AdminCheckInput {
   isGuildAdmin: boolean;
   hasManageGuild: boolean;
   memberRoleIds: readonly string[];
@@ -10,7 +10,7 @@ export interface AdminCheckInput {
   configuredAdminUserIds?: readonly string[];
 }
 
-export interface MemberPermissionLike {
+interface MemberPermissionLike {
   id?: string;
   permissions?: {
     has?: (permission: bigint) => boolean;

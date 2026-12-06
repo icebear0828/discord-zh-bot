@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import { RpgCharacterQueries } from './rpg/characterQueries.js';
 import { RpgItemQueries } from './rpg/itemQueries.js';
-import { initRpgSchema, RPG_SCHEMA_SQL } from './rpg/schema.js';
+import { initRpgSchema } from './rpg/schema.js';
 import { RpgTrialDuelRaidQueries } from './rpg/trialDuelRaidQueries.js';
 import type {
   CreateRpgCharacterInput,
@@ -10,43 +10,33 @@ import type {
   CreateRpgRaidInput,
   CreateRpgTrialInput,
   RpgAffix,
-  RpgAffixKind,
   RpgCharacter,
   RpgClassKey,
   RpgDuel,
   RpgDuelRulesMode,
-  RpgDuelStatus,
   RpgItem,
   RpgItemRarity,
   RpgItemSlot,
   RpgLegendaryEffect,
   RpgRaid,
-  RpgRaidDroppedItem,
   RpgRaidPayout,
-  RpgRaidStatus,
   RpgTrial,
-  RpgTrialStatus,
 } from './rpg/types.js';
 
-export { initRpgSchema, RPG_SCHEMA_SQL };
+export { initRpgSchema };
 export type {
   RpgAffix,
-  RpgAffixKind,
   RpgCharacter,
   RpgClassKey,
   RpgDuel,
   RpgDuelRulesMode,
-  RpgDuelStatus,
   RpgItem,
   RpgItemRarity,
   RpgItemSlot,
   RpgLegendaryEffect,
   RpgRaid,
-  RpgRaidDroppedItem,
   RpgRaidPayout,
-  RpgRaidStatus,
   RpgTrial,
-  RpgTrialStatus,
 };
 
 export class RpgRepo {
@@ -71,14 +61,6 @@ export class RpgRepo {
 
   saveCharacter(character: RpgCharacter): void {
     this.characters.saveCharacter(character);
-  }
-
-  listUnbackfilledCharacters(): RpgCharacter[] {
-    return this.characters.listUnbackfilledCharacters();
-  }
-
-  backfillCharacterDust(guildId: string, userId: string, dustToAdd: number): boolean {
-    return this.characters.backfillCharacterDust(guildId, userId, dustToAdd);
   }
 
   addArcaneDust(guildId: string, userId: string, delta: number): number {
@@ -124,10 +106,6 @@ export class RpgRepo {
 
   listEquippedItems(guildId: string, userId: string): RpgItem[] {
     return this.items.listEquippedItems(guildId, userId);
-  }
-
-  listUnawakenedItems(): RpgItem[] {
-    return this.items.listUnawakenedItems();
   }
 
   countItems(guildId: string, userId: string): number {

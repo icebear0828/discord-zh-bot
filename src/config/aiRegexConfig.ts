@@ -23,7 +23,7 @@ export const MAX_AI_REGEX_LABEL_LEN = 32;
 export const MAX_AI_REGEX_PATTERN_LEN = 200;
 export const MAX_AI_REGEX_REPLACEMENT_LEN = 120;
 
-export const DEFAULT_AI_REGEX_RULES: ReadonlyArray<AiRegexRule> = [
+const DEFAULT_AI_REGEX_RULES: ReadonlyArray<AiRegexRule> = [
   {
     id: 'cliche_jiqi',
     label: '去八股：极其→特别',
@@ -109,7 +109,7 @@ export function isValidAiRegexScope(raw: unknown): raw is AiRegexRuleScope {
   return raw === 'input' || raw === 'output' || raw === 'both';
 }
 
-export type ValidateAiRegexResult =
+type ValidateAiRegexResult =
   | {
       ok: true;
       ruleInput: {

@@ -29,7 +29,7 @@ import {
   type ImageServiceErrorCode,
 } from './imageTypes.js';
 
-export interface ImageBatchEngineDeps {
+interface ImageBatchEngineDeps {
   guildConfigRepo: GuildConfigRepo;
   imageRepo: ImageRepo;
   imageClient: ImageClient;
@@ -39,12 +39,12 @@ export interface ImageBatchEngineDeps {
   randomDelayMsFn: () => number;
 }
 
-export type DrawPrecheckDeps = Pick<
+type DrawPrecheckDeps = Pick<
   ImageBatchEngineDeps,
   'imageClient' | 'guildConfigRepo' | 'scheduler'
 >;
 
-export type DrawPrecheckResult =
+type DrawPrecheckResult =
   | {
       ok: true;
       cfg: GuildConfig;

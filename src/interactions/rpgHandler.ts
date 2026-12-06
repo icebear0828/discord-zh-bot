@@ -1,6 +1,6 @@
 import type { ButtonInteraction } from 'discord.js';
 import type { AppContext } from '../core/context.js';
-import { buildRpgHomeView } from '../ui/rpgMenuBuilder.js';
+import { buildRpgHomeView } from '../ui/rpg/rpgHomeAndClassViews.js';
 import { getActor } from './menuHelpers.js';
 import { chainMenuHandlers, splitCustomId } from './menu/subRouter.js';
 import { handleRpgGearButton } from './rpg/rpgGearButtons.js';

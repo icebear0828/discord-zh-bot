@@ -27,7 +27,7 @@ export interface InteractionLogEntry {
   createdAt: number;
 }
 
-export interface InteractionMonitorSummary {
+interface InteractionMonitorSummary {
   totalCount: number;
   okCount: number;
   slowCount: number;

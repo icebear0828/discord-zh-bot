@@ -12,8 +12,6 @@ import {
 } from '../../ui/menu/rankAndLeaderboardViews.js';
 import { requireGuildMember, requireModuleEnabled } from '../guards.js';
 
-export { LEADERBOARD_MODULE_MAP, parseLeaderboardType };
-
 export const leaderboardCommand: CommandDefinition = {
   name: 'leaderboard',
   data: applyZh(

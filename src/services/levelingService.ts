@@ -4,7 +4,7 @@ import type { MemberProfile, ProfileRepo } from '../db/repositories/profileRepo.
 import type { CreditLoanService } from './creditLoanService.js';
 import type { RpgService } from './rpgService.js';
 
-export type XpSkipReason =
+type XpSkipReason =
   | 'module_disabled'
   | 'ignored_channel'
   | 'cooldown'
@@ -29,14 +29,14 @@ export interface AwardXpResult {
   rolesToRemove: string[];
 }
 
-export interface LevelProgress {
+interface LevelProgress {
   level: number;
   currentLevelXp: number;
   nextLevelXp: number;
   progressRatio: number;
 }
 
-export interface RankCardData {
+interface RankCardData {
   profile: MemberProfile;
   progress: LevelProgress;
   rank: number;
@@ -58,7 +58,7 @@ export type LeaderboardType =
   | 'gambling_loss'
   | 'rpg';
 
-export interface LeaderboardEntry {
+interface LeaderboardEntry {
   userId: string;
   primaryValue: number;
   secondaryValue: number;
@@ -67,7 +67,7 @@ export interface LeaderboardEntry {
   totalLost?: number;
 }
 
-export interface LeaderboardPage {
+interface LeaderboardPage {
   type: LeaderboardType;
   page: number;
   totalPages: number;
@@ -75,7 +75,7 @@ export interface LeaderboardPage {
   items: LeaderboardEntry[];
 }
 
-export interface LevelUpTemplateVars {
+interface LevelUpTemplateVars {
   user: string;
   username: string;
   level: number;
@@ -108,7 +108,7 @@ export function renderLevelUpTemplate(template: string, vars: LevelUpTemplateVar
   );
 }
 
-export const CARD_COLOR_PRESETS: Readonly<Record<string, string>> = {
+const CARD_COLOR_PRESETS: Readonly<Record<string, string>> = {
   红: '#ED4245',
   红色: '#ED4245',
   橙: '#E67E22',

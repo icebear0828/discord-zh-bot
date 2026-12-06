@@ -6,12 +6,10 @@ import {
   type ImageDimensions,
 } from '../../utils/imageSniffer.js';
 
-export type { ImageDimensions };
-
 export const MAX_INIT_IMAGE_BYTES = 10 * 1024 * 1024;
-export const INIT_IMAGE_FETCH_TIMEOUT_MS = 15_000;
+const INIT_IMAGE_FETCH_TIMEOUT_MS = 15_000;
 
-export const ALLOWED_INIT_IMAGE_MIMES: ReadonlySet<string> = new Set([
+const ALLOWED_INIT_IMAGE_MIMES: ReadonlySet<string> = new Set([
   'image/png',
   'image/jpeg',
   'image/webp',
@@ -34,11 +32,11 @@ export interface InitAttachmentLike {
   name?: string | null;
 }
 
-export type InitAttachmentValidationResult =
+type InitAttachmentValidationResult =
   | { ok: true; mime: string }
   | { ok: false; errorMessage: string };
 
-export type DownloadInitImageResult =
+type DownloadInitImageResult =
   | {
       ok: true;
       dataUrl: string;

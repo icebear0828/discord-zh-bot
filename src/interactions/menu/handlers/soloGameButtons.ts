@@ -28,8 +28,6 @@ import {
   type MenuButtonContext,
 } from './menuSharedModalsAndParsers.js';
 
-export { formatBlackjackOutcomeFeedback as buildBlackjackOutcomeFeedback };
-
 export function runSlotsAction(
   ctx: AppContext,
   guildId: string,

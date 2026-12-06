@@ -1,7 +1,7 @@
 import type { StringSelectMenuInteraction } from 'discord.js';
 import { AI_PERSONA_PRESETS, type AiPersonaPresetKey } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
-import { listOcOutfits } from '../../services/aiOcSelfie.js';
+import { listOcOutfits } from '../../services/ai/selfie/selfieOutfitsAndOotd.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import type { MenuActor } from '../../ui/menuShared.js';
 import { ADMIN_DENIED_FEEDBACK } from '../menuHelpers.js';

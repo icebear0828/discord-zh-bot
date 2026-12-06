@@ -2,7 +2,7 @@ import type { Guild } from 'discord.js';
 import type { AppContext } from '../../core/context.js';
 import { formatDurationZh } from '../../ui/embeds.js';
 
-export interface WinnerRenameExecutionResult {
+interface WinnerRenameExecutionResult {
   ok: boolean;
   fallback: boolean;
   nickname?: string;

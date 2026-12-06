@@ -16,7 +16,7 @@ import type {
 import type { PetRarity, SocialPetRepo } from '../../db/repositories/socialPetRepo.js';
 import type { CreditLoanService } from '../creditLoanService.js';
 import type { AggregatedAffixBonuses } from '../rpgAffixes.js';
-import type { CombatantSnapshot, RpgBattleReport, RpgBattleWinner } from '../rpgCombatEngine.js';
+import type { CombatantSnapshot, RpgBattleReport, RpgBattleWinner } from './combat/combatTypes.js';
 import type { RpgRealmInfo, RpgTierDef } from './rpgCatalogClassesAndTiers.js';
 import { DEFAULT_RPG_CONFIG, type RpgConfig } from '../../types/domainTypes.js';
 import { clampUnit, pickFrom } from '../../utils/common.js';
@@ -253,7 +253,7 @@ export type AcceptPublicDuelResult =
       available?: number;
     };
 
-export interface RpgWorldBossBonus {
+interface RpgWorldBossBonus {
   bonusDamage: number;
   classEmoji: string;
   realmLabel: string;

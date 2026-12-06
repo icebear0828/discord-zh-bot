@@ -15,7 +15,7 @@ import {
   type TakeUsuryLoanResult,
 } from './creditTiersAndFlavor.js';
 
-export function computeOnTimeRepayCreditBonus(loan: Loan, nowMs: number): number {
+function computeOnTimeRepayCreditBonus(loan: Loan, nowMs: number): number {
   if (loan.loanType === 'usury') {
     return 10;
   }

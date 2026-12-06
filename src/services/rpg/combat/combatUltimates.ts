@@ -6,7 +6,7 @@ import {
   type HighlightLogCollector,
 } from './combatTypes.js';
 
-export function executeClassUltimate(
+function executeClassUltimate(
   attacker: BattleUnitState,
   target: BattleUnitState,
   round: number,
@@ -142,7 +142,7 @@ export function executeClassUltimate(
   }
 }
 
-export function executePetAssist(
+function executePetAssist(
   attacker: BattleUnitState,
   target: BattleUnitState,
   round: number,

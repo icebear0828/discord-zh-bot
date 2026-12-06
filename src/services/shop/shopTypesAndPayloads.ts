@@ -14,7 +14,7 @@ import type { CreditLoanService } from '../creditLoanService.js';
 export const DEFAULT_STAT_BOOST_DAILY_LIMIT = 3;
 export const DEFAULT_CREDIT_BOOST_DAILY_LIMIT = 2;
 
-export interface RoleItemPayload {
+interface RoleItemPayload {
   requiredRoleId: string | null;
 }
 
@@ -47,7 +47,7 @@ export interface CpAffinityPayload {
 
 export type StatBoostOutcome = 'crit' | 'normal' | 'backfire';
 
-export interface StatBoostResult {
+interface StatBoostResult {
   outcome: StatBoostOutcome;
   delta: number;
   newStatValue: number;
@@ -55,7 +55,7 @@ export interface StatBoostResult {
   dailyLimit: number;
 }
 
-export interface PetXpResult {
+interface PetXpResult {
   petName: string;
   xpGained: number;
   oldLevel: number;
@@ -63,7 +63,7 @@ export interface PetXpResult {
   levelsGained: number;
 }
 
-export interface CreditBoostResult {
+interface CreditBoostResult {
   delta: number;
   newScore: number;
   tierLabel: string;
@@ -81,7 +81,7 @@ export interface RpgSupplyResult {
   };
 }
 
-export interface CpAffinityResult {
+interface CpAffinityResult {
   partnerId: string;
   relType: RelationshipType;
   affinityGained: number;

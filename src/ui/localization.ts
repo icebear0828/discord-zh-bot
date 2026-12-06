@@ -1,4 +1,4 @@
-export interface LocalizableBuilder<T> {
+interface LocalizableBuilder<T> {
   setNameLocalizations(localizations: Record<string, string>): T;
   setDescriptionLocalizations?(localizations: Record<string, string>): T;
 }

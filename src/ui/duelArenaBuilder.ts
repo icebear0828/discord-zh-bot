@@ -202,7 +202,7 @@ export function buildRpsDuelCard(
   return { embeds: [embed], components: [] };
 }
 
-export function formatRouletteDuelStakes(
+function formatRouletteDuelStakes(
   duel: DuelRouletteRecord,
   economyCfg: EconomyConfig,
 ): string[] {

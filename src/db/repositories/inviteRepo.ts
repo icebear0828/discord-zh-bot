@@ -9,7 +9,7 @@ export interface InviteRecord {
   joinedAt: number;
 }
 
-export interface InviterLeaderboardRow {
+interface InviterLeaderboardRow {
   inviterId: string;
   inviteCount: number;
 }

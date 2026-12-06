@@ -1,7 +1,7 @@
 import type { RpgCharacter, RpgItem } from '../../db/repositories/rpgRepo.js';
 import type { UserPet } from '../../db/repositories/socialPetRepo.js';
 import { aggregateEquippedAffixes, computeClassAwareItemScore } from '../rpgAffixes.js';
-import type { RpgBattleRating } from '../rpgCombatEngine.js';
+import type { RpgBattleRating } from './combat/combatTypes.js';
 import { PET_SPECIES_MAP } from '../socialPetService.js';
 import {
   ENHANCE_SUCCESS_RATES,
@@ -146,7 +146,7 @@ export function getArenaTierLabel(rating: number): string {
   return '🥉 青铜新锐';
 }
 
-export function computePetSynergy(pet: UserPet): PetSynergyInfo {
+function computePetSynergy(pet: UserPet): PetSynergyInfo {
   const mult = PET_RARITY_SYNERGY_MULT[pet.rarity];
   const species = PET_SPECIES_MAP.get(pet.speciesKey);
   return {
@@ -211,7 +211,7 @@ export function computeCombatStatsFromData(
   };
 }
 
-export function computeIdlePowerMultiplier(stats: CombatStats, tier: number): number {
+function computeIdlePowerMultiplier(stats: CombatStats, tier: number): number {
   let gearScore = 0;
   for (const eq of stats.equippedItems) {
     gearScore += computeClassAwareItemScore(eq, stats.classKey);
@@ -254,12 +254,6 @@ export function getCreditBreakthroughBonus(creditScore: number): number {
   if (creditScore >= 500) return 0;
   if (creditScore >= 300) return -2;
   return -5;
-}
-
-export function computeStarterBackfillDust(
-  character: Pick<RpgCharacter, 'totalBossKills' | 'level'>,
-): number {
-  return Math.max(25, character.totalBossKills * 8 + character.level * 4);
 }
 
 export function computeRatingMultiplier(rating: RpgBattleRating): number {

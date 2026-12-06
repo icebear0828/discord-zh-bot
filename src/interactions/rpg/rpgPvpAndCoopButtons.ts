@@ -7,13 +7,12 @@ import {
 } from '../../services/rpgService.js';
 import { createErrorEmbed } from '../../ui/embeds.js';
 import type { MenuActor } from '../../ui/menuShared.js';
+import { buildRpgCoopRaidCard, buildRpgCoopView } from '../../ui/rpg/rpgCoopViews.js';
 import {
-  buildRpgCoopRaidCard,
-  buildRpgCoopView,
   buildRpgDuelBetModal,
   buildRpgPublicDuelCard,
   buildRpgPvpView,
-} from '../../ui/rpgMenuBuilder.js';
+} from '../../ui/rpg/rpgPvpViews.js';
 import { parsePositiveInt, resolveGameChatChannelId } from '../menuHelpers.js';
 import {
   buildLegendaryDropPublicEmbed,

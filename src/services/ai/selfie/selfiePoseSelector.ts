@@ -66,9 +66,9 @@ function findKeywordMatchedPoses(
   return matches;
 }
 
-export type PoseMatchKind = 'id' | 'keyword' | 'cluster' | 'default';
+type PoseMatchKind = 'id' | 'keyword' | 'cluster' | 'default';
 
-export interface SelectedCatalogPose {
+interface SelectedCatalogPose {
   pose: OcPosePreset;
   matchKind: PoseMatchKind;
 }

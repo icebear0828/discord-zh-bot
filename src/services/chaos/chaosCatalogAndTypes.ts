@@ -19,7 +19,7 @@ export interface ChaosOpsDeps {
   creditLoanService?: CreditLoanService;
 }
 
-export interface PropDefinition {
+interface PropDefinition {
   key: PropKey;
   name: string;
   emoji: string;

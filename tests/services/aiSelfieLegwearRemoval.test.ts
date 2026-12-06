@@ -3,13 +3,15 @@ import {
   applyGarmentModsToCostume,
   inferGarmentModsFromText,
 } from '../../src/services/ai/selfie/selfieOutfitsAndOotd.js';
+import { compileOcSelfiePrompt } from '../../src/services/ai/selfie/selfiePromptCompiler.js';
 import {
-  compileOcSelfiePrompt,
   hasExplicitSelfieRequest,
   inferOcSelfieSpecFromTurn,
-  type AiOcProfile,
-  type OcOutfitPreset,
-} from '../../src/services/aiOcSelfie.js';
+} from '../../src/services/ai/selfie/selfieTurnInference.js';
+import type {
+  AiOcProfile,
+  OcOutfitPreset,
+} from '../../src/services/ai/selfie/selfieTypesAndDefaults.js';
 
 const BIKINI_OUTFIT: OcOutfitPreset = {
   id: 'crimson_gold_chain_bikini',

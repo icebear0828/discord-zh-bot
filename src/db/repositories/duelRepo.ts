@@ -35,16 +35,12 @@ import type {
 } from './duel/duelTypesAndSchema.js';
 
 export {
-  DUEL_SCHEMA_SQL,
   initDuelSchema,
   type DuelChallengeRecord,
-  type DuelChallengeStatus,
   type DuelRouletteRecord,
-  type DuelRouletteStatus,
   type NicknameLockRecord,
   type NicknameLockSourceType,
   type RpsDuelRecord,
-  type RpsDuelStatus,
   type RpsMove,
   type RpsRoundEntry,
 } from './duel/duelTypesAndSchema.js';

@@ -8,11 +8,7 @@ import { formatDateKeyInTz } from '../../utils/common.js';
 import type { LlmChatMessage, LlmContentPart } from '../llmClient.js';
 import type { AiReplyUsageInfo } from './aiTypes.js';
 
-export {
-  DEFAULT_AI_CHAT_ARCHIVE_DIR,
-  DEFAULT_AI_CHAT_ARCHIVE_ENABLED,
-  formatDateKeyInTz as formatArchiveDateKey,
-};
+export { formatDateKeyInTz as formatArchiveDateKey };
 
 const ARCHIVE_DIR_MODE = 0o700;
 const ARCHIVE_FILE_MODE = 0o600;
@@ -45,11 +41,11 @@ export function mergeAssistantReasoning(
   return a || b;
 }
 
-export type AiChatArchiveTurnInput = Omit<AiChatArchiveRecord, 'timestamp'> & {
+type AiChatArchiveTurnInput = Omit<AiChatArchiveRecord, 'timestamp'> & {
   timestamp?: string;
 };
 
-export interface AiChatArchiveWriterOptions {
+interface AiChatArchiveWriterOptions {
   enabled?: boolean;
   archiveDir?: string;
   timezone?: string;
@@ -76,7 +72,7 @@ function compactContentPart(part: LlmContentPart): LlmContentPart {
   };
 }
 
-export function compactArchiveMessages(
+function compactArchiveMessages(
   messages: readonly LlmChatMessage[],
 ): LlmChatMessage[] {
   return messages.map((msg) => {
@@ -113,14 +109,6 @@ export class AiChatArchiveWriter {
     this.timezone = options.timezone?.trim() || 'Asia/Shanghai';
     this.nowFn = options.nowFn ?? Date.now;
     this.onError = options.onError ?? ((msg: string) => console.warn(msg));
-  }
-
-  isEnabled(): boolean {
-    return this.enabled;
-  }
-
-  getArchiveDir(): string {
-    return this.archiveDir;
   }
 
   init(): Promise<void> {

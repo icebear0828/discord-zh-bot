@@ -37,9 +37,9 @@ import {
   type MenuFeedback,
 } from './menuShared.js';
 
-export const MAX_DISCORD_BATCH_BYTES = 8 * 1024 * 1024;
+const MAX_DISCORD_BATCH_BYTES = 8 * 1024 * 1024;
 
-export const IMAGE_RATIO_CHOICES: ReadonlyArray<{
+const IMAGE_RATIO_CHOICES: ReadonlyArray<{
   value: ImageAspectRatio;
   label: string;
   description: string;
@@ -82,18 +82,18 @@ export function buildImageLobbyMessage(guildName?: string, galleryUrl?: string):
   };
 }
 
-export interface BuiltImageResultMessage {
+interface BuiltImageResultMessage {
   embeds: EmbedBuilder[];
   files: AttachmentBuilder[];
   components: MenuComponentRow[];
 }
 
-export interface BuiltImageFollowUpMessage {
+interface BuiltImageFollowUpMessage {
   embeds: EmbedBuilder[];
   files: AttachmentBuilder[];
 }
 
-export interface BuiltImageBatchResultMessages {
+interface BuiltImageBatchResultMessages {
   primary: BuiltImageResultMessage;
   followUps: BuiltImageFollowUpMessage[];
 }

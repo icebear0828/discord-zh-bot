@@ -32,13 +32,13 @@ import type {
   ResolvedAiBinding,
 } from './aiTypes.js';
 
-export interface TurnBaseConfig {
+interface TurnBaseConfig {
   cfg: GuildConfig;
   resolved: ResolvedAiBinding;
   effectiveRegexRules: AiRegexRule[];
 }
 
-export interface BuildTurnPromptBundleInput {
+interface BuildTurnPromptBundleInput {
   guildId: string;
   channelId: string;
   userId: string;
@@ -60,7 +60,7 @@ export interface BuildTurnPromptBundleInput {
   preResolved?: TurnBaseConfig;
 }
 
-export interface CompiledTurnPromptBundle {
+interface CompiledTurnPromptBundle {
   cfg: GuildConfig;
   resolved: ResolvedAiBinding;
   effectiveRegexRules: AiRegexRule[];
@@ -88,7 +88,7 @@ export interface CompiledTurnPromptBundle {
   };
 }
 
-export function findCollidingVipAlias(
+function findCollidingVipAlias(
   name: string,
   vipAliases?: ReadonlyArray<string>,
 ): string | null {
@@ -155,7 +155,7 @@ export function formatSpeakerHeaderDesc(params: {
     : baseSpeakerDesc;
 }
 
-export function mergeRegexRuleLists(
+function mergeRegexRuleLists(
   ...lists: ReadonlyArray<ReadonlyArray<AiRegexRule> | undefined>
 ): AiRegexRule[] {
   const merged: AiRegexRule[] = [];
@@ -187,7 +187,7 @@ export function resolveTurnBaseConfig(
   return { cfg, resolved, effectiveRegexRules };
 }
 
-export function loadNormalizedScopeMemories(params: {
+function loadNormalizedScopeMemories(params: {
   aiMemoryRepo: AiMemoryRepo;
   guildId: string;
   channelId: string;

@@ -3,12 +3,12 @@ import type { RobTargetHints } from './economyTypesAndDates.js';
 
 export type RobAdminPersonaKey = 'ice' | 'boss' | 'senpai' | 'generic';
 
-export interface RobAdminPersonaStories {
+interface RobAdminPersonaStories {
   readonly pocket: readonly string[];
   readonly bank: readonly string[];
 }
 
-export interface RobAdminPersonaRule {
+interface RobAdminPersonaRule {
   readonly key: Exclude<RobAdminPersonaKey, 'generic'>;
   readonly keywords: readonly string[];
 }

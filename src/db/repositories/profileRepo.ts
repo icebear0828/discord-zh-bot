@@ -37,7 +37,7 @@ export interface MemberProfile {
   petPvpXpDaily: number;
 }
 
-export interface LevelRoleReward {
+interface LevelRoleReward {
   guildId: string;
   level: number;
   roleId: string;

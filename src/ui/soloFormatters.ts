@@ -135,13 +135,13 @@ export function formatBankRobError(
   }
 }
 
-export interface RobTargetUserLike {
+interface RobTargetUserLike {
   username?: string | null;
   displayName?: string | null;
   globalName?: string | null;
 }
 
-export interface RobTargetMemberLike {
+interface RobTargetMemberLike {
   displayName?: string | null;
   nickname?: string | null;
   permissions?: {

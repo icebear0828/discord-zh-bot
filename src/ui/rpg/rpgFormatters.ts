@@ -30,7 +30,7 @@ export function formatEffectiveStats(stats: EffectiveItemStats): string {
   return parts.length > 0 ? parts.join(' / ') : '无附加属性';
 }
 
-export function formatRpgRarityTag(rarity: RpgItemRarity): string {
+function formatRpgRarityTag(rarity: RpgItemRarity): string {
   const badge = RPG_RARITY_BADGE[rarity];
   return `${badge.emoji}${badge.label}`;
 }

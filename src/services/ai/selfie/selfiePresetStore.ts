@@ -48,10 +48,6 @@ export class AiOcPresetStore {
     this.siblingPosesPath = path.join(path.dirname(filePath), 'oc-poses.json');
   }
 
-  getFilePath(): string {
-    return this.filePath;
-  }
-
   private reloadIfNeeded(): { profiles: AiOcProfile[]; mergedPoses: OcPosePreset[] } {
     const presetsStat = readFileStatMeta(this.filePath);
     const posesStat = readFileStatMeta(this.siblingPosesPath);

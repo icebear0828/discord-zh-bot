@@ -105,13 +105,6 @@ export class RpgItemQueries {
     return rows.map(mapItem);
   }
 
-  listUnawakenedItems(): RpgItem[] {
-    const rows = this.db
-      .prepare('SELECT * FROM rpg_items WHERE affixes_awakened = 0 ORDER BY id ASC')
-      .all() as RpgItemSqlRow[];
-    return rows.map(mapItem);
-  }
-
   countItems(guildId: string, userId: string): number {
     const row = this.db
       .prepare('SELECT COUNT(*) AS cnt FROM rpg_items WHERE guild_id = ? AND user_id = ?')

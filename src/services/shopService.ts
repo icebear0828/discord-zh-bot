@@ -25,7 +25,6 @@ import {
   useInventoryItemOp,
 } from './shop/shopInventoryUseOps.js';
 import {
-  DEFAULT_CREDIT_BOOST_DAILY_LIMIT,
   DEFAULT_STAT_BOOST_DAILY_LIMIT,
   parseCpAffinityPayload,
   parseCreditBoostPayload,
@@ -35,26 +34,12 @@ import {
   parseStatBoostPayload,
   type BuyFailureReason,
   type BuyResult,
-  type CpAffinityPayload,
-  type CpAffinityResult,
-  type CreditBoostPayload,
-  type CreditBoostResult,
-  type MysteryBoxReward,
-  type PetXpPayload,
-  type PetXpResult,
-  type RoleItemPayload,
-  type RpgSupplyPayload,
-  type RpgSupplyResult,
   type ShopOpsContext,
   type ShopServiceDeps,
-  type StatBoostOutcome,
-  type StatBoostPayload,
-  type StatBoostResult,
   type UseInventoryResult,
 } from './shop/shopTypesAndPayloads.js';
 
 export {
-  DEFAULT_CREDIT_BOOST_DAILY_LIMIT,
   DEFAULT_STAT_BOOST_DAILY_LIMIT,
   parseCpAffinityPayload,
   parseCreditBoostPayload,
@@ -63,25 +48,7 @@ export {
   parseRpgSupplyPayload,
   parseStatBoostPayload,
 };
-export type {
-  BuyFailureReason,
-  BuyResult,
-  CpAffinityPayload,
-  CpAffinityResult,
-  CreditBoostPayload,
-  CreditBoostResult,
-  MysteryBoxReward,
-  PetXpPayload,
-  PetXpResult,
-  RoleItemPayload,
-  RpgSupplyPayload,
-  RpgSupplyResult,
-  ShopServiceDeps,
-  StatBoostOutcome,
-  StatBoostPayload,
-  StatBoostResult,
-  UseInventoryResult,
-};
+export type { BuyFailureReason, BuyResult };
 
 export class ShopService {
   private readonly opsCtx: ShopOpsContext;

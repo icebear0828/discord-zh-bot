@@ -23,7 +23,7 @@ import {
 } from '../../services/imagePromptProcessor.js';
 import { applyZh } from '../../ui/localization.js';
 
-export const IMAGE_RATIO_CHOICES: ReadonlyArray<{ name: string; value: ImageAspectRatio }> = [
+const IMAGE_RATIO_CHOICES: ReadonlyArray<{ name: string; value: ImageAspectRatio }> = [
   { name: '2:3 竖图 (默认)', value: '2:3' },
   { name: '3:2 横图', value: '3:2' },
   { name: '1:1 方图', value: '1:1' },
@@ -31,7 +31,7 @@ export const IMAGE_RATIO_CHOICES: ReadonlyArray<{ name: string; value: ImageAspe
   { name: '16:9 宽屏横图', value: '16:9' },
 ];
 
-export interface ParsedSharedImageOptions {
+interface ParsedSharedImageOptions {
   model?: string;
   stylePreset?: NaiStylePresetId;
   aspectRatio?: ImageAspectRatio;

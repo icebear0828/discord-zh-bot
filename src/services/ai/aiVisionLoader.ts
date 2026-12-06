@@ -12,8 +12,6 @@ import {
   type DiscordAttachmentLike,
 } from './aiTypes.js';
 
-export { detectImageMimeFromBuffer };
-
 export function inferAttachmentImageMime(att: DiscordAttachmentLike): string | null {
   return inferImageMimeFromMeta(att);
 }

@@ -5,7 +5,7 @@ import {
 } from 'discord.js';
 import type { GuildConfig } from '../../../config/defaults.js';
 import type { AppContext } from '../../../core/context.js';
-import { slugifyPackId } from '../../../services/aiPackStore.js';
+import { slugifyPackId } from '../../../services/ai/packs/packTypesAndBuiltins.js';
 import {
   createErrorEmbed,
   createInfoEmbed,
@@ -13,7 +13,7 @@ import {
 } from '../../../ui/embeds.js';
 import { truncateText } from '../../../ui/menuShared.js';
 
-export type AiPackKind = 'preset' | 'card';
+type AiPackKind = 'preset' | 'card';
 
 interface PackKindCopy {
   shortName: string;
@@ -53,7 +53,7 @@ function formatBindingTags(isGuild: boolean, isChan: boolean): string {
   return tags ? ` — **${tags}**` : '';
 }
 
-export async function executeAiPackGroup(
+async function executeAiPackGroup(
   kind: AiPackKind,
   interaction: ChatInputCommandInteraction,
   ctx: AppContext,

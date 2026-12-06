@@ -2,24 +2,28 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { AiOcPresetStore } from '../../src/services/ai/selfie/selfiePresetStore.js';
 import {
-  AiOcPresetStore,
   buildOcChatStatusPrompt,
-  compileOcSelfiePrompt,
-  DEFAULT_AI_SELFIE_CONFIG,
-  getOutfitOotdPool,
   inferOcSelfieSpecFromTurn,
+} from '../../src/services/ai/selfie/selfieTurnInference.js';
+import { compileOcSelfiePrompt } from '../../src/services/ai/selfie/selfiePromptCompiler.js';
+import {
+  matchWardrobeOutfitByKeywords,
+  getOutfitOotdPool,
   resolveActiveOcOutfit,
+} from '../../src/services/ai/selfie/selfieOutfitsAndOotd.js';
+import {
+  sanitizeExternalOutfitPreset,
   sanitizeStoredAiSelfieConfig,
-  type AiOcProfile,
-  type OcOutfitPreset,
-} from '../../src/services/aiOcSelfie.js';
-import { matchWardrobeOutfitByKeywords } from '../../src/services/ai/selfie/selfieOutfitsAndOotd.js';
-import { sanitizeExternalOutfitPreset } from '../../src/services/ai/selfie/selfieExternalSanitizer.js';
+} from '../../src/services/ai/selfie/selfieExternalSanitizer.js';
 import {
   EXPLICIT_FULL_NUDE_REQUEST_RE,
   NSFW_OUTFIT_EXPOSURE_NEG15_TERMS,
   NSFW_UNDRESS_NEG15_TERMS,
+  DEFAULT_AI_SELFIE_CONFIG,
+  type AiOcProfile,
+  type OcOutfitPreset,
 } from '../../src/services/ai/selfie/selfieTypesAndDefaults.js';
 
 const SFW_OUTFIT_1: OcOutfitPreset = {

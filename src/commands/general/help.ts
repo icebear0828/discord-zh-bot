@@ -11,7 +11,7 @@ import type { AppContext, CommandDefinition } from '../../core/context.js';
 import { COLORS } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 
-export const HELP_CATEGORIES: ReadonlyArray<{
+const HELP_CATEGORIES: ReadonlyArray<{
   key: 'overview' | ModuleKey;
   label: string;
   emoji: string;

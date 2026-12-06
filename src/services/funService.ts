@@ -12,7 +12,7 @@ export interface FortuneDrawResult {
   balance: number;
 }
 
-export interface InteractionResult {
+interface InteractionResult {
   action: InteractionAction;
   label: string;
   emoji: string;

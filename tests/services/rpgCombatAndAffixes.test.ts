@@ -27,13 +27,15 @@ import {
   buildCoopRaidBossCombatant,
   buildEqualizedCombatant,
   buildTierBossCombatant,
+} from '../../src/services/rpg/combat/combatSnapshots.js';
+import {
   EQUALIZED_TEMPLATE_LEVEL,
   MAX_BATTLE_ROUNDS,
-  simulateCoopRaidBattle,
-  simulateRpgBattle,
   type CombatantSnapshot,
   type CoopPartyMemberInput,
-} from '../../src/services/rpgCombatEngine.js';
+} from '../../src/services/rpg/combat/combatTypes.js';
+import { simulateCoopRaidBattle } from '../../src/services/rpg/combat/coopRaidSim.js';
+import { simulateRpgBattle } from '../../src/services/rpg/combat/soloBattleSim.js';
 import type { RpgClassKey, RpgItemRarity } from '../../src/db/repositories/rpgRepo.js';
 
 function makeLcgRng(seed: number): () => number {

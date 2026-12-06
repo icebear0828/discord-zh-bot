@@ -1,6 +1,5 @@
 import {
   cloneDefaultAiRegexRules,
-  DEFAULT_AI_REGEX_RULES,
   generateAiRegexRuleId,
   isValidAiRegexScope,
   MAX_AI_REGEX_LABEL_LEN,
@@ -13,12 +12,10 @@ import {
   type AiRegexRule,
   type AiRegexRuleInput,
   type AiRegexRuleScope,
-  type ValidateAiRegexResult,
 } from '../config/aiRegexConfig.js';
 
 export {
   cloneDefaultAiRegexRules,
-  DEFAULT_AI_REGEX_RULES,
   generateAiRegexRuleId,
   isValidAiRegexScope,
   MAX_AI_REGEX_LABEL_LEN,
@@ -31,7 +28,6 @@ export {
   type AiRegexRule,
   type AiRegexRuleInput,
   type AiRegexRuleScope,
-  type ValidateAiRegexResult,
 };
 
 export const GLOBAL_ANTI_CLICHE_PROMPT = [

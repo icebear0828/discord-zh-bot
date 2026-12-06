@@ -2,7 +2,6 @@ import type { OcCameraAngle, OcPosePreset } from '../../ocPoseCatalog.js';
 import {
   BACK_FOCUS_RE,
   BAREFOOT_LEGWEAR_TAGS,
-  BODY_PART_TRIGGER_NOUN_SOURCE,
   DUO_COUPLING_CLOSEUP_RE,
   ensureNsfwOpenCrotchLegwear,
   EXPLICIT_FULL_BODY_OVERRIDE_RE,
@@ -25,24 +24,6 @@ import {
 } from './selfieLowerBodyCropper.js';
 import type { SelfieSkillSpec } from './selfieTypesAndDefaults.js';
 
-export {
-  BACK_FOCUS_RE,
-  BODY_PART_TRIGGER_NOUN_SOURCE,
-  DUO_COUPLING_CLOSEUP_RE,
-  EXPLICIT_HEADLESS_LOWER_MACRO_RE,
-  EXPLICIT_LOWER_CLOSEUP_RE,
-  EXPLICIT_PANTY_NOUN_RE,
-  FOOT_FOCUS_RE,
-  GENITAL_FOCUS_RE,
-  HIP_ASS_FOCUS_RE,
-  LEG_FOCUS_RE,
-  PANTIES_ASIDE_RE,
-  PANTY_UPSKIRT_FOCUS_RE,
-  SOLO_MASTURBATION_FOCUS_RE,
-  SPREAD_PUSSY_FOCUS_RE,
-  WAIST_FOCUS_RE,
-};
-
 const EXPLICIT_BAREFOOT_FOR_FEET_RE =
   /(?:光着?脚|赤足|裸足|不穿袜|没穿袜|光溜溜的小脚|脱掉?[\p{L}]{0,4}袜)/u;
 
@@ -52,7 +33,7 @@ const KEEP_SOCKS_FOR_FEET_RE =
 const ASSISTANT_EXPLICIT_FOOT_PROMISE_RE =
   /(?:专门|特意|对准|特写|怼到镜头|摆在镜头)[\p{L}\s]{0,12}(?:小?脚丫?子?|玉足|足底|脚心|脚趾)/u;
 
-export type DuoCouplingPosition = 'missionary' | 'cowgirl' | 'doggystyle';
+type DuoCouplingPosition = 'missionary' | 'cowgirl' | 'doggystyle';
 
 const DOGGYSTYLE_COUPLING_POSE_IDS: ReadonlySet<string> = new Set([
   'duo_p013',
@@ -572,7 +553,7 @@ const BODY_FOCUS_RULES: readonly BodyFocusRule[] = [
   },
 ];
 
-export function resolveBodyFocusPlan(ctx: BodyFocusContext): SelfieSkillSpec {
+function resolveBodyFocusPlan(ctx: BodyFocusContext): SelfieSkillSpec {
   const skipSoloRules =
     Boolean(ctx.spec.duo) ||
     (ctx.hasCatalogPoseKeyword && ctx.spec.framing !== 'lower') ||

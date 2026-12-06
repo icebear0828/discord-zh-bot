@@ -2,25 +2,19 @@ import fs from 'node:fs';
 import { escapeRegExp, isRecord } from '../../utils/common.js';
 import { applyAiRegexRules, normalizeRegexFlags, type AiRegexRule } from '../aiRegex.js';
 
-export type InputSanitizerCategory =
+type InputSanitizerCategory =
   | 'underage_or_taboo'
   | 'explicit_photo_nudity'
   | 'explicit_act_organ'
   | 'custom';
 
-export interface InputSanitizerRule {
+interface InputSanitizerRule {
   id: string;
   category: InputSanitizerCategory;
   pattern: string;
   flags?: string;
   replacement: string;
   enabled: boolean;
-}
-
-export interface InputSanitizerPackFile {
-  version: string;
-  protectedTerms?: string[];
-  rules?: InputSanitizerRule[];
 }
 
 interface CompiledSanitizerRule {
@@ -110,7 +104,7 @@ export const BUILTIN_PROTECTED_TERMS: readonly string[] = [
 ];
 
 // Three-tier input-only euphemism rules (Unicode-escaped to keep public repository clean)
-export const BUILTIN_INPUT_SANITIZER_RULES: readonly InputSanitizerRule[] = [
+const BUILTIN_INPUT_SANITIZER_RULES: readonly InputSanitizerRule[] = [
   // Tier 1: Zero-tolerance underage / minor / non-consensual hard triggers
   {
     id: 't1_underage_girl',
@@ -382,10 +376,6 @@ export class AiInputSanitizerStore {
   private cachedBundle: CompiledSanitizerBundle = DEFAULT_COMPILED_BUNDLE;
 
   constructor(private readonly filePath: string) {}
-
-  getFilePath(): string {
-    return this.filePath;
-  }
 
   getCompiledBundle(): CompiledSanitizerBundle {
     try {

@@ -14,7 +14,7 @@ import {
 import { truncateText } from '../../ui/menuShared.js';
 import { prefilledField } from '../menuHelpers.js';
 
-export const MAX_AI_PERSONA_MODAL_TEXT_LEN = 4000;
+const MAX_AI_PERSONA_MODAL_TEXT_LEN = 4000;
 
 export function buildAiPersonaModal(ai: AiConfig): ModalBuilder {
   const worldbookInput = new TextInputBuilder()

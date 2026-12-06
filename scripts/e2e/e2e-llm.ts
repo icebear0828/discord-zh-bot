@@ -5,7 +5,8 @@ import { loadEnv } from '../../src/config/env.js';
 import { createDatabase } from '../../src/db/database.js';
 import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
-import { AiPackStore, createBuiltinDefaultPreset } from '../../src/services/aiPackStore.js';
+import { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
+import { createBuiltinDefaultPreset } from '../../src/services/ai/packs/packTypesAndBuiltins.js';
 import { AiChatArchiveWriter, AiService } from '../../src/services/aiService.js';
 import { LlmClient } from '../../src/services/llmClient.js';
 

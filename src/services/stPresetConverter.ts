@@ -2,15 +2,14 @@ import { isRecord } from '../utils/common.js';
 import {
   createBuiltinDefaultPreset,
   isValidPackId,
-  normalizeCharacterCardPack,
-  normalizePresetPack,
   slugifyPackId,
   type CharacterCardPack,
   type LorebookEntry,
   type PresetPack,
   type PresetPromptBlock,
   type PresetPromptSlot,
-} from './aiPackStore.js';
+} from './ai/packs/packTypesAndBuiltins.js';
+import { normalizeCharacterCardPack, normalizePresetPack } from './ai/packs/packNormalizers.js';
 import {
   generateAiRegexRuleId,
   validateAiRegexRuleInput,
@@ -23,7 +22,7 @@ export interface ImportPackOptions {
   fallbackName?: string;
 }
 
-export type ImportPresetResult =
+type ImportPresetResult =
   | {
       ok: true;
       pack: PresetPack;
@@ -34,7 +33,7 @@ export type ImportPresetResult =
       error: string;
     };
 
-export type ImportCardResult =
+type ImportCardResult =
   | {
       ok: true;
       pack: CharacterCardPack;

@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { isRecord } from '../../utils/common.js';
 import { parseStringArray } from '../jsonHelpers.js';
 
-export const CHAOS_SCHEMA_SQL = `
+const CHAOS_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS user_props (
   guild_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
@@ -90,10 +90,10 @@ export function initChaosSchema(db: Database.Database): void {
 }
 
 export type PropKey = 'trap' | 'lockpick' | 'shield' | 'curse' | 'nickname';
-export type EffectKey = 'trap_armed' | 'lockpick_ready' | 'work_cursed';
-export type BountyStatus = 'open' | 'claimed' | 'cleared';
-export type RouletteStatus = 'recruiting' | 'playing' | 'finished' | 'cancelled';
-export type NumberBombStatus = 'open' | 'exploded' | 'cancelled';
+type EffectKey = 'trap_armed' | 'lockpick_ready' | 'work_cursed';
+type BountyStatus = 'open' | 'claimed' | 'cleared';
+type RouletteStatus = 'recruiting' | 'playing' | 'finished' | 'cancelled';
+type NumberBombStatus = 'open' | 'exploded' | 'cancelled';
 
 export interface UserPropRowData {
   guildId: string;
@@ -152,7 +152,7 @@ export interface RouletteGame {
   updatedAt: number;
 }
 
-export interface NumberBombGuess {
+interface NumberBombGuess {
   userId: string;
   guess: number;
   exploded: boolean;

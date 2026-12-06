@@ -3,7 +3,6 @@ import {
   formatCharacterPromptsText,
   parseCharacterPromptsText,
   sanitizeExplicitCharCaptions,
-  type ParsedCharacterPromptsResult,
 } from './image/prompt/naiCharacterBlockParser.js';
 import {
   hasMultiCharacterOrViewCue,
@@ -11,10 +10,7 @@ import {
   mergePositivePrompts,
   stripExtraCharactersFromNegative,
 } from './image/prompt/naiPromptMerger.js';
-import {
-  parseStructuredNaiPrompt,
-  type StructuredNaiPrompt,
-} from './image/prompt/naiStructuredParser.js';
+import { parseStructuredNaiPrompt } from './image/prompt/naiStructuredParser.js';
 import {
   MAX_NAI_CHARACTERS,
   parseCoordSpec,
@@ -38,11 +34,6 @@ export {
   parseStructuredNaiPrompt,
   sanitizeTagSegment,
   splitTopLevelTags,
-  stripExtraCharactersFromNegative,
-  type ImagePromptContext,
-  type ParsedCharacterPromptsResult,
-  type ProcessedImagePrompt,
-  type StructuredNaiPrompt,
 };
 
 export class DefaultImagePromptProcessor implements ImagePromptProcessor {

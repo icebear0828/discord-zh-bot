@@ -42,7 +42,7 @@ function makeBuyOk(
   };
 }
 
-export function computeFinalPrice(
+function computeFinalPrice(
   ctx: ShopOpsContext,
   guildId: string,
   userId: string,

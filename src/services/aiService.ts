@@ -8,23 +8,24 @@ import type {
   AiUsageSummary,
 } from '../db/repositories/aiMemoryRepo.js';
 import type { GuildConfigRepo } from '../db/repositories/guildConfigRepo.js';
+import type { AiPackStore } from './ai/packs/packDiskStore.js';
 import type {
-  AiPackStore,
   CharacterCardPack,
   PackHistoryEntry,
   PresetPack,
-} from './aiPackStore.js';
+} from './ai/packs/packTypesAndBuiltins.js';
+import { AiOcPresetStore, listBuiltinOcPoses } from './ai/selfie/selfiePresetStore.js';
 import {
-  AiOcPresetStore,
   inferCardPreferredOcId,
-  listBuiltinOcPoses,
   resolveActiveOcOutfit,
   resolveActiveOcProfile,
-  type AiOcProfile,
-  type AiSelfieConfig,
-  type OcOutfitPreset,
-  type OcPosePreset,
-} from './aiOcSelfie.js';
+} from './ai/selfie/selfieOutfitsAndOotd.js';
+import type {
+  AiOcProfile,
+  AiSelfieConfig,
+  OcOutfitPreset,
+  OcPosePreset,
+} from './ai/selfie/selfieTypesAndDefaults.js';
 import type { AiUserProfile, AiUserRelation } from './aiProfiles.js';
 import type { AiRegexRule, AiRegexRuleInput } from './aiRegex.js';
 import type { ImportPackOptions } from './stPresetConverter.js';
@@ -54,14 +55,7 @@ import {
   upsertUserProfileOp,
 } from './ai/aiMemoryRegexProfileOps.js';
 import { AiInputSanitizerStore } from './ai/aiInputSanitizer.js';
-import {
-  AiChatArchiveWriter,
-  formatArchiveDateKey,
-  mergeAssistantReasoning,
-  type AiChatArchiveRecord,
-  type AiChatArchiveTurnInput,
-  type AiChatArchiveWriterOptions,
-} from './ai/aiChatArchive.js';
+import { AiChatArchiveWriter, formatArchiveDateKey } from './ai/aiChatArchive.js';
 import {
   clearChannelOverrideOp,
   downloadTextAttachmentOp,
@@ -97,30 +91,12 @@ import type {
 
 export {
   MAX_AI_IMAGE_BYTES,
-  MAX_AI_IMAGES_PER_MESSAGE,
-  type AiReplyUsageInfo,
-  type ChannelDebugTrace,
   type ContextMentionedUser,
   type DiscordAttachmentLike,
-  type ExtractedMemoryTag,
-  type GenerateAiReplyInput,
-  type GenerateAiReplyResult,
-  type MentionParticipant,
-  type PreviewCompiledPromptInput,
-  type PreviewCompiledPromptOutput,
   type RawContextMessage,
-  type ResolvedAiBinding,
-  type ResolveOutgoingMentionsResult,
 } from './ai/aiTypes.js';
 
-export {
-  calculateUsageCostUsd,
-  containsPromptInjectionMemoryTag,
-  estimatePromptTokens,
-  estimateTextTokens,
-  formatAiMinuteTimestamp,
-  isSafetyRefusalReply,
-} from './ai/aiSafetyAndTokens.js';
+export { formatAiMinuteTimestamp, isSafetyRefusalReply } from './ai/aiSafetyAndTokens.js';
 
 export {
   cleanAiOutput,
@@ -132,25 +108,12 @@ export {
 } from './ai/aiTextAndMentions.js';
 
 export {
-  extractVipAliases,
-  findCollidingVipAlias,
-  formatSpeakerLabel,
-} from './ai/aiSystemPromptBuilder.js';
-
-export {
   inferAttachmentImageMime,
   loadImageParts,
   mergeConversationHistory,
 } from './ai/aiHistoryAndVision.js';
 
-export {
-  AiChatArchiveWriter,
-  formatArchiveDateKey,
-  mergeAssistantReasoning,
-  type AiChatArchiveRecord,
-  type AiChatArchiveTurnInput,
-  type AiChatArchiveWriterOptions,
-};
+export { AiChatArchiveWriter, formatArchiveDateKey };
 
 export class AiService {
   private readonly debugTraces = new Map<string, ChannelDebugTrace>();

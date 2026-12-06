@@ -1,11 +1,11 @@
 import type Database from 'better-sqlite3';
 
 export type AiMemoryScopeType = 'user' | 'channel' | 'guild';
-export type AiUsageStatus = 'ok' | 'error';
+type AiUsageStatus = 'ok' | 'error';
 
-export const MAX_AI_USAGE_LOGS_PER_GUILD = 5000;
+const MAX_AI_USAGE_LOGS_PER_GUILD = 5000;
 
-export const FREE_TIER_AI_MODEL_PREFIXES = [
+const FREE_TIER_AI_MODEL_PREFIXES = [
   'pg/',
   'free/',
   'gemini-free/',
@@ -39,7 +39,7 @@ export interface AiUsageLogRecord {
   createdAt: number;
 }
 
-export interface AiUsageModelBreakdown {
+interface AiUsageModelBreakdown {
   model: string;
   calls: number;
   promptTokens: number;
@@ -48,7 +48,7 @@ export interface AiUsageModelBreakdown {
   costUsd: number;
 }
 
-export interface AiUsageUserBreakdown {
+interface AiUsageUserBreakdown {
   userId: string;
   calls: number;
   totalTokens: number;

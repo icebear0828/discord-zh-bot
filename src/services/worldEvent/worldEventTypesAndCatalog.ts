@@ -26,7 +26,7 @@ export interface WorldEventRuntimeState {
   rpgBridge?: RpgWorldBossBridge;
 }
 
-export interface PredictionOptionStat {
+interface PredictionOptionStat {
   index: number;
   label: string;
   totalAmount: number;

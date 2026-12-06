@@ -1,21 +1,9 @@
-import {
-  EmbedBuilder,
-  ModalBuilder,
-  type ChannelSelectMenuInteraction,
-  type RoleSelectMenuInteraction,
-} from 'discord.js';
+import { EmbedBuilder, ModalBuilder } from 'discord.js';
 import { MAX_COIN_AMOUNT } from '../../../config/economyConstants.js';
-import type { AppContext } from '../../../core/context.js';
 import { COLORS } from '../../../ui/embeds.js';
 import { buildRouletteDuelModal, buildRpsDuelModal } from '../../../ui/duelArenaBuilder.js';
 import { buildMenuMessage, truncateText } from '../../../ui/menuBuilder.js';
-import type { MenuActor, MenuFeedback, MenuView } from '../../../ui/menuShared.js';
-import { tryHandleAiMenuChannelSelect } from '../../aiMenuHandler.js';
-import {
-  tryHandleConfigMenuChannelSelect,
-  tryHandleConfigMenuRoleSelect,
-} from '../../configMenuHandler.js';
-import { tryHandleAdminImageChannelSelect } from '../../imageHandler.js';
+import type { MenuFeedback, MenuView } from '../../../ui/menuShared.js';
 import {
   ADMIN_DENIED_FEEDBACK,
   SUPER_ADMIN_DENIED_FEEDBACK,
@@ -25,7 +13,7 @@ import {
   safeEditOrFollowUp,
   sendPublicBroadcast,
 } from '../../menuHelpers.js';
-import { chainMenuHandlers, dispatchByAction, type ActionRouteTable } from '../subRouter.js';
+import { dispatchByAction, type ActionRouteTable } from '../subRouter.js';
 import {
   handleBankRobUserSelect,
   handlePocketRobUserSelect,
@@ -283,35 +271,4 @@ const USER_SELECT_ROUTES: ActionRouteTable<MenuUserSelectContext> = {
 
 export async function tryHandleMenuUserSelect(input: MenuUserSelectContext): Promise<boolean> {
   return dispatchByAction(input.actionType, input, USER_SELECT_ROUTES);
-}
-
-export async function dispatchMenuRoleSelect(
-  interaction: RoleSelectMenuInteraction,
-  ctx: AppContext,
-  guildId: string,
-  actor: MenuActor,
-  parts: string[],
-): Promise<boolean> {
-  return tryHandleConfigMenuRoleSelect(interaction, ctx, guildId, actor, parts);
-}
-
-export async function dispatchMenuChannelSelect(
-  interaction: ChannelSelectMenuInteraction,
-  ctx: AppContext,
-  guildId: string,
-  actor: MenuActor,
-  parts: string[],
-): Promise<boolean> {
-  return chainMenuHandlers(
-    [
-      (i, c, g, a, p) => tryHandleConfigMenuChannelSelect(i, c, g, a, p),
-      (i, c, g, a, p) => tryHandleAiMenuChannelSelect(i, c, g, a, p),
-      (i, c, g, a) => tryHandleAdminImageChannelSelect(i, c, g, a),
-    ],
-    interaction,
-    ctx,
-    guildId,
-    actor,
-    parts,
-  );
 }

@@ -34,7 +34,7 @@ const REAL_EPOCH_MS_FLOOR = 1_000_000_000_000;
 const ACTIVE_PROFILE_WINDOW_MAX_AGE_MS = 60 * 60_000;
 const STALE_CHANNEL_WINDOW_MAX_AGE_MS = 6 * 60 * 60_000;
 
-export function sanitizeBotContextContent(rawText: string): string | null {
+function sanitizeBotContextContent(rawText: string): string | null {
   const withoutFootnote = rawText.replace(SELFIE_FALLBACK_FOOTNOTE_RE, '').trim();
   if (!withoutFootnote) return null;
   if (withoutFootnote.startsWith('⚠️')) return null;
@@ -207,7 +207,7 @@ export function mergeConversationHistory(params: {
   return result;
 }
 
-export interface PreparedReplyTurnContext {
+interface PreparedReplyTurnContext {
   rawUserText: string;
   effectiveUserName: string;
   speakerDesc: string;

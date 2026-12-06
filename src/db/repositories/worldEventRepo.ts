@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import { parseStringArray } from '../jsonHelpers.js';
 
-export const WORLD_EVENT_SCHEMA_SQL = `
+const WORLD_EVENT_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS predictions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   guild_id TEXT NOT NULL,
@@ -75,8 +75,8 @@ export function initWorldEventSchema(db: Database.Database): void {
 }
 
 export type PredictionStatus = 'open' | 'locked' | 'settled' | 'cancelled';
-export type WorldEventType = 'chest' | 'boss';
-export type WorldEventStatus = 'active' | 'completed' | 'expired';
+type WorldEventType = 'chest' | 'boss';
+type WorldEventStatus = 'active' | 'completed' | 'expired';
 
 export interface Prediction {
   id: number;

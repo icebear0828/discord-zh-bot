@@ -10,7 +10,7 @@ import type { RpgClassKey, RpgDuelRulesMode, RpgItem } from '../../db/repositori
 import { formatAffixList, formatLegendaryEffect } from '../../services/rpgAffixes.js';
 import { computeItemEffectiveStats, type RpgRealmInfo } from '../../services/rpgService.js';
 import { COLORS, createErrorEmbed } from '../../ui/embeds.js';
-import { formatEffectiveStats, formatRpgItemDisplay } from '../../ui/rpgMenuBuilder.js';
+import { formatEffectiveStats, formatRpgItemDisplay } from '../../ui/rpg/rpgFormatters.js';
 import {
   resolveGameChatChannelId,
   sendPublicBroadcast,

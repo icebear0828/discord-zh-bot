@@ -78,7 +78,7 @@ export function pickWinners(
   return pool.slice(0, Math.min(winnerCount, pool.length));
 }
 
-export type JoinEntryResult =
+type JoinEntryResult =
   | { ok: true; joined: true; alreadyJoined: boolean; entryCount: number }
   | {
       ok: false;
@@ -87,7 +87,7 @@ export type JoinEntryResult =
       requiredRoleId?: string;
     };
 
-export type LeaveEntryResult =
+type LeaveEntryResult =
   | { ok: true; left: boolean; entryCount: number }
   | { ok: false; reason: 'not_found' | 'ended' };
 

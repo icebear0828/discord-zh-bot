@@ -17,7 +17,7 @@ Single source of truth for economic caps, robbery formulas, cooldowns, and expir
 
 ## 2. Shared Interaction & Menu Helpers (`src/interactions/menuHelpers.ts`)
 
-All menu and component handlers (`menuHandler.ts`, `gamesMenuHandler.ts`, `configMenuHandler.ts`, `aiMenuHandler.ts`, and domain handlers) must import from `menuHelpers.ts` rather than defining local duplicates.
+All menu and component handlers (`menuHandler.ts`, `gamesMenu/*`, `configMenu/*`, `aiMenu/*`, `image/*`, `duelArena/*`, `rpg/*`, `sharedActions/*`, and domain handlers) must import from `menuHelpers.ts` rather than defining local duplicates. Always import directly from concrete submodules (`interactions/{aiMenu,configMenu,gamesMenu,image,duelArena}/*`, `ui/rpg/*`, `services/rpg/combat/*`, `services/ai/{packs,selfie}/*`, `events/timers/*`) rather than creating pass-through outer barrels.
 
 | Category | Exported Symbols | Purpose |
 |---|---|---|
@@ -47,6 +47,13 @@ All menu and component handlers (`menuHandler.ts`, `gamesMenuHandler.ts`, `confi
 | `src/ui/embeds.ts` | `COLORS`, `renderProgressBar`, `formatDurationZh`, `createInfoEmbed`, `createSuccessEmbed`, `createErrorEmbed` | Theme colors, Chinese duration formatting, and standard Embed constructors |
 | `src/ui/localization.ts` | `applyZh` | Attach `zh-CN` and `zh-TW` name/description localizations to `SlashCommandBuilder` and options |
 | `src/services/rolePanelService.ts` | `isValidDiscordEmoji`, `computeRoleDiff` | Validate custom (`<a?:name:id>`) and Unicode emojis before calling Discord API; compute single/multi role diffs |
+| `src/utils/common.ts` | `isRecord`, `sleep`, `clampUnit`, `clampInt`, `pickFrom`, `escapeRegExp`, `formatDateKeyInTz`, `formatPreviousDateKeyInTz`, `formatMinuteTimestampInTz` | Shared type guards, math/random helpers, regex escaping, and timezone-aware date/minute formatters |
+| `src/utils/httpGateway.ts` | `resolveGatewayEndpointUrl`, `isRetryableGatewayStatus`, `parseRetryAfterHeaderMs`, `runGatewayRetryLoop` | Shared HTTP gateway URL normalization and retry/backoff loop for LLM and Image clients |
+| `src/utils/imageSniffer.ts` | `extractLowerUrlPathname`, `inferImageMimeFromMeta`, `detectImageMimeFromBuffer`, `parseImageDimensionsFromBuffer`, `buildDiscordWebpProxyUrl` | Shared image MIME/dimension sniffing and aspect-safe Discord CDN webp proxy URL builder |
+| `src/interactions/sharedActions/*.ts` | `executeShopPurchaseAndDeliverRole`, `applyRolePanelDiff`, `closeTicketChannelWithSummary`, `finalizeAndAnnounceGiveaway`, `executeClaimWorldChest`, `executeAttackWorldBoss`, `executeJoinRoulette`, `executeRouletteTurnAction`, `executeGuessNumberBomb`, `createAndAnnounceOpenDuel`, `executeAdminGrantCoins`, `executeAdminGrantAllCoins`, `executeAdminRandomRedPacket` | Shared dual-track executors unifying Slash commands, public interaction cards, and `/菜单` views (`shopAndRoleActions`, `ticketAndGiveawayActions`, `gamesAndDuelActions`, `adminEconomyActions`) |
+| `src/services/ai/selfie/selfieLexicon.ts` | `escapeRegexLiteral`, `splitPromptClauses`, `dedupePromptTags`, legwear/footwear/body-focus regexes, Style 08 prose constants | Single source of truth for OC selfie prompt tokenization, regex patterns, and R18 V5 Style 08 constants (import concrete selfie modules from `src/services/ai/selfie/*.js` and packs from `src/services/ai/packs/*.js`) |
+| `src/services/image/naiStyleCatalog.ts` | `detectNaiSceneTraits`, `applyNaiStylePreset` | Shared scene/lighting trait detection and NAI style preset application |
+| `src/services/ocPoseCatalog.ts` | `BUILTIN_OC_POSES`, `FALLBACK_OC_POSES`, `loadOcPosesFromDisk`, `OC_CAMERA_ANGLE_TAGS` | Hot-reloadable external OC pose catalog (`data/ai-packs/oc-poses.json`) with 12-pose SFW/mild fallback |
 
 ## 5. SQLite Repositories (`src/db/repositories/` & `src/db/schema.ts`)
 
@@ -77,4 +84,4 @@ Always access persistence through `ctx.repos.*` rather than writing ad-hoc SQL i
 ## 6. Dynamic Config & Timezone Rules
 
 - **Currency display:** Always read `const econ = ctx.repos.guildConfig.getOrCreate(guildId).economy;` and render `${econ.currencyEmoji}` and `${econ.currencyName}`. Never hardcode `星币` in commands, services, handlers, or UI builders (allowed only in `src/config/defaults.ts`, migrations, and test fixtures).
-- **Timezone & date keys:** Always read `ctx.timezone` (or the service constructor's `timezone` option) and compute daily boundaries via `getDateKey(nowMs, timezone)` and `getPreviousDateKey(nowMs, timezone)` from `src/services/economyService.ts`. Never hardcode `北京时间` or fixed `+8` offsets in business logic or user-facing UI strings.
+- **Timezone & date keys:** Always read `ctx.timezone` (or the service constructor's `timezone` option) and compute daily boundaries via `formatDateKeyInTz(nowMs, timezone)` / `formatPreviousDateKeyInTz(nowMs, timezone)` from `src/utils/common.ts` (or `getDateKey(nowMs, timezone)` from `src/services/economyService.ts`). Never hardcode `北京时间` or fixed `+8` offsets in business logic or user-facing UI strings.

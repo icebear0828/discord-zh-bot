@@ -33,7 +33,7 @@ const VALID_ROULETTE_DUEL_STATUSES = new Set<string>([
   'expired',
 ]);
 
-export function parseDuelStatus(value: string): DuelChallengeStatus {
+function parseDuelStatus(value: string): DuelChallengeStatus {
   if (VALID_DUEL_STATUSES.has(value)) {
     return value as DuelChallengeStatus;
   }
@@ -55,28 +55,28 @@ export function mapDuelChallengeRow(row: DuelChallengeSqlRow): DuelChallengeReco
   };
 }
 
-export function parseRpsMove(value: string | null): RpsMove | null {
+function parseRpsMove(value: string | null): RpsMove | null {
   if (value && VALID_RPS_MOVES.has(value)) {
     return value as RpsMove;
   }
   return null;
 }
 
-export function parseRpsStatus(value: string): RpsDuelStatus {
+function parseRpsStatus(value: string): RpsDuelStatus {
   if (VALID_RPS_STATUSES.has(value)) {
     return value as RpsDuelStatus;
   }
   return 'pending';
 }
 
-export function parseRouletteDuelStatus(value: string): DuelRouletteStatus {
+function parseRouletteDuelStatus(value: string): DuelRouletteStatus {
   if (VALID_ROULETTE_DUEL_STATUSES.has(value)) {
     return value as DuelRouletteStatus;
   }
   return 'pending';
 }
 
-export function parseRpsHistory(raw: string): RpsRoundEntry[] {
+function parseRpsHistory(raw: string): RpsRoundEntry[] {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];

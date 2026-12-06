@@ -22,14 +22,14 @@ import {
   setGuildActiveCardOp,
   setGuildActivePresetOp,
 } from '../../src/services/ai/aiPackBindingOps.js';
+import { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
 import {
-  AiPackStore,
   createBuiltinDefaultCard,
   createBuiltinDefaultPreset,
   DEFAULT_PACK_PRESET_ID,
   type CharacterCardPack,
   type PresetPack,
-} from '../../src/services/aiPackStore.js';
+} from '../../src/services/ai/packs/packTypesAndBuiltins.js';
 import { LlmClient } from '../../src/services/llmClient.js';
 
 describe('AiPackStore (disk-backed Git-friendly preset & card store)', () => {

@@ -14,7 +14,7 @@ import { parseJsonObject, parseJsonRecord } from './jsonHelpers.js';
 
 export const LATEST_SCHEMA_VERSION = 1;
 
-export interface SchemaMigration {
+interface SchemaMigration {
   readonly version: number;
   readonly name: string;
   readonly up: (db: Database.Database) => void;

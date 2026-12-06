@@ -18,13 +18,15 @@ import {
 } from '../../src/config/defaults.js';
 import {
   handleImageButton,
-  handleImageModal,
   handleImageStringSelect,
+} from '../../src/interactions/image/imageUserButtonsAndSelects.js';
+import { handleImageModal } from '../../src/interactions/image/imageUserModalSubmits.js';
+import {
   tryHandleAdminImageButton,
   tryHandleAdminImageChannelSelect,
   tryHandleAdminImageModal,
   tryHandleAdminImageStringSelect,
-} from '../../src/interactions/imageHandler.js';
+} from '../../src/interactions/image/imageAdminHandlers.js';
 import { routeInteraction } from '../../src/interactions/router.js';
 import type { ImageClient } from '../../src/services/imageClient.js';
 import { buildImageBatchResultMessages } from '../../src/ui/imageMenuBuilder.js';

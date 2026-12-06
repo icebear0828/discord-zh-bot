@@ -23,7 +23,7 @@ export interface PresetPromptBlock {
   content?: string;
 }
 
-export interface PresetSamplingConfig {
+interface PresetSamplingConfig {
   temperature?: number;
   maxTokens?: number;
   topP?: number;
@@ -31,7 +31,7 @@ export interface PresetSamplingConfig {
   presencePenalty?: number;
 }
 
-export interface PresetGatewayPolicy {
+interface PresetGatewayPolicy {
   mergeTopSystem?: boolean;
   depthSystemStrategy?: 'keep_system' | 'merge_into_user';
 }
@@ -41,7 +41,7 @@ export interface PresetCotStripConfig {
   tags: string[];
 }
 
-export interface PresetPrefillConfig {
+interface PresetPrefillConfig {
   enabled: boolean;
   content: string;
   keepInReply?: boolean;
@@ -102,7 +102,7 @@ export interface PackHistoryEntry {
 }
 
 export const DEFAULT_PACK_PRESET_ID = 'default-chat';
-export const DEFAULT_PACK_CARD_ID = 'community';
+const DEFAULT_PACK_CARD_ID = 'community';
 export const MAX_PACK_HISTORY_PER_ID = 20;
 
 const VALID_PACK_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;

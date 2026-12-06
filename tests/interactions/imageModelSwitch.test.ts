@@ -19,9 +19,9 @@ import { runMigrations } from '../../src/db/migrations.js';
 import { ImageRepo } from '../../src/db/repositories/imageRepo.js';
 import {
   handleImageButton,
-  handleImageModal,
   handleImageStringSelect,
-} from '../../src/interactions/imageHandler.js';
+} from '../../src/interactions/image/imageUserButtonsAndSelects.js';
+import { handleImageModal } from '../../src/interactions/image/imageUserModalSubmits.js';
 import { routeInteraction } from '../../src/interactions/router.js';
 import type {
   ImageClient,

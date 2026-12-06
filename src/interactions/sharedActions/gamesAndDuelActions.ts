@@ -14,7 +14,7 @@ import {
 } from '../../ui/worldEventMenuBuilder.js';
 import { checkModuleDisabled } from '../menuHelpers.js';
 
-export type CardPayload = ReturnType<typeof buildPredictionCard>;
+type CardPayload = ReturnType<typeof buildPredictionCard>;
 
 export function checkWorldAndEconomyModules(ctx: AppContext, guildId: string): string | null {
   return (
@@ -34,7 +34,7 @@ export function checkChaosAndEconomyModules(ctx: AppContext, guildId: string): s
 // World Events (Chest / Boss / Predictions)
 // ---------------------------------------------------------------------------
 
-export type ClaimChestOutcome =
+type ClaimChestOutcome =
   | {
       ok: true;
       amount: number;
@@ -107,7 +107,7 @@ export function executeClaimWorldChest(
   return { ok: false, reason: res.reason, errorText: msgMap[res.reason], staleCard };
 }
 
-export type AttackBossOutcome =
+type AttackBossOutcome =
   | {
       ok: true;
       missed: boolean;
@@ -612,7 +612,7 @@ export function executeGuessNumberBomb(
 // Duel Creation & Announcement (RPS / 1v1 Roulette / Dice)
 // ---------------------------------------------------------------------------
 
-export type CreateOpenDuelParams =
+type CreateOpenDuelParams =
   | {
       kind: 'dice';
       guildId: string;
@@ -643,14 +643,14 @@ export type CreateOpenDuelParams =
       customWager: string;
     };
 
-export interface DuelCardPublicPayload {
+interface DuelCardPublicPayload {
   allowedMentions: { users: string[] };
   content: string;
   embeds: EmbedBuilder[];
   components: ActionRowBuilder<ButtonBuilder>[];
 }
 
-export type CreateOpenDuelResult =
+type CreateOpenDuelResult =
   | {
       ok: true;
       duelId: string;

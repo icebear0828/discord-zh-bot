@@ -21,19 +21,15 @@ import {
 import {
   CREDIT_SCORE_DEFAULT,
   CREDIT_SCORE_MAX,
-  CREDIT_SCORE_MIN,
-  CREDIT_TIERS,
   DEFAULT_CREDIT_LOAN_CONFIG,
   getCreditTier,
   type AdjustCreditResult,
   type CreditLoanConfig,
   type CreditLoanOpsContext,
   type CreditProfileSummary,
-  type CreditTier,
   type CreditTierKey,
   type DeadbeatStatus,
   type GarnishResult,
-  type HustleEventKey,
   type OverdueNotice,
   type RepayLoanResult,
   type ReviewResult,
@@ -53,24 +49,9 @@ import {
   processOverdueLoansOp,
 } from './creditLoan/overdueAndGarnishOps.js';
 
-export {
-  CREDIT_SCORE_DEFAULT,
-  CREDIT_SCORE_MAX,
-  CREDIT_SCORE_MIN,
-  CREDIT_TIERS,
-  DEFAULT_CREDIT_LOAN_CONFIG,
-  getCreditTier,
-};
+export { CREDIT_SCORE_DEFAULT, CREDIT_SCORE_MAX, DEFAULT_CREDIT_LOAN_CONFIG, getCreditTier };
 export type {
-  AdjustCreditResult,
-  CreditLoanConfig,
-  CreditProfileSummary,
-  CreditTier,
   CreditTierKey,
-  DeadbeatStatus,
-  GarnishResult,
-  HustleEventKey,
-  OverdueNotice,
   RepayLoanResult,
   ReviewResult,
   SellButtResult,

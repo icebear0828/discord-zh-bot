@@ -26,7 +26,7 @@ import {
   type MenuFeedback,
 } from './menuShared.js';
 
-export interface CreditInspectTarget {
+interface CreditInspectTarget {
   id: string;
   displayName: string;
   avatarUrl: string;

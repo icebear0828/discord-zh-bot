@@ -12,7 +12,8 @@ import type {
   RpgTrial,
 } from '../db/repositories/rpgRepo.js';
 import type { SocialPetRepo } from '../db/repositories/socialPetRepo.js';
-import { buildHeroCombatantSnapshot, type CombatantSnapshot } from './rpgCombatEngine.js';
+import { buildHeroCombatantSnapshot } from './rpg/combat/combatSnapshots.js';
+import type { CombatantSnapshot } from './rpg/combat/combatTypes.js';
 import * as arenaOps from './rpg/rpgArenaAndDuelOps.js';
 import * as blacksmithOps from './rpg/rpgBlacksmithOps.js';
 import * as bossOps from './rpg/rpgBossAndWorldBridgeOps.js';
@@ -52,7 +53,6 @@ export {
   COOP_RECRUIT_TTL_MS,
   DAILY_ARENA_FIGHTS,
   DAILY_COOP_TICKETS,
-  DEFAULT_CREDIT_SCORE,
   DEFAULT_RPG_CONFIG,
   GUARD_ELIXIR_DAILY_LIMIT,
   GUARD_ELIXIR_PRICE,
@@ -66,7 +66,6 @@ export {
   MAX_TRIAL_SABOTEURS,
   MAX_TRIAL_SUPPORTERS,
   MIN_COOP_PARTY_SIZE,
-  MIN_IDLE_CLAIM_MS,
   PITY_BONUS_PER_FAIL_PCT,
   PROMO_PILL_BONUS_PCT,
   PROMO_PILL_DAILY_LIMIT,
@@ -75,38 +74,11 @@ export {
   PUBLIC_TRIAL_DURATION_MS,
   SABOTEUR_PENALTY_PCT,
   SABOTEUR_POOL_BONUS_PCT,
-  STAGES_PER_TIER,
   SUPPORTER_BONUS_PCT,
   WORLD_BOSS_HEAVY_BONUS_CAP,
   WORLD_BOSS_NORMAL_BONUS_CAP,
-  type AcceptPublicDuelResult,
-  type ArenaDailyRewardPreview,
-  type BreakthroughPreview,
-  type BuyAlchemyItemResult,
-  type BuyStaminaPotionResult,
-  type CancelPublicDuelResult,
-  type ChallengeArenaResult,
-  type ChooseClassResult,
-  type ClaimDailyArenaRewardResult,
-  type ClaimIdleHarvestResult,
-  type CombatStats,
-  type ConfigureTrialLoadoutResult,
-  type CreatePublicDuelResult,
   type EffectiveItemStats,
-  type HealInjuryResult,
-  type IdleHarvestPreview,
-  type InteractPublicTrialResult,
-  type PendingRpgItem,
-  type PetSynergyInfo,
-  type RpgCombatStats,
-  type RpgConfig,
-  type RpgLootSource,
   type RpgServiceOptions,
-  type RpgWorldBossBonus,
-  type RpgWorldBossBridge,
-  type SettlePublicTrialResult,
-  type SoloBreakthroughResult,
-  type StartPublicTrialResult,
   type SupporterPayout,
 } from './rpg/rpgTypesAndConfig.js';
 
@@ -115,9 +87,7 @@ export {
   RPG_CLASS_MAP,
   RPG_TIERS,
   RPG_TIER_MAP,
-  type RpgClassDef,
   type RpgRealmInfo,
-  type RpgTierDef,
 } from './rpg/rpgCatalogClassesAndTiers.js';
 
 export {
@@ -128,9 +98,7 @@ export {
 } from './rpg/rpgCatalogBossesAndItems.js';
 
 export {
-  applyCharacterXp,
   computeHealInjuryCost,
-  computeIdlePowerMultiplier,
   computeItemEffectiveStats,
   computeItemScore,
   computeTrialEffectiveRate,
@@ -141,25 +109,6 @@ export {
   isAtBreakthroughGate,
   xpNeededForRpgLevel,
 } from './rpg/rpgPureMath.js';
-
-export type {
-  BulkSalvageItemsResult,
-  EnhanceItemResult,
-  EquipBestGearChange,
-  EquipBestGearResult,
-  EquipItemResult,
-  ReforgeItemAffixesResult,
-  SalvageItemResult,
-  ToggleItemLockResult,
-  UnequipItemResult,
-} from './rpg/rpgBlacksmithOps.js';
-
-export type { ChallengeAbyssBossResult, RaidBossResult } from './rpg/rpgBossAndWorldBridgeOps.js';
-export type {
-  JoinCoopRaidResult,
-  LaunchCoopRaidResult,
-  StartCoopRaidResult,
-} from './rpg/rpgCoopRaidOps.js';
 
 export class RpgService {
   private readonly config: RpgConfig;

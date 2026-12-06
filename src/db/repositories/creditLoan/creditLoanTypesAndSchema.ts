@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 
-export const CREDIT_LOAN_SCHEMA_SQL = `
+const CREDIT_LOAN_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS credit_accounts (
   guild_id TEXT NOT NULL,
   user_id TEXT NOT NULL,

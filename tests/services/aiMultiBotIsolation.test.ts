@@ -8,20 +8,25 @@ import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import { BUILTIN_PROTECTED_TERMS } from '../../src/services/ai/aiInputSanitizer.js';
 import { resolvePreviousSameUserTurnText } from '../../src/services/ai/aiSystemPromptBuilder.js';
 import type { RawContextMessage } from '../../src/services/ai/aiTypes.js';
+import { AiOcPresetStore } from '../../src/services/ai/selfie/selfiePresetStore.js';
+import { compileOcSelfiePrompt } from '../../src/services/ai/selfie/selfiePromptCompiler.js';
 import {
-  AiOcPresetStore,
-  compileOcSelfiePrompt,
   DEFAULT_AI_SELFIE_CONFIG,
+  type AiOcProfile,
+} from '../../src/services/ai/selfie/selfieTypesAndDefaults.js';
+import {
   getOutfitOotdPool,
-  hasExplicitSelfieRequest,
   listOcOutfits,
   resolveActiveOcOutfit,
   resolveActiveOcProfile,
-  type AiOcProfile,
-} from '../../src/services/aiOcSelfie.js';
+} from '../../src/services/ai/selfie/selfieOutfitsAndOotd.js';
 import { shouldRunSidecarShotPlanner } from '../../src/services/ai/selfie/selfieShotPlanner.js';
-import { extractRecentSelfieContextTurns } from '../../src/services/ai/selfie/selfieTurnInference.js';
-import { AiPackStore, createBuiltinDefaultCard } from '../../src/services/aiPackStore.js';
+import {
+  extractRecentSelfieContextTurns,
+  hasExplicitSelfieRequest,
+} from '../../src/services/ai/selfie/selfieTurnInference.js';
+import { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
+import { createBuiltinDefaultCard } from '../../src/services/ai/packs/packTypesAndBuiltins.js';
 import { AiService } from '../../src/services/aiService.js';
 import { LlmClient } from '../../src/services/llmClient.js';
 

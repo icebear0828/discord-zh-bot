@@ -15,13 +15,12 @@ import { adventureCommand } from '../../src/commands/fun/adventure.js';
 import { handleRpgButton, handleRpgStringSelect } from '../../src/interactions/rpgHandler.js';
 import { getRpgRealmInfo } from '../../src/services/rpgService.js';
 import type { BuiltMenuMessage, MenuActor } from '../../src/ui/menuShared.js';
+import { buildPublicTrialCard, buildRpgTrialView } from '../../src/ui/rpg/rpgTrialViews.js';
 import {
-  buildPublicTrialCard,
   buildRpgClassSwitchView,
-  buildRpgGearView,
   buildRpgHomeView,
-  buildRpgTrialView,
-} from '../../src/ui/rpgMenuBuilder.js';
+} from '../../src/ui/rpg/rpgHomeAndClassViews.js';
+import { buildRpgGearView } from '../../src/ui/rpg/rpgGearView.js';
 import {
   createTestCtx,
   makeMockMember as createSharedMockMember,

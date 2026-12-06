@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import type { GuildConfigRepo } from '../db/repositories/guildConfigRepo.js';
 import type { TicketRecord, TicketRepo } from '../db/repositories/ticketRepo.js';
 
-export type ReserveTicketSlotResult =
+type ReserveTicketSlotResult =
   | { ok: true; ticketNumber: number; reservationId: number }
   | { ok: false; openCount: number; maxOpen: number };
 

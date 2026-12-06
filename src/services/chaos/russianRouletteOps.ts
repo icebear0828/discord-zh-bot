@@ -13,7 +13,7 @@ import {
   type TimedOutRouletteUpdate,
 } from './chaosCatalogAndTypes.js';
 
-export function shufflePlayers(players: readonly string[], rng: () => number): string[] {
+function shufflePlayers(players: readonly string[], rng: () => number): string[] {
   const arr = [...players];
   for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));

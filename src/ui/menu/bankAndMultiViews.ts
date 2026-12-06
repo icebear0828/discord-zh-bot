@@ -36,7 +36,7 @@ import {
   type MenuFeedback,
 } from '../menuShared.js';
 
-export const SOCIAL_ACTIONS: ReadonlyArray<{
+const SOCIAL_ACTIONS: ReadonlyArray<{
   value: InteractionAction;
   label: string;
   description: string;

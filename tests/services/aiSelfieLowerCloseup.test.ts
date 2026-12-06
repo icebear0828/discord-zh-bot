@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { compileOcSelfiePrompt } from '../../src/services/ai/selfie/selfiePromptCompiler.js';
 import {
-  compileOcSelfiePrompt,
   hasExplicitSelfieRequest,
   inferOcSelfieSpecFromTurn,
-  type AiOcProfile,
-  type OcOutfitPreset,
-  type OcPosePreset,
-} from '../../src/services/aiOcSelfie.js';
+} from '../../src/services/ai/selfie/selfieTurnInference.js';
+import type {
+  AiOcProfile,
+  OcOutfitPreset,
+  OcPosePreset,
+} from '../../src/services/ai/selfie/selfieTypesAndDefaults.js';
 
 const PLAN_A_TEST_POSES: readonly OcPosePreset[] = [
   {

@@ -202,7 +202,7 @@ export function formatRpsMoveLabel(move: RpsMove): string {
   }
 }
 
-export function claimEligibleBounty(
+function claimEligibleBounty(
   deps: DuelArenaDeps,
   guildId: string,
   loserId: string,

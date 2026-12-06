@@ -1,6 +1,5 @@
 import type {
   RpgAffix,
-  RpgAffixKind,
   RpgClassKey,
   RpgItemRarity,
   RpgItemSlot,
@@ -9,16 +8,15 @@ import type {
 
 export type {
   RpgAffix,
-  RpgAffixKind,
   RpgClassKey,
   RpgItemRarity,
   RpgItemSlot,
   RpgLegendaryEffect,
 };
-export type RpgTrialStatus = 'pending' | 'succeeded' | 'failed' | 'cancelled';
+type RpgTrialStatus = 'pending' | 'succeeded' | 'failed' | 'cancelled';
 export type RpgDuelRulesMode = 'full' | 'equalized';
-export type RpgDuelStatus = 'pending' | 'completed' | 'expired' | 'cancelled';
-export type RpgRaidStatus = 'recruiting' | 'completed' | 'failed' | 'cancelled';
+type RpgDuelStatus = 'pending' | 'completed' | 'expired' | 'cancelled';
+type RpgRaidStatus = 'recruiting' | 'completed' | 'failed' | 'cancelled';
 
 export interface RpgCharacter {
   guildId: string;

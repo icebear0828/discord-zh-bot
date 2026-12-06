@@ -33,7 +33,7 @@ const RP_SOLO_GENITAL_CLOSEUP_RE =
 const RP_ASS_CLOSEUP_RE =
   /(?:(?:翘臀|屁股|美臀)[\p{L}\s]{0,4}特写|(?:撅起|翘起)[\s\S]{0,8}(?:屁股|翘臀|臀瓣)|拍打[\s\S]{0,8}(?:屁股|翘臀|臀肉))/u;
 
-export interface RoleplayActionRule {
+interface RoleplayActionRule {
   readonly requireNsfw?: boolean;
   readonly pattern: RegExp;
   readonly duo: boolean;
@@ -41,7 +41,7 @@ export interface RoleplayActionRule {
   readonly sfwPose?: string;
 }
 
-export const ROLEPLAY_ACTION_RULES: readonly RoleplayActionRule[] = [
+const ROLEPLAY_ACTION_RULES: readonly RoleplayActionRule[] = [
   // 1. High-specificity R18 service / bondage / environment-anchored acts
   {
     requireNsfw: true,
@@ -268,7 +268,7 @@ function resolveRoleplaySceneOverride(corpus: string, nsfw: boolean): string | u
   return undefined;
 }
 
-export interface RoleplayAutoSceneTraits {
+interface RoleplayAutoSceneTraits {
   nsfw: boolean;
   duo: boolean;
   pose?: string;

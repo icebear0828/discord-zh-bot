@@ -188,7 +188,7 @@ export function resolveActiveOcOutfit(params: {
   return pool[index]!;
 }
 
-export function stripHeadwearFromHairAccessory(hairAccessory: string): string {
+function stripHeadwearFromHairAccessory(hairAccessory: string): string {
   const kept = splitPromptClauses(hairAccessory).filter(
     (segment) => !HEADWEAR_CLAUSE_RE.test(segment),
   );

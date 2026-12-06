@@ -2,7 +2,7 @@
  * Handler callback for a declarative interaction sub-route.
  * Returning `false` signals that the action was not claimed and lets fallbacks proceed.
  */
-export type SubRouteHandler<TInput> = (input: TInput) => Promise<boolean | void> | boolean | void;
+type SubRouteHandler<TInput> = (input: TInput) => Promise<boolean | void> | boolean | void;
 
 /**
  * Declarative routing table mapping action keys to sub-handlers.
@@ -14,7 +14,7 @@ export interface ActionRouteTable<TInput> {
 /**
  * Parsed segments of a colon-delimited Discord component customId.
  */
-export interface ParsedCustomId {
+interface ParsedCustomId {
   prefix: string;
   section: string | undefined;
   action: string | undefined;

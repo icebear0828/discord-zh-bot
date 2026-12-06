@@ -1,7 +1,7 @@
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
 import { MAX_COIN_AMOUNT } from '../../config/economyConstants.js';
 import type { AppContext, CommandDefinition } from '../../core/context.js';
-import { applyWinnerNicknameRename } from '../../interactions/duelArenaHandler.js';
+import { applyWinnerNicknameRename } from '../../interactions/duelArena/nicknamePenaltyHelper.js';
 import { createAndAnnounceOpenDuel } from '../../interactions/sharedActions/gamesAndDuelActions.js';
 import { MAX_CUSTOM_WAGER_LEN } from '../../services/duelArenaService.js';
 import { createErrorEmbed, createSuccessEmbed } from '../../ui/embeds.js';

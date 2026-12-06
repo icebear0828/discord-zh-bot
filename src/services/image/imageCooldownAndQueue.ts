@@ -5,7 +5,7 @@ import type {
   QueuedImageJob,
 } from './imageTypes.js';
 
-export type ImageGateCheckResult =
+type ImageGateCheckResult =
   | { ok: true }
   | {
       ok: false;
@@ -14,7 +14,7 @@ export type ImageGateCheckResult =
       retryAfterSec?: number;
     };
 
-export interface CooldownCheckResult {
+interface CooldownCheckResult {
   ok: boolean;
   retryAfterSec?: number;
   prevTimestamp?: number;

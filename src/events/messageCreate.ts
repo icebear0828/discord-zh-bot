@@ -17,7 +17,7 @@ import {
 } from '../services/aiService.js';
 import type { AppContext } from '../core/context.js';
 import { buildWorldBossCard, buildWorldChestCard } from '../ui/worldEventMenuBuilder.js';
-import { sendLevelUpNotice, syncLevelRewardRoles } from './ready.js';
+import { sendLevelUpNotice, syncLevelRewardRoles } from './timers/levelUpNotifier.js';
 
 const AI_USER_COOLDOWN_MS = 5_000;
 export const AI_CHANNEL_MAX_PENDING = 4;

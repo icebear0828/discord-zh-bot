@@ -13,9 +13,9 @@ import {
 } from '../../types/domainTypes.js';
 import { isRecord } from '../../utils/common.js';
 
-export type ImageGenStatus = 'ok' | 'error';
+type ImageGenStatus = 'ok' | 'error';
 
-export const MAX_IMAGE_RECORDS_PER_GUILD = 2000;
+const MAX_IMAGE_RECORDS_PER_GUILD = 2000;
 
 export interface ImageGenerationRecord {
   id: number;
@@ -42,7 +42,7 @@ export interface ImageGenerationRecord {
   createdAt: number;
 }
 
-export interface CreateImageGenerationInput {
+interface CreateImageGenerationInput {
   guildId: string;
   channelId: string;
   userId: string;

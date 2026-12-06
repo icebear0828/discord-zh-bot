@@ -2,7 +2,7 @@ import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } f
 import type { AppContext, CommandDefinition } from '../../core/context.js';
 import { getActor } from '../../interactions/menuHelpers.js';
 import { applyZh } from '../../ui/localization.js';
-import { buildRpgHomeView } from '../../ui/rpgMenuBuilder.js';
+import { buildRpgHomeView } from '../../ui/rpg/rpgHomeAndClassViews.js';
 import { requireGuildMember, requireModuleEnabled } from '../guards.js';
 
 export const adventureCommand: CommandDefinition = {

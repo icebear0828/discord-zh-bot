@@ -20,7 +20,8 @@ import {
   ROB_ATTACKER_MIN_ASSETS,
 } from '../../src/config/economyConstants.js';
 import { robCommand } from '../../src/commands/economy/rob.js';
-import { registerReadyEvent, runGamesTick } from '../../src/events/ready.js';
+import { registerReadyEvent } from '../../src/events/ready.js';
+import { runGamesTick } from '../../src/events/timers/gamesSettlementTimer.js';
 import { routeInteraction } from '../../src/interactions/router.js';
 import { BlackjackManager, type Card } from '../../src/services/blackjackService.js';
 import { MultiplayerService } from '../../src/services/multiplayerService.js';

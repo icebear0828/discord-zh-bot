@@ -5,7 +5,7 @@ import type { BuyResult } from '../../services/shopService.js';
 import { createSuccessEmbed } from '../../ui/embeds.js';
 import { formatShopBuyError } from '../../ui/menuShared.js';
 
-export type ShopPurchaseExecutionResult =
+type ShopPurchaseExecutionResult =
   | {
       ok: true;
       res: Extract<BuyResult, { ok: true }>;
@@ -21,7 +21,7 @@ export type ShopPurchaseExecutionResult =
       deferred: boolean;
     };
 
-export function formatShopPurchaseOutcome(
+function formatShopPurchaseOutcome(
   res: Extract<BuyResult, { ok: true }>,
   actorDisplayName: string,
   lvlCfg: { statName: string; statUnit: string },
@@ -228,7 +228,7 @@ export async function executeShopPurchaseAndDeliverRole(params: {
   return { ok: true, res, detail, highlightBroadcast, deferred };
 }
 
-export type ApplyRolePanelDiffResult =
+type ApplyRolePanelDiffResult =
   | {
       ok: true;
       added: string[];

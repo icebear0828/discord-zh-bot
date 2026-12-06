@@ -30,7 +30,7 @@ import {
   type OcSelfieFraming, type OcSelfieStyle, type SelfieSkillSpec,
 } from './selfieTypesAndDefaults.js';
 
-export interface CompileOcSelfiePromptParams {
+interface CompileOcSelfiePromptParams {
   oc: AiOcProfile;
   activeOutfit?: OcOutfitPreset;
   poses?: readonly OcPosePreset[];

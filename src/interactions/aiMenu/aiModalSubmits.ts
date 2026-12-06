@@ -1,6 +1,9 @@
 import type { ModalSubmitInteraction } from 'discord.js';
 import type { AppContext } from '../../core/context.js';
-import { normalizeOcAppearance, normalizeOcCostumeTier } from '../../services/aiOcSelfie.js';
+import {
+  normalizeOcAppearance,
+  normalizeOcCostumeTier,
+} from '../../services/ai/selfie/selfieTypesAndDefaults.js';
 import { formatAiRelationBadge } from '../../services/aiProfiles.js';
 import { isValidAiRegexScope, type AiRegexRuleScope } from '../../services/aiRegex.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';

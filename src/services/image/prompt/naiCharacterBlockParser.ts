@@ -23,7 +23,7 @@ export const GLOBAL_UC_HEADER_RE =
 export const NOTES_HEADER_RE = /^(?:补充|附注|说明|Note|Notes)\s*[:：]\s*(.*)$/i;
 export const INLINE_BASE_CHAR_LINE_RE = /^\s*Character\s+([1-6])\s*:\s*(.+)$/i;
 
-export interface ParsedSingleCharBlock {
+interface ParsedSingleCharBlock {
   caption: NaiCharCaption;
   hasExplicitCoord: boolean;
 }
@@ -103,7 +103,7 @@ export function parseSingleCharacterBlock(
   };
 }
 
-export interface ParsedCharacterPromptsResult {
+interface ParsedCharacterPromptsResult {
   charCaptions: NaiCharCaption[];
   hasExplicitCoords: boolean;
 }

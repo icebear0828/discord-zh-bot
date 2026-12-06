@@ -12,7 +12,6 @@ import {
   sumTargetDeltaOnDateQuery,
 } from './creditLoan/creditAccountAndReviewQueries.js';
 import {
-  CREDIT_LOAN_SCHEMA_SQL,
   initCreditLoanSchema,
   type CreditAccount,
   type CreditLog,
@@ -43,18 +42,16 @@ import {
   updateLoanQuery,
 } from './creditLoan/loanHustleGambleQueries.js';
 
-export { CREDIT_LOAN_SCHEMA_SQL, initCreditLoanSchema };
+export { initCreditLoanSchema };
 export type {
   CreditAccount,
   CreditLog,
-  CreditReview,
   CreditReviewKind,
   DeadbeatEntry,
   GamblingLeaderboardSort,
   GamblingStats,
   HustleStats,
   Loan,
-  LoanStatus,
   LoanType,
   PaginatedResult,
 };

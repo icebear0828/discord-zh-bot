@@ -12,7 +12,7 @@ export const STAGE_ZH_LABELS: readonly string[] = [
   '九重',
 ];
 
-export interface RpgClassDef {
+interface RpgClassDef {
   key: RpgClassKey;
   name: string;
   emoji: string;

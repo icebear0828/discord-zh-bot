@@ -10,9 +10,11 @@ import { handleChaosButton, handleChaosModal } from '../../src/interactions/chao
 import {
   tryHandleGamesMenuButton,
   tryHandleGamesMenuModal,
+} from '../../src/interactions/gamesMenu/gamesMenuDispatch.js';
+import {
   tryHandleGamesMenuStringSelect,
   tryHandleGamesMenuUserSelect,
-} from '../../src/interactions/gamesMenuHandler.js';
+} from '../../src/interactions/gamesMenu/gamesStringAndUserSelects.js';
 import { handleMultiplayerButton } from '../../src/interactions/multiplayerHandler.js';
 import { executeAdminGrantCoins } from '../../src/interactions/sharedActions/adminEconomyActions.js';
 import {

@@ -28,22 +28,19 @@ import {
 } from './worldEventHandler.js';
 import { handleSocialPetButton } from './socialPetHandler.js';
 import { handleCreditLoanButton, handleCreditLoanModal, handleCreditLoanUserSelect } from './creditLoanHandler.js';
+import { handleDuelArenaButton } from './duelArena/duelArenaButtons.js';
 import {
-  handleDuelArenaButton,
   handleDuelArenaModal,
   handleDuelArenaStringSelect,
-} from './duelArenaHandler.js';
+} from './duelArena/duelArenaSelectAndModals.js';
 import {
   handleRpgButton,
   handleRpgModal,
   handleRpgStringSelect,
   handleRpgUserSelect,
 } from './rpgHandler.js';
-import {
-  handleImageButton,
-  handleImageModal,
-  handleImageStringSelect,
-} from './imageHandler.js';
+import { handleImageButton, handleImageStringSelect } from './image/imageUserButtonsAndSelects.js';
+import { handleImageModal } from './image/imageUserModalSubmits.js';
 
 import { extractDiscordErrorCode } from './menuHelpers.js';
 

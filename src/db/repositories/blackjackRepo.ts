@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import type { BlackjackStatus, Card, Rank, Suit } from '../../types/domainTypes.js';
 
-export const BLACKJACK_SCHEMA_SQL = `
+const BLACKJACK_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS blackjack_games (
   guild_id TEXT NOT NULL,
   user_id TEXT NOT NULL,

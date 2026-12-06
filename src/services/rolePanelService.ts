@@ -6,7 +6,7 @@ import {
   type RolePanelSelectionMode,
 } from '../db/repositories/rolePanelRepo.js';
 
-export interface RoleDiff {
+interface RoleDiff {
   toAdd: string[];
   toRemove: string[];
 }

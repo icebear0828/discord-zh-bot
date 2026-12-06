@@ -1,11 +1,11 @@
-export type SupportedImageMime = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+type SupportedImageMime = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
 
 export interface ImageDimensions {
   readonly width: number;
   readonly height: number;
 }
 
-export interface DiscordImageAttachmentLike {
+interface DiscordImageAttachmentLike {
   readonly url?: string | null;
   readonly proxyUrl?: string | null;
   readonly contentType?: string | null;

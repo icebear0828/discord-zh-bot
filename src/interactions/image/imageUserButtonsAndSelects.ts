@@ -50,7 +50,7 @@ import {
   buildUserPrefsModal,
 } from './imageModals.js';
 
-export async function runSavedPayloadReroll(params: {
+async function runSavedPayloadReroll(params: {
   interaction: ButtonInteraction | StringSelectMenuInteraction;
   ctx: AppContext;
   guildId: string;

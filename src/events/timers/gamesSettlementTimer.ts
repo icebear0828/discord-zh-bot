@@ -1,16 +1,14 @@
 import type { Client } from 'discord.js';
 import type { AppContext } from '../../core/context.js';
-import { applyRouletteTimeoutPenalty } from '../../interactions/duelArenaHandler.js';
+import { applyRouletteTimeoutPenalty } from '../../interactions/duelArena/nicknamePenaltyHelper.js';
 import { editChannelMessage, sendToChannel } from '../../interactions/menuHelpers.js';
 import { buildNumberBombCard, buildRouletteCard } from '../../ui/chaosMenuBuilder.js';
 import { buildRouletteDuelCard, buildRpsDuelCard } from '../../ui/duelArenaBuilder.js';
 import { createInfoEmbed, createSuccessEmbed } from '../../ui/embeds.js';
 import { buildDuelMessage } from '../../ui/menuBuilder.js';
-import {
-  buildPublicTrialCard,
-  buildRpgCoopRaidCard,
-  buildRpgPublicDuelCard,
-} from '../../ui/rpgMenuBuilder.js';
+import { buildPublicTrialCard } from '../../ui/rpg/rpgTrialViews.js';
+import { buildRpgCoopRaidCard } from '../../ui/rpg/rpgCoopViews.js';
+import { buildRpgPublicDuelCard } from '../../ui/rpg/rpgPvpViews.js';
 import { buildPetBattleCard, buildProposalCard } from '../../ui/socialPetMenuBuilder.js';
 import {
   buildPredictionCard,

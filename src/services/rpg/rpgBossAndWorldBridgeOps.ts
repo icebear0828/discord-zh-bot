@@ -1,11 +1,8 @@
 import type { RpgCharacter, RpgItem, RpgItemRarity } from '../../db/repositories/rpgRepo.js';
 import { getSalvageArcaneDust } from '../rpgAffixes.js';
-import {
-  buildTierBossCombatant,
-  simulateRpgBattle,
-  type RpgBattleRating,
-  type RpgBattleReport,
-} from '../rpgCombatEngine.js';
+import { buildTierBossCombatant } from './combat/combatSnapshots.js';
+import { simulateRpgBattle } from './combat/soloBattleSim.js';
+import type { RpgBattleRating, RpgBattleReport } from './combat/combatTypes.js';
 import { generateTierItem, RARITY_ORDER } from './rpgCatalogBossesAndItems.js';
 import { RPG_CLASSES, RPG_CLASS_MAP, type RpgTierDef } from './rpgCatalogClassesAndTiers.js';
 import {
@@ -26,7 +23,7 @@ import {
   type RpgWorldBossBridge,
 } from './rpgTypesAndConfig.js';
 
-export type RaidBossResult =
+type RaidBossResult =
   | {
       ok: true;
       runsExecuted: number;
@@ -53,7 +50,7 @@ export type RaidBossResult =
     }
   | { ok: false; reason: 'no_class_selected' | 'insufficient_stamina' };
 
-export type ChallengeAbyssBossResult =
+type ChallengeAbyssBossResult =
   | {
       ok: true;
       won: boolean;

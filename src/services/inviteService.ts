@@ -1,6 +1,6 @@
 import type { InviteRecord, InviteRepo } from '../db/repositories/inviteRepo.js';
 
-export interface InviteSnapshotItem {
+interface InviteSnapshotItem {
   code: string;
   uses: number;
   inviterId?: string | null;

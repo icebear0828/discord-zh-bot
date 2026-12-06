@@ -6,16 +6,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppContext } from '../../src/core/context.js';
 import { handleMessageCreate, resetAiRuntimeGuards } from '../../src/events/messageCreate.js';
 import { tryHandleAiMenuChannelSelect } from '../../src/interactions/aiMenu/aiChannelAndUserSelects.js';
+import { AiOcPresetStore } from '../../src/services/ai/selfie/selfiePresetStore.js';
 import {
-  AiOcPresetStore,
   hasExplicitSelfieRequest,
   inferOcSelfieSpecFromTurn,
-  resetPoseRotationState,
+} from '../../src/services/ai/selfie/selfieTurnInference.js';
+import { resetPoseRotationState } from '../../src/services/ai/selfie/selfiePoseSelector.js';
+import {
   sanitizeStoredAiSelfieConfig,
-  type AiOcProfile,
-  type OcOutfitPreset,
-} from '../../src/services/aiOcSelfie.js';
-import { AiPackStore } from '../../src/services/aiPackStore.js';
+} from '../../src/services/ai/selfie/selfieExternalSanitizer.js';
+import type {
+  AiOcProfile,
+  OcOutfitPreset,
+} from '../../src/services/ai/selfie/selfieTypesAndDefaults.js';
+import { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
 import { buildMenuMessage } from '../../src/ui/menuBuilder.js';
 import { createTestCtx } from '../helpers/testContext.js';
 

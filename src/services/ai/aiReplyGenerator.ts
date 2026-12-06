@@ -37,7 +37,7 @@ import {
   type GenerateAiReplyResult,
 } from './aiTypes.js';
 
-export interface CleanedCompletionResult {
+interface CleanedCompletionResult {
   cotStripped: { cleaned: string; extractedCot: string };
   tags: ExtractedMemoryTag[];
   cleanedText: string;
@@ -58,7 +58,7 @@ export function createMemoizedCompletionExtractor(
   };
 }
 
-export function saveChannelDebugTrace(
+function saveChannelDebugTrace(
   debugTraces: Map<string, ChannelDebugTrace>,
   trace: ChannelDebugTrace,
 ): void {

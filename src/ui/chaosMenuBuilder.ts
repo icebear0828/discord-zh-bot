@@ -33,7 +33,7 @@ import {
   type MenuFeedback,
 } from './menuShared.js';
 
-export function parseBombPayoutsJson(raw: string): BombPayout[] {
+function parseBombPayoutsJson(raw: string): BombPayout[] {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];

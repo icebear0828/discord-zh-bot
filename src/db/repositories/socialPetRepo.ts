@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import { parseStringArray } from '../jsonHelpers.js';
 
-export const SOCIAL_PET_SCHEMA_SQL = `
+const SOCIAL_PET_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS relationships (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   guild_id TEXT NOT NULL,
@@ -86,9 +86,9 @@ export function initSocialPetSchema(db: Database.Database): void {
 }
 
 export type RelationshipType = 'marriage' | 'sworn';
-export type ProposalStatus = 'pending' | 'accepted' | 'declined' | 'expired';
+type ProposalStatus = 'pending' | 'accepted' | 'declined' | 'expired';
 export type PetRarity = 'N' | 'R' | 'SR' | 'SSR';
-export type PetBattleStatus = 'pending' | 'completed' | 'declined' | 'expired';
+type PetBattleStatus = 'pending' | 'completed' | 'declined' | 'expired';
 
 export interface Relationship {
   id: number;
@@ -220,7 +220,7 @@ interface PetBattleSqlRow {
   expires_at: number;
 }
 
-export function normalizeUserPair(u1: string, u2: string): [string, string] {
+function normalizeUserPair(u1: string, u2: string): [string, string] {
   return u1 < u2 ? [u1, u2] : [u2, u1];
 }
 

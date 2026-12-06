@@ -10,14 +10,14 @@ import {
   respondFromModal,
 } from '../menuHelpers.js';
 
-export const SPECIAL_KIND_BOX: ReadonlySet<string> = new Set([
+const SPECIAL_KIND_BOX: ReadonlySet<string> = new Set([
   '盲盒',
   '神秘盲盒',
   'mystery_box',
   'box',
 ]);
 
-export const SPECIAL_KIND_TITLE: ReadonlySet<string> = new Set([
+const SPECIAL_KIND_TITLE: ReadonlySet<string> = new Set([
   '称号券',
   '自定义称号券',
   'custom_title',

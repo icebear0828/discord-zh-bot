@@ -10,7 +10,7 @@ import {
   stripHeaderDecorations,
 } from './naiCharacterBlockParser.js';
 
-export interface StructuredNaiPrompt {
+interface StructuredNaiPrompt {
   basePrompt: string;
   charCaptions: NaiCharCaption[];
   negativePrompt: string;

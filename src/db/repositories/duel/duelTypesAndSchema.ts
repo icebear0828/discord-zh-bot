@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 
-export const DUEL_SCHEMA_SQL = `
+const DUEL_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS duel_challenges (
   id TEXT PRIMARY KEY,
   guild_id TEXT NOT NULL,

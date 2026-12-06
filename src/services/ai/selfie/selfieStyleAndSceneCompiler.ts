@@ -44,9 +44,9 @@ import {
   type OcSelfieStyle,
 } from './selfieTypesAndDefaults.js';
 
-export type OcSelfieStyleId = OcSelfieStyle;
+type OcSelfieStyleId = OcSelfieStyle;
 
-export interface SelfieStyleRule {
+interface SelfieStyleRule {
   readonly id: OcSelfieStyleId;
   readonly baseUc: string;
   readonly negative20Guard?: string;

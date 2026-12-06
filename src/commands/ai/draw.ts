@@ -4,7 +4,7 @@ import {
   type ChatInputCommandInteraction,
   type SlashCommandOptionsOnlyBuilder,
 } from 'discord.js';
-import { executeAndReplyImageBatch } from '../../interactions/imageHandler.js';
+import { executeAndReplyImageBatch } from '../../interactions/image/imageBatchReplyRunner.js';
 import type { AppContext, CommandDefinition } from '../../core/context.js';
 import { createErrorEmbed } from '../../ui/embeds.js';
 import { buildUserImageMenuView } from '../../ui/imageMenuBuilder.js';

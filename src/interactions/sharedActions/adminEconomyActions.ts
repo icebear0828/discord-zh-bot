@@ -2,12 +2,12 @@ import type { EmbedBuilder, Guild } from 'discord.js';
 import type { AppContext } from '../../core/context.js';
 import { createSuccessEmbed } from '../../ui/embeds.js';
 
-export interface AdminPublicEmbedPayload {
+interface AdminPublicEmbedPayload {
   content: string;
   embeds: EmbedBuilder[];
 }
 
-export interface AdminGrantCoinsResult {
+interface AdminGrantCoinsResult {
   isGrant: boolean;
   newCoins: number;
   publicPayload?: AdminPublicEmbedPayload;
@@ -84,7 +84,7 @@ export async function executeAdminGrantAllCoins(params: {
   };
 }
 
-export type AdminRandomRedPacketResult =
+type AdminRandomRedPacketResult =
   | {
       ok: true;
       publicPayload: AdminPublicEmbedPayload;

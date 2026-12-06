@@ -54,25 +54,7 @@ import type {
   SocialPetOpsDeps,
 } from './socialPet/socialPetCatalogAndTypes.js';
 
-export {
-  PET_SPECIES,
-  PET_SPECIES_MAP,
-  type AcceptPetBattleResult,
-  type AcceptProposalResult,
-  type CheckinRelationshipResult,
-  type CreatePetBattleResult,
-  type CreateProposalResult,
-  type DeclinePetBattleResult,
-  type DeclineProposalResult,
-  type DissolveRelationshipResult,
-  type PetFeedResult,
-  type PetReleaseResult,
-  type PetRenameResult,
-  type PetSpecies,
-  type PetTrainResult,
-  type PetWorkResult,
-  type PullPetGachaResult,
-} from './socialPet/socialPetCatalogAndTypes.js';
+export { PET_SPECIES_MAP } from './socialPet/socialPetCatalogAndTypes.js';
 
 export {
   applyPetXp,

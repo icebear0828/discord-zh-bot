@@ -19,8 +19,6 @@ import {
 import { applyZh } from '../../ui/localization.js';
 import { requireBotAdmin, requireModuleEnabled } from '../guards.js';
 
-export { buildGiveawayMessage };
-
 export const giveawayCommand: CommandDefinition = {
   name: 'giveaway',
   data: applyZh(

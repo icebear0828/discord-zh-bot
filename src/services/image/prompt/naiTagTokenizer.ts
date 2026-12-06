@@ -20,10 +20,6 @@ export interface ProcessedImagePrompt {
   useCoords?: boolean;
 }
 
-export interface ImagePromptProcessor {
-  process(input: ImagePromptContext): Promise<ProcessedImagePrompt>;
-}
-
 /**
  * Split tag string on top-level commas only, keeping commas inside NAI weight
  * blocks (`1.3::a, b::`), curly braces (`{a, b}`), brackets (`[a, b]`), and parens.

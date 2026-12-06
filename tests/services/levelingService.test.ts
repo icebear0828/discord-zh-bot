@@ -12,7 +12,7 @@ import {
   totalXpForLevel,
   xpRequiredForLevel,
 } from '../../src/services/levelingService.js';
-import { buildLevelUpEmbed } from '../../src/events/ready.js';
+import { buildLevelUpEmbed } from '../../src/events/timers/levelUpNotifier.js';
 
 describe('levelingService', () => {
   it('computes XP curve and heat multiplier brackets accurately', () => {

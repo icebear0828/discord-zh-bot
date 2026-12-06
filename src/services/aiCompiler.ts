@@ -1,22 +1,22 @@
 import type { AiMemoryRecord } from '../db/repositories/aiMemoryRepo.js';
-import {
-  type CharacterCardPack,
-  type LorebookEntry,
-  type PresetCotStripConfig,
-  type PresetPack,
-  type PresetPromptBlock,
-} from './aiPackStore.js';
+import type {
+  CharacterCardPack,
+  LorebookEntry,
+  PresetCotStripConfig,
+  PresetPack,
+  PresetPromptBlock,
+} from './ai/packs/packTypesAndBuiltins.js';
 import { formatAiRelationLabel, type AiUserProfile } from './aiProfiles.js';
 import { GLOBAL_ANTI_CLICHE_PROMPT } from './aiRegex.js';
 import type { LlmChatMessage, LlmContentPart } from './llmClient.js';
 
-export interface MacroContext {
+interface MacroContext {
   charName: string;
   userName: string;
   speakerDesc: string;
 }
 
-export function renderPromptMacros(template: string, ctx: MacroContext): string {
+function renderPromptMacros(template: string, ctx: MacroContext): string {
   if (!template || !template.includes('{{')) return template;
   return template
     .replace(/\{\{\s*char\s*\}\}/gi, ctx.charName)
@@ -24,7 +24,7 @@ export function renderPromptMacros(template: string, ctx: MacroContext): string 
     .replace(/\{\{\s*speaker_desc\s*\}\}/gi, ctx.speakerDesc);
 }
 
-export function buildDefaultGroupRulesLines(params: {
+function buildDefaultGroupRulesLines(params: {
   personaName: string;
   speakerDesc: string;
 }): string[] {
@@ -42,7 +42,7 @@ export function buildDefaultGroupRulesLines(params: {
   ];
 }
 
-export function evaluateLorebookEntries(
+function evaluateLorebookEntries(
   entries: ReadonlyArray<LorebookEntry>,
   scanCorpusLower: string,
 ): {
@@ -173,7 +173,7 @@ export function stripCotBlocks(
   };
 }
 
-export interface CompilePromptParams {
+interface CompilePromptParams {
   preset: PresetPack;
   card: CharacterCardPack;
   antiClichePromptEnabled: boolean;

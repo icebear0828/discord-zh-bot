@@ -6,7 +6,6 @@ import type { CreditLoanService } from './creditLoanService.js';
 import { claimDailyOp, workOp } from './economy/dailyAndWorkOps.js';
 import {
   getDateKey,
-  getPreviousDateKey,
   type BankInterestResult,
   type BankRobResult,
   type BankTransferResult,
@@ -20,11 +19,7 @@ import {
   type TransferResult,
   type WorkResult,
 } from './economy/economyTypesAndDates.js';
-import {
-  isRobProtectedAdmin,
-  matchesSlotsVipPlayer,
-  resolveRobAdminPersona,
-} from './economy/robAdminPersonas.js';
+import { resolveRobAdminPersona } from './economy/robAdminPersonas.js';
 import {
   claimBankInterestOp,
   robBankOp,
@@ -34,14 +29,7 @@ import {
 } from './economy/robPayBankOps.js';
 import { SLOT_SYMBOLS, playDiceOp, playSlotsOp } from './economy/slotsAndDiceOps.js';
 
-export {
-  SLOT_SYMBOLS,
-  getDateKey,
-  getPreviousDateKey,
-  isRobProtectedAdmin,
-  matchesSlotsVipPlayer,
-  resolveRobAdminPersona,
-};
+export { SLOT_SYMBOLS, getDateKey, resolveRobAdminPersona };
 export type {
   BankInterestResult,
   BankRobResult,
@@ -52,7 +40,6 @@ export type {
   RobResult,
   RobTargetHints,
   SlotsResult,
-  TransferResult,
   WorkResult,
 };
 

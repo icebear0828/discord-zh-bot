@@ -5,21 +5,23 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDatabase } from '../../src/db/database.js';
 import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
-import { AiPackStore } from '../../src/services/aiPackStore.js';
+import { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
 import { AiService } from '../../src/services/aiService.js';
 import { LlmClient } from '../../src/services/llmClient.js';
 import { shouldRunSidecarShotPlanner } from '../../src/services/ai/selfie/selfieShotPlanner.js';
+import { AiOcPresetStore } from '../../src/services/ai/selfie/selfiePresetStore.js';
 import {
-  AiOcPresetStore,
   buildOcChatStatusPrompt,
-  compileOcSelfiePrompt,
   hasExplicitSelfieRequest,
-  hasExplicitUserNsfwIntent,
   inferOcSelfieSpecFromTurn,
-  resetPoseRotationState,
-  type AiOcProfile,
-  type OcOutfitPreset,
-} from '../../src/services/aiOcSelfie.js';
+} from '../../src/services/ai/selfie/selfieTurnInference.js';
+import { compileOcSelfiePrompt } from '../../src/services/ai/selfie/selfiePromptCompiler.js';
+import { hasExplicitUserNsfwIntent } from '../../src/services/ai/selfie/selfieTagParser.js';
+import { resetPoseRotationState } from '../../src/services/ai/selfie/selfiePoseSelector.js';
+import type {
+  AiOcProfile,
+  OcOutfitPreset,
+} from '../../src/services/ai/selfie/selfieTypesAndDefaults.js';
 
 const tempDirs: string[] = [];
 

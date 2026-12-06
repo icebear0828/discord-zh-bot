@@ -35,21 +35,7 @@ import {
   getRedPacketWithClaimsOp,
 } from './multiplayer/redPacketOps.js';
 
-export {
-  MAX_COIN_AMOUNT,
-  MAX_RED_PACKET_COUNT,
-  type AcceptDuelResult,
-  type ClaimRedPacketResult,
-  type CreateDuelResult,
-  type CreateRedPacketResult,
-  type DeclineDuelResult,
-  type DistributeRandomRedPacketResult,
-  type DuelChallenge,
-  type DuelStatus,
-  type ExpiredRedPacketResult,
-  type RandomDropShare,
-  type RedPacketWithClaims,
-} from './multiplayer/multiplayerTypes.js';
+export type { AcceptDuelResult, DuelChallenge } from './multiplayer/multiplayerTypes.js';
 
 export class MultiplayerService {
   private readonly deps: MultiplayerDeps;

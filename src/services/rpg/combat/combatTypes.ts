@@ -84,7 +84,7 @@ export interface CoopRaidBattleReport {
   highlights: string[];
 }
 
-export interface ClassGrowthModel {
+interface ClassGrowthModel {
   key: RpgClassKey;
   name: string;
   emoji: string;

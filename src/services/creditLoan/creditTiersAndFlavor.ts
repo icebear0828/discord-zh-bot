@@ -40,7 +40,7 @@ export const USURY_BOUNTY_MAX = 100_000;
 
 export type CreditTierKey = 'deadbeat' | 'graylist' | 'normal' | 'platinum' | 'noble';
 
-export interface CreditTier {
+interface CreditTier {
   key: CreditTierKey;
   label: string;
   minScore: number;
@@ -53,7 +53,7 @@ export interface CreditTier {
   bankMaxDays: number;
 }
 
-export const CREDIT_TIERS: readonly CreditTier[] = [
+const CREDIT_TIERS: readonly CreditTier[] = [
   {
     key: 'deadbeat',
     label: '💀 极危老赖',
@@ -280,7 +280,7 @@ export type SellButtResult =
       retryAfterSec: number;
     };
 
-export interface HustleEventSpec {
+interface HustleEventSpec {
   key: HustleEventKey;
   title: string;
   minMult: number;

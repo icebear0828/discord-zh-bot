@@ -4,7 +4,7 @@ import type {
   RpgDuelRulesMode,
 } from '../../db/repositories/rpgRepo.js';
 import { getDateKey } from '../economyService.js';
-import { simulateRpgBattle } from '../rpgCombatEngine.js';
+import { simulateRpgBattle } from './combat/soloBattleSim.js';
 import { getArenaTierLabel } from './rpgPureMath.js';
 import {
   DAILY_ARENA_FIGHTS,

@@ -119,7 +119,7 @@ export function parseBossRewardsJson(raw: string): BossRewardEntry[] {
   }
 }
 
-export function parseBossConsolationsJson(raw: string): Array<{ userId: string; amount: number }> {
+function parseBossConsolationsJson(raw: string): Array<{ userId: string; amount: number }> {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];

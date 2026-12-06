@@ -2,10 +2,12 @@ import type { AppContext } from '../core/context.js';
 import {
   buildAdminLvlRewardsView,
   buildAdminMonitorView,
-  buildAdminRolesView,
   buildAdminShopView,
+} from './adminConfig/adminRewardsShopMonitorBuilder.js';
+import {
+  buildAdminRolesView,
   buildSelfRolesView,
-} from './adminConfigMenuBuilder.js';
+} from './adminConfig/adminRolePanelsBuilder.js';
 import { buildAdminAiView } from './aiAdminMenuBuilder.js';
 import {
   buildBombView,
@@ -33,7 +35,6 @@ import {
   buildAdminOverviewView,
 } from './menu/adminOverviewAndSubViews.js';
 import {
-  SOCIAL_ACTIONS,
   buildBankView,
   buildMultiView,
   buildPayView,
@@ -66,14 +67,12 @@ import {
 } from './menu/soloAndGambleViews.js';
 import {
   truncateText,
-  type BuiltButtonMessage,
   type BuiltMenuMessage,
   type MenuActor,
-  type MenuComponentRow,
   type MenuFeedback,
   type MenuView,
 } from './menuShared.js';
-import { buildRpgHomeView } from './rpgMenuBuilder.js';
+import { buildRpgHomeView } from './rpg/rpgHomeAndClassViews.js';
 import {
   buildCpLeaderboardView,
   buildCpView,
@@ -89,22 +88,17 @@ import {
 } from './worldEventMenuBuilder.js';
 
 export {
-  SOCIAL_ACTIONS,
   buildDuelMessage,
   buildLobbyMessage,
   buildPublicLeaderboardEmbed,
   buildPublicRankEmbed,
   buildRedPacketMessage,
   truncateText,
-  type BuiltButtonMessage,
-  type BuiltMenuMessage,
   type MenuActor,
-  type MenuComponentRow,
-  type MenuFeedback,
   type MenuView,
 };
 
-export type MenuViewBuilder = (
+type MenuViewBuilder = (
   ctx: AppContext,
   guildId: string,
   actor: MenuActor,
@@ -132,7 +126,7 @@ function forPage<P extends MenuView['page']>(
   };
 }
 
-export const MENU_VIEW_BUILDERS: Record<MenuView['page'], MenuViewBuilder> = {
+const MENU_VIEW_BUILDERS: Record<MenuView['page'], MenuViewBuilder> = {
   home: forPage('home', (ctx, g, a, _v, fb, now) => buildHomeView(ctx, g, a, fb, now)),
   solo: forPage('solo', (ctx, g, a, _v, fb, now) => buildSoloView(ctx, g, a, fb, now)),
   slots: forPage('slots', (ctx, g, a, _v, fb) => buildSlotsView(ctx, g, a, fb)),

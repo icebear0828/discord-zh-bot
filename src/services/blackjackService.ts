@@ -5,9 +5,9 @@ import type { ProfileRepo } from '../db/repositories/profileRepo.js';
 import type { CreditLoanService } from './creditLoanService.js';
 import type { BlackjackStatus, Card, Rank, Suit } from '../types/domainTypes.js';
 
-export type { BlackjackStatus, Card, Rank, Suit };
+export type { Card };
 
-export interface HandEvaluation {
+interface HandEvaluation {
   total: number;
   isSoft: boolean;
   isBlackjack: boolean;
@@ -28,7 +28,7 @@ export interface BlackjackGame {
   expiresAt: number;
 }
 
-export interface ExpiredBlackjackResult {
+interface ExpiredBlackjackResult {
   guildId: string;
   userId: string;
   bet: number;
@@ -55,7 +55,7 @@ export type BlackjackActionResult =
 const SUITS: readonly Suit[] = ['♠', '♥', '♦', '♣'];
 const RANKS: readonly Rank[] = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 
-export function createShuffledDeck(rng: () => number = Math.random): Card[] {
+function createShuffledDeck(rng: () => number = Math.random): Card[] {
   const deck: Card[] = [];
   for (const suit of SUITS) {
     for (const rank of RANKS) {

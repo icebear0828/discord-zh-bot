@@ -36,7 +36,7 @@ import { ChaosService } from './services/chaosService.js';
 import { WorldEventService } from './services/worldEventService.js';
 import { SocialPetService } from './services/socialPetService.js';
 import { LlmClient } from './services/llmClient.js';
-import { AiPackStore } from './services/aiPackStore.js';
+import { AiPackStore } from './services/ai/packs/packDiskStore.js';
 import { AiChatArchiveWriter, AiService } from './services/aiService.js';
 import { ImageClient } from './services/imageClient.js';
 import { DefaultImagePromptProcessor } from './services/imagePromptProcessor.js';

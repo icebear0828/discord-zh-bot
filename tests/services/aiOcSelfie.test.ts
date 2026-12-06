@@ -10,18 +10,16 @@ import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import { handleMessageCreate, resetAiRuntimeGuards } from '../../src/events/messageCreate.js';
 import {
   AiOcPresetStore,
-  buildOcChatStatusPrompt,
-  compileOcSelfiePrompt,
-  DEFAULT_AI_SELFIE_CONFIG,
-  hasExplicitDuoIntent,
-  hasExplicitSelfieRequest,
-  hasExplicitUserNsfwIntent,
-  inferOcSelfieSpecFromTurn,
   listBuiltinOcPoses,
-  resetPoseRotationState,
-  resolveActiveOcOutfit,
-  resolveActiveOcProfile,
-  stripSelfieSkillTags,
+} from '../../src/services/ai/selfie/selfiePresetStore.js';
+import {
+  buildOcChatStatusPrompt,
+  hasExplicitSelfieRequest,
+  inferOcSelfieSpecFromTurn,
+} from '../../src/services/ai/selfie/selfieTurnInference.js';
+import { compileOcSelfiePrompt } from '../../src/services/ai/selfie/selfiePromptCompiler.js';
+import {
+  DEFAULT_AI_SELFIE_CONFIG,
   V5_GRAPHIC_UC,
   V5_SOLO_UC,
   V5_STICKER_UC,
@@ -30,7 +28,17 @@ import {
   type OcOutfitPreset,
   type OcPosePreset,
   type SelfieSkillSpec,
-} from '../../src/services/aiOcSelfie.js';
+} from '../../src/services/ai/selfie/selfieTypesAndDefaults.js';
+import {
+  hasExplicitDuoIntent,
+  hasExplicitUserNsfwIntent,
+  stripSelfieSkillTags,
+} from '../../src/services/ai/selfie/selfieTagParser.js';
+import { resetPoseRotationState } from '../../src/services/ai/selfie/selfiePoseSelector.js';
+import {
+  resolveActiveOcOutfit,
+  resolveActiveOcProfile,
+} from '../../src/services/ai/selfie/selfieOutfitsAndOotd.js';
 import {
   FALLBACK_OC_POSES,
   loadOcPosesFromDisk,
@@ -38,7 +46,7 @@ import {
 
 const HAS_EXTERNAL_POSES_FILE = fs.existsSync(path.resolve('./data/ai-packs/oc-poses.json'));
 import { inferDuoCouplingPosition } from '../../src/services/ai/selfie/selfieBodyFocus.js';
-import { AiPackStore } from '../../src/services/aiPackStore.js';
+import { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
 import { AiService, cleanAiOutput } from '../../src/services/aiService.js';
 import { ImageClient } from '../../src/services/imageClient.js';
 import { LlmClient } from '../../src/services/llmClient.js';

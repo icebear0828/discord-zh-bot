@@ -51,22 +51,11 @@ import type {
 export {
   RPG_BOSS_HEAVY_BONUS_CAP,
   RPG_BOSS_NORMAL_BONUS_CAP,
-  type AttackBossResult,
   type BossAttackMode,
   type BossRewardEntry,
-  type CancelPredictionResult,
-  type ClaimChestResult,
-  type CreatePredictionResult,
-  type ExpiredLockedPredictionResult,
-  type ExpiredWorldEventResult,
-  type LockPredictionResult,
-  type PlaceBetResult,
-  type PredictionOptionStat,
-  type PredictionPayout,
   type PredictionSummary,
   type RpgWorldBossBonus,
   type RpgWorldBossBridge,
-  type SettlePredictionResult,
 } from './worldEvent/worldEventTypesAndCatalog.js';
 
 export class WorldEventService {
@@ -190,10 +179,6 @@ export class WorldEventService {
   }
 
   // World Events (Chest & Boss)
-  getActiveWorldEvent(guildId: string): WorldEvent | null {
-    return this.worldEventRepo.getActiveWorldEvent(guildId);
-  }
-
   listActiveWorldEvents(guildId: string, limit?: number): WorldEvent[] {
     return this.worldEventRepo.listActiveWorldEvents(guildId, limit);
   }

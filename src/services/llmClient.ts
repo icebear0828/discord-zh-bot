@@ -25,7 +25,7 @@ import {
 
 export { mergeLlmUsage, type LlmUsage } from './ai/llmParsingAndUsage.js';
 
-export interface LlmTextPart {
+interface LlmTextPart {
   type: 'text';
   text: string;
 }
@@ -38,14 +38,14 @@ export interface LlmImageUrlPart {
 }
 
 export type LlmContentPart = LlmTextPart | LlmImageUrlPart;
-export type LlmMessageContent = string | LlmContentPart[];
+type LlmMessageContent = string | LlmContentPart[];
 
 export interface LlmChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: LlmMessageContent;
 }
 
-export interface LlmChatRequest {
+interface LlmChatRequest {
   model?: string;
   messages: LlmChatMessage[];
   temperature?: number;
@@ -108,7 +108,7 @@ export class LlmError extends Error {
   }
 }
 
-export interface LlmClientDeps {
+interface LlmClientDeps {
   fetchFn?: typeof fetch;
   sleepFn?: (ms: number) => Promise<void>;
   nowFn?: () => number;
@@ -117,9 +117,9 @@ export interface LlmClientDeps {
   maxTotalDurationMs?: number;
 }
 
-export const DEFAULT_MAX_RETRIES = DEFAULT_LLM_MAX_RETRIES;
-export const DEFAULT_MAX_RATE_LIMIT_RETRIES = DEFAULT_LLM_RATE_LIMIT_MAX_RETRIES;
-export const DEFAULT_RETRY_DELAYS_MS = [
+const DEFAULT_MAX_RETRIES = DEFAULT_LLM_MAX_RETRIES;
+const DEFAULT_MAX_RATE_LIMIT_RETRIES = DEFAULT_LLM_RATE_LIMIT_MAX_RETRIES;
+const DEFAULT_RETRY_DELAYS_MS = [
   1200,
   2500,
   4000,

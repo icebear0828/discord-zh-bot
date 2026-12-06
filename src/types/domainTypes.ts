@@ -142,7 +142,7 @@ export interface NaiCharCaption {
   centers?: readonly NaiCharCaptionCenter[];
 }
 
-export const NAI_STYLE_PRESET_IDS = [
+const NAI_STYLE_PRESET_IDS = [
   'none',
   'style_04a',
   'style_04b',
@@ -166,37 +166,11 @@ export function isValidNaiStylePresetId(raw: unknown): raw is NaiStylePresetId {
 // AI OC Selfie domain types/defaults/sanitizer
 // ---------------------------------------------------------------------------
 
-export type OcCameraAngle = 'front' | 'three_quarter' | 'high' | 'low' | 'side';
-
-export type OcPoseTier = 'sfw' | 'spicy' | 'nsfw' | 'duo_hug' | 'duo_nsfw';
-
-export type OcPoseCluster =
-  | 'cute_heart'
-  | 'cute_peace'
-  | 'cute_face'
-  | 'cute_playful'
-  | 'cute_shy'
-  | 'stand_casual'
-  | 'stand_lookback'
-  | 'sit_relaxed'
-  | 'sit_girl'
-  | 'squat_kneel'
-  | 'lie_casual'
-  | 'spicy_upper'
-  | 'spicy_curve'
-  | 'nsfw_tease'
-  | 'nsfw_open'
-  | 'nsfw_present'
-  | 'nsfw_spread'
-  | 'nsfw_masturbate'
-  | 'duo_cuddle'
-  | 'duo_intimate';
-
-export type AiOcPresetKey = string;
+type AiOcPresetKey = string;
 export type OcSelfieFraming = 'portrait' | 'upper' | 'lower' | 'full' | 'chibi' | 'sticker_pack';
 export type OcSelfieStyle = 'anime' | 'watercolor' | 'graphic' | 'impasto' | 'nihonga';
 
-export interface AiCustomOcConfig {
+interface AiCustomOcConfig {
   name: string;
   appearance: string;
   costumePortrait: string;

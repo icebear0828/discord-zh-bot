@@ -3,15 +3,15 @@ import dotenv from 'dotenv';
 export const DEFAULT_AI_CHAT_ARCHIVE_ENABLED = true;
 export const DEFAULT_AI_CHAT_ARCHIVE_DIR = './data/ai-chat-archive';
 
-export const DEFAULT_LLM_FALLBACK_MODEL = '';
+const DEFAULT_LLM_FALLBACK_MODEL = '';
 export const DEFAULT_LLM_MAX_RETRIES = 8;
 export const DEFAULT_LLM_RATE_LIMIT_MAX_RETRIES = 2;
 
-export const DEFAULT_IMAGE_MODEL = 'nai/nai-diffusion-5-full';
-export const DEFAULT_IMAGE_TIMEOUT_MS = 90_000;
-export const DEFAULT_IMAGE_MAX_RETRIES = 2;
+const DEFAULT_IMAGE_MODEL = 'nai/nai-diffusion-5-full';
+const DEFAULT_IMAGE_TIMEOUT_MS = 90_000;
+const DEFAULT_IMAGE_MAX_RETRIES = 2;
 
-export interface AiChatArchiveEnvConfig {
+interface AiChatArchiveEnvConfig {
   enabled: boolean;
   dir: string;
 }
@@ -35,7 +35,7 @@ export interface ImageEnvConfig {
   galleryUrl?: string;
 }
 
-export interface AppEnv {
+interface AppEnv {
   discordToken: string;
   discordClientId: string;
   discordGuildId?: string;

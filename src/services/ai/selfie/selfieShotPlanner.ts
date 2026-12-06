@@ -194,7 +194,7 @@ function parsePlannerFraming(raw: unknown): OcSelfieFraming | undefined {
   return undefined;
 }
 
-export async function planSpecificSelfieShot(params: {
+async function planSpecificSelfieShot(params: {
   llmClient: LlmClient;
   model: string;
   oc: AiOcProfile;

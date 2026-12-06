@@ -36,7 +36,7 @@ import {
   buildRouletteModal,
   buildTextModal,
 } from '../../src/interactions/gamesMenu/gamesModalBuilders.js';
-import { tryHandleGamesMenuButton } from '../../src/interactions/gamesMenuHandler.js';
+import { tryHandleGamesMenuButton } from '../../src/interactions/gamesMenu/gamesMenuDispatch.js';
 import { handleRpgButton } from '../../src/interactions/rpgHandler.js';
 import type { MenuActor } from '../../src/ui/menuShared.js';
 import { buildRpgDuelBetModal } from '../../src/ui/rpg/rpgPvpViews.js';

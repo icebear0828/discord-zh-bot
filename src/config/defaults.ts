@@ -3,40 +3,20 @@ import {
   DEFAULT_CREDIT_LOAN_CONFIG,
   DEFAULT_CUSTOM_OC_CONFIG,
   DEFAULT_RPG_CONFIG,
-  type AiCustomOcConfig,
-  type AiOcPresetKey,
   type AiSelfieConfig,
   type CreditLoanConfig,
   type RpgConfig,
 } from '../types/domainTypes.js';
-import {
-  cloneDefaultAiRegexRules,
-  type AiRegexRule,
-  type AiRegexRuleScope,
-} from './aiRegexConfig.js';
-import {
-  MAX_AI_USER_ALIAS_LEN,
-  MAX_AI_USER_NOTE_LEN,
-  MAX_AI_USER_PROFILES,
-  type AiUserProfile,
-  type AiUserRelation,
-} from './aiProfilesConfig.js';
+import { cloneDefaultAiRegexRules, type AiRegexRule } from './aiRegexConfig.js';
+import type { AiUserProfile } from './aiProfilesConfig.js';
 
 export {
   DEFAULT_AI_SELFIE_CONFIG,
   DEFAULT_CREDIT_LOAN_CONFIG,
   DEFAULT_CUSTOM_OC_CONFIG,
   DEFAULT_RPG_CONFIG,
-  MAX_AI_USER_ALIAS_LEN,
-  MAX_AI_USER_NOTE_LEN,
-  MAX_AI_USER_PROFILES,
-  type AiCustomOcConfig,
-  type AiOcPresetKey,
-  type AiRegexRule,
-  type AiRegexRuleScope,
   type AiSelfieConfig,
   type AiUserProfile,
-  type AiUserRelation,
   type CreditLoanConfig,
   type RpgConfig,
 };
@@ -177,7 +157,7 @@ export interface GamesConfig {
 
 export type AiPersonaPresetKey = 'community' | 'roast' | 'assistant' | 'beauty' | 'custom';
 
-export interface AiPersonaPreset {
+interface AiPersonaPreset {
   key: Exclude<AiPersonaPresetKey, 'custom'>;
   label: string;
   description: string;
@@ -226,12 +206,11 @@ export const VALID_IMAGE_ASPECT_RATIOS = ['2:3', '3:2', '1:1', '9:16', '16:9'] a
 export type ImageAspectRatio = (typeof VALID_IMAGE_ASPECT_RATIOS)[number];
 export const MAX_IMAGE_STEPS = 28;
 export const MAX_IMAGE_BATCH_COUNT = 5;
-export const VALID_IMAGE_BATCH_COUNTS = [1, 2, 3, 4, 5] as const;
 
 export const IMAGE_MODEL_V5_FULL = 'nai/nai-diffusion-5-full';
 export const IMAGE_MODEL_V45_FULL = 'nai/nai-diffusion-4-5-full';
 export const PRESET_IMAGE_MODELS = [IMAGE_MODEL_V5_FULL, IMAGE_MODEL_V45_FULL] as const;
-export type PresetImageModel = (typeof PRESET_IMAGE_MODELS)[number];
+type PresetImageModel = (typeof PRESET_IMAGE_MODELS)[number];
 
 export const IMAGE_MODEL_CHOICES: ReadonlyArray<{
   value: PresetImageModel;

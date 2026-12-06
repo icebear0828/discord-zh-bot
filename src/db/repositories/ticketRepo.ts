@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 
-export type TicketStatus = 'open' | 'closed';
+type TicketStatus = 'open' | 'closed';
 
 export interface TicketRecord {
   id: number;

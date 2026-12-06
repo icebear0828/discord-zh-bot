@@ -14,7 +14,7 @@ import {
   type UserSelectMenuInteraction,
 } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
-import { runGamesTick } from '../../src/events/ready.js';
+import { runGamesTick } from '../../src/events/timers/gamesSettlementTimer.js';
 import { routeInteraction } from '../../src/interactions/router.js';
 import {
   handleRpgButton,
@@ -23,15 +23,14 @@ import {
   handleRpgUserSelect,
 } from '../../src/interactions/rpgHandler.js';
 import type { BuiltMenuMessage, MenuActor } from '../../src/ui/menuShared.js';
+import { buildRpgCoopRaidCard, buildRpgCoopView } from '../../src/ui/rpg/rpgCoopViews.js';
 import {
-  buildRpgCoopRaidCard,
-  buildRpgCoopView,
   buildRpgDuelBetModal,
-  buildRpgGearView,
-  buildRpgHomeView,
   buildRpgPublicDuelCard,
   buildRpgPvpView,
-} from '../../src/ui/rpgMenuBuilder.js';
+} from '../../src/ui/rpg/rpgPvpViews.js';
+import { buildRpgGearView } from '../../src/ui/rpg/rpgGearView.js';
+import { buildRpgHomeView } from '../../src/ui/rpg/rpgHomeAndClassViews.js';
 import { createTestCtx as createV2Ctx } from '../helpers/testContext.js';
 
 const GUILD_ID = 'g-rpg-v2';

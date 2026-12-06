@@ -23,7 +23,8 @@ import {
 } from '../../src/services/aiService.js';
 import { normalizeDiscordCustomEmojis } from '../../src/services/aiRegex.js';
 import { createMemoizedCompletionExtractor } from '../../src/services/ai/aiReplyGenerator.js';
-import { createBuiltinDefaultPreset, type AiPackStore } from '../../src/services/aiPackStore.js';
+import { createBuiltinDefaultPreset } from '../../src/services/ai/packs/packTypesAndBuiltins.js';
+import type { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
 import { LlmClient } from '../../src/services/llmClient.js';
 
 describe('aiService helpers & AiMemoryRepo', () => {

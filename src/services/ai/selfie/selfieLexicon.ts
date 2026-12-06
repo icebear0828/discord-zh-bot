@@ -56,7 +56,7 @@ export const HEADWEAR_CLAUSE_RE =
 
 export const PANTYHOSE_OR_TIGHTS_RE = /\b(?:pantyhose|tights)\b/i;
 
-export const TORN_OR_OPEN_CROTCH_RE = /\b(?:torn|ripped|crotchless|open\s+crotch)\b/i;
+const TORN_OR_OPEN_CROTCH_RE = /\b(?:torn|ripped|crotchless|open\s+crotch)\b/i;
 
 export const THIGHHIGHS_OR_STOCKINGS_RE = /\b(?:thighhighs?|thigh-high|stockings?|garter)\b/i;
 

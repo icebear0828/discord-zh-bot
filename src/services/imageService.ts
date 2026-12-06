@@ -42,14 +42,7 @@ export {
   ENHANCE_IMG2IMG_STRENGTH,
   isValidImageAspectRatio,
   type GenerateImageBatchInput,
-  type GenerateImageBatchResult,
-  type GenerateImageInput,
-  type GenerateImageResult,
-  type GenerateOcSelfieInput,
   type ImageBatchItem,
-  type ImageQueueSnapshot,
-  type ImageServiceDeps,
-  type ImageServiceErrorCode,
 };
 
 export class ImageService {
@@ -97,10 +90,6 @@ export class ImageService {
     const safeHours = Math.max(1, Math.min(720, Math.floor(hours)));
     const sinceMs = Date.now() - safeHours * 3_600_000;
     return this.imageRepo.getUsageSummary(guildId, sinceMs);
-  }
-
-  listRecent(guildId: string, limit = 10): ImageGenerationRecord[] {
-    return this.imageRepo.listRecent(guildId, limit);
   }
 
   listUserRecent(guildId: string, userId: string, limit = 15): ImageGenerationRecord[] {

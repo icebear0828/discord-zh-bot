@@ -9,8 +9,8 @@ import {
 } from './selfieLexicon.js';
 import { ensureTrailingComma } from './selfieTypesAndDefaults.js';
 
-export type LowerLegwearKind = 'pantyhose' | 'thighhighs' | 'bare';
-export type LowerBottomKind = 'skirt' | 'shorts' | 'leotard' | 'dress' | 'none';
+type LowerLegwearKind = 'pantyhose' | 'thighhighs' | 'bare';
+type LowerBottomKind = 'skirt' | 'shorts' | 'leotard' | 'dress' | 'none';
 export type LowerPantyMode = 'none' | 'panties' | 'aside';
 
 export function classifyLowerCostumeTraits(costumeLine: string): {

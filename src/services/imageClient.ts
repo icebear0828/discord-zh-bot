@@ -45,7 +45,7 @@ export class ImageApiError extends Error {
   }
 }
 
-export interface ImageGalleryMeta {
+interface ImageGalleryMeta {
   source: 'discord-draw' | 'discord-selfie' | 'discord-img2img';
   authorId?: string;
   authorName?: string;
@@ -54,8 +54,8 @@ export interface ImageGalleryMeta {
   skip?: boolean;
 }
 
-export const DEFAULT_NAI_SAMPLER = 'k_euler_ancestral';
-export const DEFAULT_NAI_NOISE_SCHEDULE = 'karras';
+const DEFAULT_NAI_SAMPLER = 'k_euler_ancestral';
+const DEFAULT_NAI_NOISE_SCHEDULE = 'karras';
 
 export interface ImageGenerateRequest {
   model?: string;
@@ -79,13 +79,13 @@ export interface ImageGenerateRequest {
   galleryMeta?: ImageGalleryMeta;
 }
 
-export interface ImageGenerateResponse {
+interface ImageGenerateResponse {
   buffer: Buffer;
   model: string;
   attempts: number;
 }
 
-export interface ImageClientDeps {
+interface ImageClientDeps {
   fetchFn?: typeof fetch;
   sleepFn?: (ms: number) => Promise<void>;
   nowFn?: () => number;

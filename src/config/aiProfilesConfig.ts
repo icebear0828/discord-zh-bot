@@ -7,7 +7,7 @@ export interface AiUserProfile {
   note: string;
 }
 
-export interface AiUserProfileInput {
+interface AiUserProfileInput {
   userId: string;
   alias: string;
   relation: string;
@@ -21,7 +21,7 @@ export const MAX_AI_USER_NOTE_LEN = 200;
 const VALID_RELATIONS: ReadonlySet<string> = new Set(['vip', 'friend', 'rival']);
 const DISCORD_SNOWFLAKE_RE = /^\d{15,22}$/;
 
-export function isValidAiUserRelation(raw: unknown): raw is AiUserRelation {
+function isValidAiUserRelation(raw: unknown): raw is AiUserRelation {
   return typeof raw === 'string' && VALID_RELATIONS.has(raw);
 }
 
@@ -37,7 +37,7 @@ export function formatAiRelationBadge(relation: AiUserRelation): string {
   return '🤝 熟人';
 }
 
-export type ValidateAiUserProfileResult =
+type ValidateAiUserProfileResult =
   | {
       ok: true;
       profile: AiUserProfile;

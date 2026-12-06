@@ -11,15 +11,14 @@ import { COLORS } from '../../ui/embeds.js';
 import type { MenuActor } from '../../ui/menuShared.js';
 import {
   RPG_SLOT_META,
-  buildRpgClassSwitchView,
-  buildRpgCoopView,
-  buildRpgGearView,
-  buildRpgHomeView,
-  buildRpgPvpView,
-  buildRpgTrialView,
   formatBpPercent,
   formatRpgItemDisplay,
-} from '../../ui/rpgMenuBuilder.js';
+} from '../../ui/rpg/rpgFormatters.js';
+import { buildRpgClassSwitchView, buildRpgHomeView } from '../../ui/rpg/rpgHomeAndClassViews.js';
+import { buildRpgCoopView } from '../../ui/rpg/rpgCoopViews.js';
+import { buildRpgGearView } from '../../ui/rpg/rpgGearView.js';
+import { buildRpgPvpView } from '../../ui/rpg/rpgPvpViews.js';
+import { buildRpgTrialView } from '../../ui/rpg/rpgTrialViews.js';
 import { dispatchByAction } from '../menu/subRouter.js';
 import {
   buildLegendaryDropPublicEmbed,
