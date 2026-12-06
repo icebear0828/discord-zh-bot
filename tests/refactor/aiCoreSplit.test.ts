@@ -39,7 +39,6 @@ import {
   resolveActiveOcProfile,
 } from '../../src/services/ai/selfie/selfieOutfitsAndOotd.js';
 import {
-  extractSelfieSkillTag,
   hasExplicitDuoIntent,
   hasExplicitUserNsfwIntent,
   stripSelfieSkillTags,
@@ -167,7 +166,6 @@ describe('aiOcSelfie split modules & facade compatibility', () => {
     expect(aiOcSelfieFacade.listBuiltinOcPoses).toBe(listBuiltinOcPoses);
     expect(aiOcSelfieFacade.resolveActiveOcProfile).toBe(resolveActiveOcProfile);
     expect(aiOcSelfieFacade.resolveActiveOcOutfit).toBe(resolveActiveOcOutfit);
-    expect(aiOcSelfieFacade.extractSelfieSkillTag).toBe(extractSelfieSkillTag);
     expect(aiOcSelfieFacade.stripSelfieSkillTags).toBe(stripSelfieSkillTags);
     expect(aiOcSelfieFacade.compileOcSelfiePrompt).toBe(compileOcSelfiePrompt);
     expect(aiOcSelfieFacade.hasExplicitSelfieRequest).toBe(hasExplicitSelfieRequest);
@@ -175,10 +173,8 @@ describe('aiOcSelfie split modules & facade compatibility', () => {
     expect(aiOcSelfieFacade.buildOcChatStatusPrompt).toBe(buildOcChatStatusPrompt);
   });
 
-  it('parses/strips [SELFIE:] tags, checks duo/nsfw intents, and enforces duo dual-gate + UC strip + Character lines', () => {
+  it('strips [SELFIE:] tags, checks duo/nsfw intents, and enforces duo dual-gate + UC strip + Character lines', () => {
     const raw = '好呀，刚拍了一张。\n[SELFIE: {"framing":"full","pose":"duo_cuddle","duo":true,"scene":"cozy room","nsfw":false}]';
-    const parsed = extractSelfieSkillTag(raw);
-    expect(parsed).toMatchObject({ framing: 'full', pose: 'duo_cuddle', duo: true, nsfw: false });
     expect(stripSelfieSkillTags(raw).trim()).toBe('好呀，刚拍了一张。');
 
     expect(hasExplicitDuoIntent('和我一起拍张双人合照')).toBe(true);

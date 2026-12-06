@@ -275,10 +275,6 @@ export function findShotOutfitPreset(params: {
   return params.activeOutfit ?? outfits[0]!;
 }
 
-export function hasWardrobeKeywordHit(oc: AiOcProfile, userContent: string): boolean {
-  return matchWardrobeOutfitByKeywords(oc, userContent) !== undefined;
-}
-
 export interface InferredGarmentMods {
   legwear?: string;
   footwear?: string;

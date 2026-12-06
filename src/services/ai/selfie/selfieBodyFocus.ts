@@ -60,19 +60,39 @@ const ASSISTANT_EXPLICIT_FOOT_PROMISE_RE =
 
 export type DuoCouplingPosition = 'missionary' | 'cowgirl' | 'doggystyle';
 
+const DOGGYSTYLE_COUPLING_POSE_IDS: ReadonlySet<string> = new Set([
+  'duo_p013',
+  'duo_p072',
+  'duo_p080',
+  'duo_p081',
+  'duo_p082',
+  'duo_p053',
+]);
+
+const COWGIRL_COUPLING_POSE_IDS: ReadonlySet<string> = new Set([
+  'duo_p023',
+  'duo_p018',
+  'duo_p062',
+  'duo_p009',
+]);
+
 export function inferDuoCouplingPosition(
   corpus: string,
   poseHint?: string,
 ): DuoCouplingPosition {
-  if (
-    poseHint === 'duo_p013' ||
-    /(?:后入|从后面|从背后|跪趴|趴在|撅起|扶着[\p{L}]{0,3}(?:腰|臀)[\s\S]{0,10}(?:顶|插))/u.test(corpus)
-  ) {
+  const primaryPose = poseHint?.startsWith('pool:')
+    ? poseHint.slice(5).split(',')[0]?.trim()
+    : poseHint?.trim();
+  if (primaryPose && DOGGYSTYLE_COUPLING_POSE_IDS.has(primaryPose)) {
+    return 'doggystyle';
+  }
+  if (primaryPose && COWGIRL_COUPLING_POSE_IDS.has(primaryPose)) {
+    return 'cowgirl';
+  }
+  if (/(?:后入|从后面|从背后|跪趴|趴在|撅起|扶着[\p{L}]{0,3}(?:腰|臀)[\s\S]{0,10}(?:顶|插))/u.test(corpus)) {
     return 'doggystyle';
   }
   if (
-    poseHint === 'duo_p023' ||
-    poseHint === 'duo_p018' ||
     /(?:骑乘|女上位|坐上来|(?:跨坐|骑坐|坐)[\p{L}]{0,3}(?:你|我)(?:身|腰|腿|胯)?上|往下沉|自己[\p{L}]{0,4}动)/u.test(
       corpus,
     )

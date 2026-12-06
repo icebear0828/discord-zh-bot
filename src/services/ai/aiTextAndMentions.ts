@@ -165,17 +165,16 @@ function stripLeadingSpeakerPrefix(text: string, personaName?: string): string {
   return out;
 }
 
+const INTERNAL_OUTPUT_TAG_RE = /\[(?:(?:MEMORY|VOICE|IMAGE):[^\]]*|USAGE:\{[^\]]*\})\]/gi;
+const MEDIA_PLACEHOLDER_TAG_RE = /\[(?:图片|照片|自拍|表情包|语音)\]/g;
+
 export function cleanAiOutput(
   raw: string,
   personaName?: string,
   regexRules?: ReadonlyArray<AiRegexRule>,
 ): string {
   let out = stripSelfieSkillTags(raw);
-  out = out.replace(/\[MEMORY:[^\]]*\]/gi, '');
-  out = out.replace(/\[VOICE:[^\]]*\]/gi, '');
-  out = out.replace(/\[IMAGE:[^\]]*\]/gi, '');
-  out = out.replace(/\[USAGE:\{[^\]]*\}\]/gi, '');
-  out = out.replace(/\[(?:图片|照片|自拍|表情包|语音)\]/g, '');
+  out = out.replace(INTERNAL_OUTPUT_TAG_RE, '').replace(MEDIA_PLACEHOLDER_TAG_RE, '');
   out = stripLeadingSpeakerPrefix(out, personaName);
   if (regexRules && regexRules.length > 0) {
     out = applyAiRegexRules(out, regexRules, 'output', { preserveCodeBlocks: true });

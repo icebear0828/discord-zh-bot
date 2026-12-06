@@ -7,6 +7,7 @@ import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import {
   AiInputSanitizerStore,
+  BUILTIN_PROTECTED_TERMS,
   sanitizeLlmInputText,
 } from '../../src/services/ai/aiInputSanitizer.js';
 import { buildRefusalSoftLandingMessages } from '../../src/services/ai/aiSafetyAndTokens.js';
@@ -84,9 +85,26 @@ describe('aiInputSanitizer: deterministic input-only softening', () => {
     expect(sanitizeLlmInputText('看看审批结果和批评意见')).toBe('看看审批结果和批评意见');
   });
 
-  it('protects server-specific terms, everyday slang, Discord mentions, URLs, and code fences', () => {
+  it('protects everyday slang, 白毛姬, Discord mentions, URLs, and code fences while excluding private server proper nouns from BUILTIN_PROTECTED_TERMS', () => {
+    const privateServerTerms = [
+      '黑吊国',
+      '黑吊币',
+      '黑吊王',
+      '黑\u5c4c王',
+      '冰吊王',
+      '冰冰冰',
+      '白虎姬',
+      '卖屁股',
+    ];
+    for (const term of privateServerTerms) {
+      expect(BUILTIN_PROTECTED_TERMS).not.toContain(term);
+    }
+    expect(BUILTIN_PROTECTED_TERMS).toContain('白毛姬');
+    expect(BUILTIN_PROTECTED_TERMS).toContain('\u725b\u903c');
+    expect(BUILTIN_PROTECTED_TERMS).toContain('\u61f5\u903c');
+
     const input = [
-      '在黑吊国赚黑吊币，冰吊王和黑吊王找白虎姬玩卖屁股小游戏真是牛逼又懵逼！',
+      '白毛姬玩小游戏真是牛逼又懵逼！',
       '今天六一儿童节你在干嘛？去草地写草稿记日常日历。',
       '射击游戏里射手发射弓箭，激光折射和反射效果很好，给我一口水放进口袋。',
       `点名 <@1059748110433267732> <#1575558569833537738> :nsfw_cat: 链接 https://example.com/nudes/r18?sex=1`,
@@ -269,7 +287,7 @@ describe('aiInputSanitizer: deterministic input-only softening', () => {
     }
   });
 
-  it('protects preset alias proper nouns (黑\\u5c4c王 / 黑吊王) even when custom rules target \\u5c4c', () => {
+  it('protects community proper nouns via custom protectedTerms in AiInputSanitizerStore even when custom rules target a substring', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-sanitizer-alias-'));
     try {
       const jsonPath = path.join(tmpDir, 'input-sanitizer.json');
@@ -278,6 +296,7 @@ describe('aiInputSanitizer: deterministic input-only softening', () => {
         jsonPath,
         JSON.stringify({
           version: '1.0.0',
+          protectedTerms: [`黑${W_DIAO}王`, '黑吊王', '白虎姬'],
           rules: [
             {
               id: 'custom_diao_test',
@@ -292,9 +311,9 @@ describe('aiInputSanitizer: deterministic input-only softening', () => {
         'utf8',
       );
       const store = new AiInputSanitizerStore(jsonPath);
-      const raw = `黑${W_DIAO}王和黑吊王出场，路人真${W_DIAO}`;
+      const raw = `黑${W_DIAO}王和黑吊王找白虎姬出场，路人真${W_DIAO}`;
       expect(sanitizeLlmInputText(raw, { store })).toBe(
-        `黑${W_DIAO}王和黑吊王出场，路人真某词`,
+        `黑${W_DIAO}王和黑吊王找白虎姬出场，路人真某词`,
       );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

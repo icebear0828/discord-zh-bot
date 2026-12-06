@@ -9,7 +9,6 @@ import {
   UserSelectMenuBuilder,
 } from 'discord.js';
 import {
-  AI_PERSONA_PRESETS,
   formatImageModelShortLabel,
   IMAGE_MODEL_V45_FULL,
   IMAGE_MODEL_V5_FULL,
@@ -555,7 +554,7 @@ export function buildAdminAiView(
 
   const resolvedBinding = ctx.services.ai.resolveEffectiveBinding(guildId);
   const channelOverrideCount = Object.keys(ai.channelOverrides ?? {}).length;
-  const packCards = ctx.services.ai.getPackStore() ? ctx.services.ai.listCards() : [];
+  const packCards = ctx.services.ai.listCards();
 
   const description = [
     `🔌 **网关状态**：${llmConfigured ? '✅ 已连接配置' : '⚠️ 未配置网关参数'} ｜ **模块总开关**：${aiEnabled ? '✅ 已开启' : '⛔ 已关闭'}`,
@@ -587,36 +586,23 @@ export function buildAdminAiView(
     .setFooter({ text: '🔒 仅管理员可见；修改立即生效，群友可用 /ai 重置 与 /ai 记忆' })
     .setTimestamp();
 
-  const selectOptions =
-    packCards.length > 0
-      ? packCards.slice(0, 25).map((card) =>
-          new StringSelectMenuOptionBuilder()
-            .setLabel(truncateText(`🎭 ${card.name} (v${card.version})`, 100))
-            .setValue(`card:${card.id}`)
-            .setDescription(
-              truncateText(
-                card.description || `${card.personaName} · 词条 ${card.lorebookEntries.length}`,
-                100,
-              ),
-            )
-            .setDefault(resolvedBinding.card.id === card.id),
-        )
-      : Object.values(AI_PERSONA_PRESETS).map((preset) =>
-          new StringSelectMenuOptionBuilder()
-            .setLabel(preset.label)
-            .setValue(preset.key)
-            .setDescription(truncateText(preset.description, 100))
-            .setDefault(ai.preset === preset.key),
-        );
+  const selectOptions = packCards.slice(0, 25).map((card) =>
+    new StringSelectMenuOptionBuilder()
+      .setLabel(truncateText(`🎭 ${card.name} (v${card.version})`, 100))
+      .setValue(`card:${card.id}`)
+      .setDescription(
+        truncateText(
+          card.description || `${card.personaName} · 词条 ${card.lorebookEntries.length}`,
+          100,
+        ),
+      )
+      .setDefault(resolvedBinding.card.id === card.id),
+  );
 
   const presetRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId('menu:admin_ai_preset')
-      .setPlaceholder(
-        packCards.length > 0
-          ? '🎭 一键切换角色人设卡（或用 /ai 预设|角色卡 导入导出）...'
-          : '🎭 一键切换内置 AI 人格预设...',
-      )
+      .setPlaceholder('🎭 一键切换角色人设卡（或用 /ai 预设|角色卡 导入导出）...')
       .addOptions(selectOptions),
   );
 

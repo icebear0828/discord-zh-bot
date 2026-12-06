@@ -72,6 +72,9 @@ describe('aiService helpers & AiMemoryRepo', () => {
       '[MEMORY:频道: 周五晚上十点固定开黑]',
       '[MEMORY:全服: 群吉祥物是一只橘猫]',
       '[VOICE:hi]',
+      '[IMAGE:prompt=cat]',
+      '[USAGE:{"prompt_tokens":10,"completion_tokens":5}]',
+      '[自拍][图片][照片][表情包][语音]',
     ].join('\n');
 
     const tags = extractMemoryTags(raw);
@@ -85,6 +88,13 @@ describe('aiService helpers & AiMemoryRepo', () => {
     expect(cleaned).toContain('```ts\nconst ok = true;\n```');
     expect(cleaned).not.toContain('[MEMORY:');
     expect(cleaned).not.toContain('[VOICE:');
+    expect(cleaned).not.toContain('[IMAGE:');
+    expect(cleaned).not.toContain('[USAGE:');
+    expect(cleaned).not.toContain('[自拍]');
+    expect(cleaned).not.toContain('[图片]');
+    expect(cleaned).not.toContain('[照片]');
+    expect(cleaned).not.toContain('[表情包]');
+    expect(cleaned).not.toContain('[语音]');
   });
 
   it('splits long replies cleanly at 2000 char Discord limit', () => {

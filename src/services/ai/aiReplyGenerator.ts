@@ -15,7 +15,7 @@ import {
 } from './selfie/selfieOutfitsAndOotd.js';
 import { listBuiltinOcPoses } from './selfie/selfiePresetStore.js';
 import { resolveTurnSelfiePromptOp } from './selfie/selfieShotPlanner.js';
-import { extractSelfieSkillTag, hasExplicitUserNsfwIntent } from './selfie/selfieTagParser.js';
+import { hasExplicitUserNsfwIntent } from './selfie/selfieTagParser.js';
 import {
   buildOcChatStatusPrompt,
   extractRecentSelfieContextTurns,
@@ -219,10 +219,6 @@ export async function generateAiReplyOp(
       }
     }
     const tags = extractMemoryTags(postCotText);
-    const selfieSpec =
-      selfieSkillEnabled && !containsPromptInjectionMemoryTag(rawUserText)
-        ? extractSelfieSkillTag(postCotText)
-        : null;
     const cleanedText = cleanAiOutput(postCotText, resolved.card.personaName, effectiveRegexRules);
     const hasSavableUserMemory =
       aiCfg.memoryEnabled &&
@@ -231,9 +227,8 @@ export async function generateAiReplyOp(
     return {
       cotStripped,
       tags,
-      selfieSpec,
       cleanedText,
-      isNonEmpty: cleanedText.length > 0 || hasSavableUserMemory || selfieSpec !== null,
+      isNonEmpty: cleanedText.length > 0 || hasSavableUserMemory,
     };
   };
 
@@ -316,9 +311,7 @@ export async function generateAiReplyOp(
     }
     const latencyMs = Math.max(0, Date.now() - startedAt);
 
-    const { cotStripped, tags, selfieSpec, cleanedText } = extractCleanedCompletion(
-      response.content,
-    );
+    const { cotStripped, tags, cleanedText } = extractCleanedCompletion(response.content);
     const combinedReasoning = mergeAssistantReasoning(
       response.reasoningContent,
       cotStripped.extractedCot,
@@ -332,7 +325,6 @@ export async function generateAiReplyOp(
             oc: activeOc,
             activeOutfit,
             poses: activePoses,
-            extractedTagSpec: selfieSpec,
             userContent: rawUserText,
             previousSameUserTurn: prevSameUserTurn,
             recentContextTurns: recentSelfieTurns,

@@ -229,11 +229,6 @@ export class AiService {
     });
   }
 
-  isSelfieSkillAvailable(guildId: string): boolean {
-    const cfg = this.guildConfigRepo.getOrCreate(guildId);
-    return Boolean(cfg.modules.ai && cfg.ai.selfie.enabled && this.isImageGenAvailable?.());
-  }
-
   getPackStore(): AiPackStore | undefined {
     return this.packStore;
   }

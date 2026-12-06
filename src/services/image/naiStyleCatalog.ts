@@ -289,7 +289,6 @@ export function resolveSelfieAutoStyleSpec(params: {
   brightDaylightScene: boolean;
   nightScene?: boolean;
   omitFaceExpressionUc?: boolean;
-  ocProfileId?: string;
 }): SelfieAutoStyleSpec {
   if (params.nsfw) {
     const preset = STYLE_MAP.get('style_08')!;

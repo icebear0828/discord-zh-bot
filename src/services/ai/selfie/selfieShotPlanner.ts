@@ -373,7 +373,6 @@ export async function resolveTurnSelfiePromptOp(params: {
   oc: AiOcProfile;
   activeOutfit?: OcOutfitPreset;
   poses: readonly OcPosePreset[];
-  extractedTagSpec: SelfieSkillSpec | null;
   userContent: string;
   previousSameUserTurn?: string;
   recentContextTurns?: readonly string[];
@@ -390,7 +389,6 @@ export async function resolveTurnSelfiePromptOp(params: {
     oc,
     activeOutfit,
     poses,
-    extractedTagSpec,
     userContent,
     previousSameUserTurn,
     recentContextTurns = [],
@@ -402,19 +400,17 @@ export async function resolveTurnSelfiePromptOp(params: {
     sanitizePlannerText,
   } = params;
 
-  const baseSpec =
-    extractedTagSpec ??
-    inferOcSelfieSpecFromTurn({
-      oc,
-      activeOutfit,
-      poses,
-      userContent,
-      previousSameUserTurn,
-      recentContextTurns,
-      assistantReply,
-      allowNsfw,
-      autoChannelMode,
-    });
+  const baseSpec = inferOcSelfieSpecFromTurn({
+    oc,
+    activeOutfit,
+    poses,
+    userContent,
+    previousSameUserTurn,
+    recentContextTurns,
+    assistantReply,
+    allowNsfw,
+    autoChannelMode,
+  });
   if (!baseSpec) {
     return {};
   }
@@ -424,7 +420,6 @@ export async function resolveTurnSelfiePromptOp(params: {
   let plannerUsage: LlmUsage | undefined;
 
   if (
-    extractedTagSpec === null &&
     shouldRunSidecarShotPlanner({
       baseSpec,
       oc,

@@ -685,7 +685,6 @@ export function compileOcSelfiePrompt(params: {
         brightDaylightScene,
         nightScene,
         omitFaceExpressionUc: isLowerCloseUp,
-        ocProfileId: oc.id,
       })
     : undefined;
 

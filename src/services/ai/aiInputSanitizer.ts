@@ -30,15 +30,7 @@ interface CompiledSanitizerRule {
 
 // Community-specific proper nouns and everyday Chinese compounds protected from false-positive replacement
 export const BUILTIN_PROTECTED_TERMS: readonly string[] = [
-  '黑吊国',
-  '黑吊币',
-  '黑吊王',
-  '黑\u5c4c王',
-  '冰吊王',
-  '冰冰冰',
-  '白虎姬',
   '白毛姬',
-  '卖屁股',
   '\u725b\u903c', // niubi
   '\u61f5\u903c', // mengbi
   '\u88c5\u903c', // zhuangbi

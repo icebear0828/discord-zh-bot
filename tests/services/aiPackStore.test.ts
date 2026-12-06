@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { AI_PERSONA_PRESETS, DEFAULT_AI_CONFIG } from '../../src/config/defaults.js';
 import {
   AiPackStore,
   createBuiltinDefaultCard,
@@ -132,5 +133,13 @@ describe('AiPackStore (disk-backed Git-friendly preset & card store)', () => {
       expect(rbRes.restored.identityPrompt).toBe('第一版人设描述');
     }
     expect(store.getCard('heroine')?.identityPrompt).toBe('第一版人设描述');
+  });
+
+  it('sources createBuiltinDefaultCard prompts directly from AI_PERSONA_PRESETS.community and DEFAULT_AI_CONFIG.worldbook', () => {
+    const builtinCard = createBuiltinDefaultCard();
+    expect(builtinCard.personaName).toBe(AI_PERSONA_PRESETS.community.personaName);
+    expect(builtinCard.identityPrompt).toBe(AI_PERSONA_PRESETS.community.identityPrompt);
+    expect(builtinCard.soulPrompt).toBe(AI_PERSONA_PRESETS.community.soulPrompt);
+    expect(builtinCard.worldbook).toBe(DEFAULT_AI_CONFIG.worldbook);
   });
 });

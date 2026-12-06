@@ -26,7 +26,6 @@ import {
   buildOcChatStatusPrompt,
   compileOcSelfiePrompt,
   DEFAULT_AI_SELFIE_CONFIG,
-  extractSelfieSkillTag,
   hasExplicitDuoIntent,
   hasExplicitSelfieRequest,
   hasExplicitUserNsfwIntent,
@@ -42,7 +41,9 @@ import {
   V5_WATERCOLOR_UC,
   type AiOcProfile,
   type OcOutfitPreset,
+  type SelfieSkillSpec,
 } from '../../src/services/aiOcSelfie.js';
+import { inferDuoCouplingPosition } from '../../src/services/ai/selfie/selfieBodyFocus.js';
 import { AiPackStore } from '../../src/services/aiPackStore.js';
 import { AiService, cleanAiOutput } from '../../src/services/aiService.js';
 import { BlackjackManager } from '../../src/services/blackjackService.js';
@@ -300,7 +301,7 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     expect(customResolved.costumeFull).toBe('black turtleneck collar,');
   });
 
-  it('extracts and strips [SELFIE: {...}] tags cleanly including multiline JSON and nested brackets', () => {
+  it('strips hallucinated [SELFIE: {...}] and [OC_IMAGE: ...] tags cleanly including multiline JSON and nested brackets', () => {
     const raw = [
       '刚泡好茶你就来要照片，拿去看吧',
       '[SELFIE: {',
@@ -308,26 +309,40 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
       '  "aspect": "3:2",',
       '  "style": "anime",',
       '  "scene": "sunlit wooden veranda, ceramic teacup, rising steam",',
-      '  "action": "sitting on veranda edge, holding cup with both hands, relaxed smile, looking at viewer",',
+      '  "action": "sitting on veranda edge, [holding cup] with both hands, relaxed smile, looking at viewer",',
       '  "sentence": "The girl sits on a sunlit wooden veranda holding a warm ceramic teacup."',
       '}]',
+      '[OC_IMAGE: shorthand prompt remnant]',
     ].join('\n');
-
-    const extracted = extractSelfieSkillTag(raw);
-    expect(extracted).toEqual({
-      framing: 'upper',
-      aspect: '3:2',
-      style: 'anime',
-      scene: 'sunlit wooden veranda, ceramic teacup, rising steam',
-      action:
-        'sitting on veranda edge, holding cup with both hands, relaxed smile, looking at viewer',
-      sentence: 'The girl sits on a sunlit wooden veranda holding a warm ceramic teacup.',
-      nsfw: false,
-    });
 
     const cleaned = cleanAiOutput(raw, '白虎姬');
     expect(cleaned).toBe('刚泡好茶你就来要照片，拿去看吧');
     expect(stripSelfieSkillTags(raw)).not.toContain('SELFIE');
+    expect(stripSelfieSkillTags(raw)).not.toContain('OC_IMAGE');
+    expect(stripSelfieSkillTags(raw).trim()).toBe('刚泡好茶你就来要照片，拿去看吧');
+  });
+
+  it('infers duo coupling closeup position from pool: pose hints and expanded rear pose IDs before corpus fallback', () => {
+    const neutralCorpus = '整根没入交合处特写';
+    expect(
+      inferDuoCouplingPosition(neutralCorpus, 'pool:duo_p013,duo_p072,duo_p082,duo_p081'),
+    ).toBe('doggystyle');
+    expect(inferDuoCouplingPosition(neutralCorpus, 'pool:duo_p023,duo_p018,duo_p062')).toBe(
+      'cowgirl',
+    );
+    expect(inferDuoCouplingPosition(neutralCorpus, 'pool:duo_p003,duo_p074,duo_p075')).toBe(
+      'missionary',
+    );
+    expect(inferDuoCouplingPosition(neutralCorpus, 'duo_p081')).toBe('doggystyle');
+    expect(inferDuoCouplingPosition(neutralCorpus, 'duo_p082')).toBe('doggystyle');
+    expect(inferDuoCouplingPosition(neutralCorpus, 'duo_p072')).toBe('doggystyle');
+    expect(inferDuoCouplingPosition(neutralCorpus, 'duo_p080')).toBe('doggystyle');
+    expect(inferDuoCouplingPosition(neutralCorpus, 'duo_p053')).toBe('doggystyle');
+    expect(inferDuoCouplingPosition(neutralCorpus, 'duo_p062')).toBe('cowgirl');
+    expect(inferDuoCouplingPosition(neutralCorpus, 'duo_p009')).toBe('cowgirl');
+    expect(inferDuoCouplingPosition('从背后扶着腰顶进去交合处特写')).toBe('doggystyle');
+    expect(inferDuoCouplingPosition('跨坐在你身上往下沉交合处特写')).toBe('cowgirl');
+    expect(inferDuoCouplingPosition(neutralCorpus)).toBe('missionary');
   });
 
   it('compiles framing-matched costume tiers, UC presets, animal ear guards, impasto anti-doll guard, and sticker pack rules', () => {
@@ -620,7 +635,7 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     expect(payload1.files?.[0]?.name).toMatch(/^oc-selfie-\d+\.png$/);
 
     // Check NAI V5 payload sent to ImageClient uses external OC preset #1 (auto)
-    expect(capturedImageBody?.['aspect_ratio']).toBe('1:1');
+    expect(capturedImageBody?.['aspect_ratio']).toBe('2:3');
     expect(capturedImageBody?.['steps']).toBe(28);
     expect(capturedImageBody?.['scale']).toBe(5);
     expect(capturedImageBody?.['sampler']).toBe('k_euler_ancestral');
@@ -1106,24 +1121,18 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
   });
 
   it('prioritizes explicit spec.sentence, spec.action, spec.partnerOutfit, and spec.partnerAction over catalog defaults and documents them in skill prompt', () => {
-    const rawTag = [
-      '[SELFIE: {',
-      '  "framing": "full",',
-      '  "pose": "duo_cuddle",',
-      '  "duo": true,',
-      '  "action": "sitting side by side on wooden bench, leaning head on shoulder, mutual#shoulder_rest",',
-      '  "sentence": "The girl leans her head peacefully against her companion shoulder under warm lantern light.",',
-      '  "partnerOutfit": "charcoal wool coat, knitted scarf",',
-      '  "partnerAction": "sitting beside girl, arm draped gently around her shoulder, mutual#shoulder_rest",',
-      '  "nsfw": false',
-      '}]',
-    ].join('\n');
-
-    const parsed = extractSelfieSkillTag(rawTag);
-    expect(parsed?.partnerOutfit).toBe('charcoal wool coat, knitted scarf');
-    expect(parsed?.partnerAction).toBe(
-      'sitting beside girl, arm draped gently around her shoulder, mutual#shoulder_rest',
-    );
+    const duoSpec: SelfieSkillSpec = {
+      framing: 'full',
+      pose: 'duo_cuddle',
+      duo: true,
+      action: 'sitting side by side on wooden bench, leaning head on shoulder, mutual#shoulder_rest',
+      sentence:
+        'The girl leans her head peacefully against her companion shoulder under warm lantern light.',
+      partnerOutfit: 'charcoal wool coat, knitted scarf',
+      partnerAction:
+        'sitting beside girl, arm draped gently around her shoulder, mutual#shoulder_rest',
+      nsfw: false,
+    };
 
     // 1. Solo shot with BOTH pose and explicit action/sentence -> explicit action & sentence win over catalog pose defaults
     const soloCustom = compileOcSelfiePrompt({
@@ -1148,7 +1157,7 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     // 2. Duo shot with custom action, sentence, partnerOutfit, and partnerAction -> overrides hardcoded defaults
     const duoCustom = compileOcSelfiePrompt({
       oc: SAMPLE_OC_ALPHA,
-      spec: parsed!,
+      spec: duoSpec,
       userContent: '拍一张我们两个并肩靠在一起的双人合照',
       allowNsfw: true,
     });
@@ -1318,14 +1327,11 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
   });
 
   it('upgrades framing to full (2:3) whenever full-body catalog poses match by ID, keyword, duo, or NSFW rotation without cropping legs', () => {
-    // 1. Omitted framing in [SELFIE: {...}] preserves undefined spec.framing and upgrades to full (2:3) on full-body pose ID
-    const parsedOmittedFraming = extractSelfieSkillTag(
-      '看好了\n[SELFIE: {"pose":"full_sexy_p018","nsfw":true}]',
-    );
-    expect(parsedOmittedFraming).not.toBeNull();
+    // 1. Omitted framing in spec preserves undefined spec.framing and upgrades to full (2:3) on full-body pose ID
+    const omittedFramingSpec: SelfieSkillSpec = { pose: 'full_sexy_p018', nsfw: true };
     const mLegShot = compileOcSelfiePrompt({
       oc: SAMPLE_OC_ALPHA,
-      spec: parsedOmittedFraming!,
+      spec: omittedFramingSpec,
       userContent: '脱掉衣服来张M字开腿色图',
       allowNsfw: true,
     });

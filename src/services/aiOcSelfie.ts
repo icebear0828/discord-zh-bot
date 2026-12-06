@@ -40,7 +40,6 @@ export {
 } from './ai/selfie/selfieOutfitsAndOotd.js';
 
 export {
-  extractSelfieSkillTag,
   hasExplicitDuoIntent,
   hasExplicitUserNsfwIntent,
   stripSelfieSkillTags,
