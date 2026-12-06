@@ -16,7 +16,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creditCommand } from '../../src/commands/economy/credit.js';
 import { hustleCommand } from '../../src/commands/economy/hustle.js';
-import { loanCommand } from '../../src/commands/economy/loan.js';
 import type { AppContext } from '../../src/core/context.js';
 import {
   buildBankLoanModal,
@@ -613,10 +612,9 @@ describe('Credit, Loan & Hustle UI builders, handlers and slash commands', () =>
     });
   });
 
-  describe('Slash commands (/信用, /贷款, /卖屁股)', () => {
+  describe('Slash commands (/信用, /卖屁股)', () => {
     it('exports valid Chinese SlashCommandBuilder metadata', () => {
       expect(creditCommand.name).toBe('信用');
-      expect(loanCommand.name).toBe('贷款');
       expect(hustleCommand.name).toBe('卖屁股');
 
       const creditJson = creditCommand.data.toJSON() as {
@@ -626,9 +624,6 @@ describe('Credit, Loan & Hustle UI builders, handlers and slash commands', () =>
       expect(creditJson.name).toBe('信用');
       expect(creditJson.options?.[0]?.name).toBe('成员');
       expect(creditJson.options?.[0]?.required).toBeFalsy();
-
-      const loanJson = loanCommand.data.toJSON() as { name: string };
-      expect(loanJson.name).toBe('贷款');
 
       const hustleJson = hustleCommand.data.toJSON() as { name: string };
       expect(hustleJson.name).toBe('卖屁股');
@@ -659,23 +654,12 @@ describe('Credit, Loan & Hustle UI builders, handlers and slash commands', () =>
       expect(otherPayload.embeds?.[0]?.toJSON().description).toContain('880 / 1000');
     });
 
-    it('/贷款 opens ephemeral loan panel and respects creditLoan module toggle', async () => {
-      const okCmd = createMockSlashInteraction({});
-      await loanCommand.execute(okCmd.interaction, ctx);
-      expect(okCmd.reply).toHaveBeenCalledTimes(1);
-      expect(okCmd.reply.mock.calls[0]![0].flags).toBe(MessageFlags.Ephemeral);
-      expect(okCmd.reply.mock.calls[0]![0].embeds?.[0]?.toJSON().title).toContain('银行信用贷');
-
+    it('/信用 and /卖屁股 respect creditLoan module toggle', async () => {
       const cfg = ctx.repos.guildConfig.getOrCreate(GUILD_ID);
       ctx.repos.guildConfig.updateModules(GUILD_ID, {
         ...cfg.modules,
         creditLoan: false,
       });
-
-      const disabledCmd = createMockSlashInteraction({});
-      await loanCommand.execute(disabledCmd.interaction, ctx);
-      expect(disabledCmd.reply).toHaveBeenCalledTimes(1);
-      expect(disabledCmd.reply.mock.calls[0]![0].embeds?.[0]?.toJSON().title).toContain('模块未开启');
 
       const disabledCreditCmd = createMockSlashInteraction({});
       await creditCommand.execute(disabledCreditCmd.interaction, ctx);

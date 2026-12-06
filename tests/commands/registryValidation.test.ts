@@ -28,8 +28,8 @@ function validateNode(node: JsonOptionLike, path: string): void {
 }
 
 describe('command registry localization & Discord constraints', () => {
-  it('registers 30 unique commands with valid names, zh-CN localizations, and descriptions', () => {
-    expect(commands).toHaveLength(30);
+  it('registers 19 unique commands with valid names, zh-CN localizations, and descriptions', () => {
+    expect(commands).toHaveLength(19);
 
     const names = new Set<string>();
     const zhNames = new Set<string>();
@@ -60,12 +60,34 @@ describe('command registry localization & Discord constraints', () => {
     expect(zhNames.has('改图')).toBe(true);
     expect(names.has('信用')).toBe(true);
     expect(zhNames.has('信用')).toBe(true);
-    expect(names.has('贷款')).toBe(true);
-    expect(zhNames.has('贷款')).toBe(true);
     expect(names.has('卖屁股')).toBe(true);
     expect(zhNames.has('卖屁股')).toBe(true);
-    expect(names.has('冒险')).toBe(true);
-    expect(zhNames.has('冒险')).toBe(true);
+    expect(names.has('slots')).toBe(true);
+    expect(zhNames.has('老虎机')).toBe(true);
+    expect(names.has('rob')).toBe(true);
+    expect(zhNames.has('打劫')).toBe(true);
+    expect(names.has('inventory')).toBe(true);
+    expect(zhNames.has('背包')).toBe(true);
+
+    // Retired menu-mirror & removed-module commands must not be registered
+    for (const retired of [
+      'ticket',
+      'ticket-config',
+      'rolepanel',
+      'balance',
+      '贷款',
+      'dice',
+      'blackjack',
+      'fortune',
+      'interact',
+      'title',
+      'pay',
+      'daily',
+      'work',
+      '冒险',
+    ]) {
+      expect(names.has(retired), `Retired command ${retired} should not exist`).toBe(false);
+    }
 
     const menuCmd = commands.find((c) => c.name === 'menu');
     const menuJson = menuCmd?.data.toJSON() as JsonOptionLike | undefined;

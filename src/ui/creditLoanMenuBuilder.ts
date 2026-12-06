@@ -477,7 +477,7 @@ export function buildSellButtPublicEmbed(
     .setTitle(`🍑 ${result.eventTitle}`)
     .setDescription(truncateText(detailLines.join('\n'), 4096))
     .setFooter({
-      text: `${formatDurationZh(cooldownSec * 1000)}后可再次上街营业 · 使用 /贷款 或 /卖屁股 随时开启致富之路`,
+      text: `${formatDurationZh(cooldownSec * 1000)}后可再次上街营业 · 使用 /菜单 或 /卖屁股 随时开启致富之路`,
     })
     .setTimestamp();
 }

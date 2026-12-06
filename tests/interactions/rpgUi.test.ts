@@ -7,11 +7,9 @@ import {
   type APIMessageActionRowComponent,
   type APIStringSelectComponent,
   type ButtonInteraction,
-  type ChatInputCommandInteraction,
   type StringSelectMenuInteraction,
 } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
-import { adventureCommand } from '../../src/commands/fun/adventure.js';
 import { handleRpgButton, handleRpgStringSelect } from '../../src/interactions/rpgHandler.js';
 import { getRpgRealmInfo } from '../../src/services/rpgService.js';
 import type { BuiltMenuMessage, MenuActor } from '../../src/ui/menuShared.js';
@@ -175,28 +173,6 @@ function createStringSelectMock(opts: {
   };
 }
 
-function createSlashMock(opts?: { userId?: string; guildId?: string | null }) {
-  const userId = opts?.userId ?? USER_ID;
-  const guildId = opts && 'guildId' in opts ? opts.guildId : GUILD_ID;
-  const reply = vi.fn(async (_payload: MockPayload) => undefined);
-  const interaction = {
-    commandName: '冒险',
-    guildId,
-    user: {
-      id: userId,
-      displayName: '亚瑟勇者',
-      displayAvatarURL: () => 'https://cdn.discordapp.com/embed/avatars/0.png',
-    },
-    member: makeMockMember(userId),
-    inCachedGuild: () => Boolean(guildId),
-    reply,
-  };
-  return {
-    interaction: interaction as unknown as ChatInputCommandInteraction,
-    reply,
-  };
-}
-
 function assertDiscordComponentLimits(msg: BuiltMenuMessage | MockPayload): void {
   const rows = (msg.components ?? []).map((row) => row.toJSON());
   expect(rows.length).toBeLessThanOrEqual(5);
@@ -244,28 +220,12 @@ function extractSelects(msg: BuiltMenuMessage | MockPayload): APIStringSelectCom
   return out;
 }
 
-describe('RPG UI Builders, Slash Command, & Interactions', () => {
-  it('handles /冒险 command guards and opens onboarding vs home view', async () => {
+describe('RPG UI Builders & Interactions', () => {
+  it('renders onboarding vs home view via buildRpgHomeView', () => {
     const ctx = createTestCtx();
 
-    // Rejects DM usage
-    const dmSlash = createSlashMock({ guildId: null });
-    await adventureCommand.execute(dmSlash.interaction, ctx);
-    expect(dmSlash.reply).toHaveBeenCalledTimes(1);
-    expect(dmSlash.reply.mock.calls[0]![0].flags).toBe(MessageFlags.Ephemeral);
-
-    // Rejects when rpg module disabled
-    const cfg = ctx.repos.guildConfig.getOrCreate(GUILD_ID);
-    ctx.repos.guildConfig.updateModules(GUILD_ID, { ...cfg.modules, rpg: false });
-    const disabledSlash = createSlashMock();
-    await adventureCommand.execute(disabledSlash.interaction, ctx);
-    expect(disabledSlash.reply.mock.calls[0]![0].embeds?.[0]?.toJSON().title).toContain('未开启');
-    ctx.repos.guildConfig.updateModules(GUILD_ID, { ...cfg.modules, rpg: true });
-
     // First-time user gets 4-class onboarding
-    const firstSlash = createSlashMock();
-    await adventureCommand.execute(firstSlash.interaction, ctx);
-    const onboardingPayload = firstSlash.reply.mock.calls[0]![0];
+    const onboardingPayload = buildRpgHomeView(ctx, GUILD_ID, makeActor(), undefined, NOW);
     assertDiscordComponentLimits(onboardingPayload);
     expect(onboardingPayload.embeds?.[0]?.toJSON().title).toContain('选择你的初始职业');
     const btns = extractButtons(onboardingPayload);
@@ -273,9 +233,7 @@ describe('RPG UI Builders, Slash Command, & Interactions', () => {
 
     // After selecting class -> opens new tier-based idle/boss home view
     ctx.services.rpg.chooseOrSwitchClass(GUILD_ID, USER_ID, 'mage', NOW);
-    const homeSlash = createSlashMock();
-    await adventureCommand.execute(homeSlash.interaction, ctx);
-    const homePayload = homeSlash.reply.mock.calls[0]![0];
+    const homePayload = buildRpgHomeView(ctx, GUILD_ID, makeActor(), undefined, NOW);
     assertDiscordComponentLimits(homePayload);
     expect(homePayload.embeds?.[0]?.toJSON().title).toContain('十阶秘境与破境大厅');
 

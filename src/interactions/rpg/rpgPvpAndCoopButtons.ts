@@ -68,7 +68,7 @@ export async function handleRpgPublicPvpOrCoopButton(input: RpgButtonContext): P
         expired: '该战书已超过 10 分钟有效期，系统已自动退回押注。',
         own_duel: '不能接下自己发起的战书哦！',
         wrong_opponent: `这是一封指定挑战书，仅限 <@${res.expectedOpponentId ?? ''}> 拔剑应战！`,
-        no_class_selected: '你尚未创建西幻 RPG 勇者角色，请先输入 `/冒险` 选择初始职业！',
+        no_class_selected: '你尚未创建西幻 RPG 勇者角色，请先打开 `/菜单` →「⚔️ 西幻冒险」选择初始职业！',
         challenger_unavailable: '发起人角色状态不可用，无法开战。',
         deadbeat_blocked: '你当前存在逾期未还贷款，结清前禁止参与带赌注约战！',
         insufficient_funds: `口袋 ${cfg.economy.currencyName} 不足！应战需要 **${(res.required ?? 0).toLocaleString('en-US')}** ${cfg.economy.currencyName}。`,
@@ -110,7 +110,7 @@ export async function handleRpgPublicPvpOrCoopButton(input: RpgButtonContext): P
           already_started_or_closed: '该车队已经发车或结束集结啦！',
           already_joined: '你已经在车队里了，等待队长或倒计时发车即可！',
           party_full: '车队 4 人席位已满，等下一班车吧！',
-          no_class_selected: '你尚未创建西幻 RPG 勇者角色，请先输入 `/冒险` 选择初始职业！',
+          no_class_selected: '你尚未创建西幻 RPG 勇者角色，请先打开 `/菜单` →「⚔️ 西幻冒险」选择初始职业！',
         };
         await interaction.reply({
           embeds: [createErrorEmbed('⛔ 无法上车助战', errMap[res.reason])],

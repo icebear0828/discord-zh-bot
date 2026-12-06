@@ -10,19 +10,10 @@ import {
   type StringSelectMenuInteraction,
 } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
-import { balanceCommand } from '../../src/commands/economy/balance.js';
-import { blackjackCommand } from '../../src/commands/economy/blackjack.js';
-import { dailyCommand } from '../../src/commands/economy/daily.js';
-import { diceCommand } from '../../src/commands/economy/dice.js';
 import { inventoryCommand } from '../../src/commands/economy/inventory.js';
-import { payCommand } from '../../src/commands/economy/pay.js';
 import { robCommand } from '../../src/commands/economy/rob.js';
 import { shopCommand } from '../../src/commands/economy/shop.js';
 import { slotsCommand } from '../../src/commands/economy/slots.js';
-import { workCommand } from '../../src/commands/economy/work.js';
-import { fortuneCommand } from '../../src/commands/fun/fortune.js';
-import { interactCommand } from '../../src/commands/fun/interact.js';
-import { titleCommand } from '../../src/commands/fun/title.js';
 import { helpCommand } from '../../src/commands/general/help.js';
 import { invitesCommand } from '../../src/commands/invites/invites.js';
 import { leaderboardCommand } from '../../src/commands/leveling/leaderboard.js';
@@ -263,7 +254,7 @@ function createSelectMock(opts: { customId: string; values: string[]; user?: Moc
 }
 
 describe('solo commands & handlers visibility, persistence, and governance', () => {
-  it('runs /二十一点 privately via unified menu:bj:* view, resumes active game, isolates players, and posts public battle report on completion', async () => {
+  it('runs blackjack privately via unified menu:bj:* view, resumes active game, isolates players, and posts public battle report on completion', async () => {
     const ctx = createCtx();
     ctx.repos.profile.addCoins('g1', 'u1', 1000);
 
@@ -279,19 +270,17 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
     const started = ctx.services.blackjack.startGame('g1', 'u1', 200, deck, Date.now());
     expect(started.ok).toBe(true);
 
-    // Re-running /二十一点 resumes active game Ephemerally via buildBlackjackView (2 rows: game + nav)
-    const resumeMock = createCommandMock({ integers: { bet: 100 } });
-    await blackjackCommand.execute(resumeMock.interaction, ctx);
-    expect(resumeMock.replies).toHaveLength(1);
-    expect(resumeMock.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
-    expect(resumeMock.replies[0]?.embeds?.[0]?.toJSON().description).toContain('恢复当前牌局');
-    expect(resumeMock.replies[0]?.components?.length).toBe(2);
-    const row0Ids = (resumeMock.replies[0]?.components?.[0]?.toJSON().components ?? []).map((c) =>
+    // Navigating to menu:nav:bj resumes active game Ephemerally via buildBlackjackView (2 rows: game + nav)
+    const resumeBtn = createButtonMock({ customId: 'menu:nav:bj' });
+    await routeInteraction(resumeBtn.interaction, ctx);
+    expect(resumeBtn.updates).toHaveLength(1);
+    expect(resumeBtn.updates[0]?.components?.length).toBe(2);
+    const row0Ids = (resumeBtn.updates[0]?.components?.[0]?.toJSON().components ?? []).map((c) =>
       'custom_id' in c ? c.custom_id : '',
     );
     expect(row0Ids).toEqual(['menu:bj:hit', 'menu:bj:stand', 'menu:bj:double']);
-    expect(resumeMock.channelSends).toHaveLength(0);
-    const activeDealerField = resumeMock.replies[0]?.embeds?.[0]?.toJSON().fields?.find(
+    expect(resumeBtn.channelSends).toHaveLength(0);
+    const activeDealerField = resumeBtn.updates[0]?.embeds?.[0]?.toJSON().fields?.find(
       (f) => f.name === '🎩 庄家手牌',
     );
     expect(activeDealerField?.value).toBe('`🂠` `🂠`（结算前隐藏）');
@@ -328,7 +317,7 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
     expect(reportJson?.title).toContain('二十一点战报');
     expect(reportJson?.fields?.some((f) => f.value.includes('净盈亏 **+200**'))).toBe(true);
 
-    // Channel send failure does not break personal settlement
+    // Channel send failure on natural blackjack via menu:bj_start does not break personal settlement
     const failSendDeck = (): Card[] => [
       { rank: '8', suit: '♥' }, // d2
       { rank: 'K', suit: '♠' }, // p2
@@ -338,9 +327,9 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
     vi.spyOn(ctx.services.blackjack, 'startGame').mockImplementationOnce((g, u, b) =>
       BlackjackManager.prototype.startGame.call(ctx.services.blackjack, g, u, b, failSendDeck),
     );
-    const natMock = createCommandMock({ integers: { bet: 100 }, channelSendShouldThrow: true });
-    await expect(blackjackCommand.execute(natMock.interaction, ctx)).resolves.toBeUndefined();
-    expect(natMock.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
+    const natBtn = createButtonMock({ customId: 'menu:bj_start:100', channelSendShouldThrow: true });
+    await expect(routeInteraction(natBtn.interaction, ctx)).resolves.toBeUndefined();
+    expect(natBtn.updates).toHaveLength(1);
 
     // Expired game on menu:bj:hit resets back to bet selection cleanly
     const oldStart = Date.now() - BLACKJACK_TTL_MS - 5000;
@@ -357,52 +346,10 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
     ctx.db.close();
   });
 
-  it('enforces Ephemeral visibility, bot-target blocks, dynamic timezone, curse/trap formatters, and highlight broadcasts across solo commands', async () => {
+  it('enforces Ephemeral visibility, bot-target blocks, trap formatters, and highlight broadcasts across kept solo commands and menu buttons', async () => {
     const ctx = createCtx('America/New_York');
     ctx.repos.profile.addCoins('g1', 'u1', 1000);
     ctx.repos.profile.addCoins('g1', 'u2', 1000);
-
-    // /签到: Ephemeral + dynamic timezone (no hardcoded 北京时间)
-    const d1 = createCommandMock();
-    await dailyCommand.execute(d1.interaction, ctx);
-    expect(d1.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
-
-    const d2 = createCommandMock();
-    await dailyCommand.execute(d2.interaction, ctx);
-    expect(d2.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
-    const d2Desc = d2.replies[0]?.embeds?.[0]?.toJSON().description ?? '';
-    expect(d2Desc).toContain('America/New_York');
-    expect(d2Desc).not.toContain('北京时间');
-
-    // /打工: Ephemeral + shows 衰神符 warning when cursed
-    ctx.repos.chaos.setEffect({
-      guildId: 'g1',
-      userId: 'u1',
-      effectKey: 'work_cursed',
-      charges: 1,
-      expiresAt: Date.now() + 3600_000,
-      sourceUserId: 'u2',
-      updatedAt: Date.now(),
-    });
-    const w1 = createCommandMock();
-    await workCommand.execute(w1.interaction, ctx);
-    expect(w1.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
-    expect(w1.replies[0]?.embeds?.[0]?.toJSON().description).toContain('衰神符生效');
-
-    const wCooldown = createCommandMock();
-    await workCommand.execute(wCooldown.interaction, ctx);
-    expect(wCooldown.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
-
-    // /钱包: Ephemeral, blocks bot, bank label updated
-    const balBot = createCommandMock({ users: { user: makeUser('b1', 'Bot', true) } });
-    await balanceCommand.execute(balBot.interaction, ctx);
-    expect(balBot.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
-
-    const balOk = createCommandMock();
-    await balanceCommand.execute(balOk.interaction, ctx);
-    expect(balOk.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
-    const balFields = balOk.replies[0]?.embeds?.[0]?.toJSON().fields ?? [];
-    expect(balFields.some((f) => f.name.includes('防偷安全'))).toBe(false);
 
     // /等级 & /邀请: Ephemeral + block bot
     const rankBot = createCommandMock({ users: { user: makeUser('b1', 'Bot', true) } });
@@ -452,26 +399,12 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
     expect(slotJackpot.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
     expect(slotJackpot.channelSends).toHaveLength(1);
 
-    // /猜大小: Ephemeral; triple win sends public highlight
-    vi.spyOn(ctx.services.economy, 'playDice').mockReturnValueOnce({
-      ok: true,
-      dice: [6, 6, 6],
-      sum: 18,
-      isTriple: true,
-      won: true,
-      netChange: 1000,
-      balance: 3400,
-    });
-    const diceTriple = createCommandMock({ integers: { bet: 100 }, strings: { choice: 'triple' } });
-    await diceCommand.execute(diceTriple.interaction, ctx);
-    expect(diceTriple.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
-    expect(diceTriple.channelSends).toHaveLength(1);
-
-    // /运势: Ephemeral; first draw 大吉 sends public highlight, second draw does not
+    // Menu fortune button: first draw 大吉 sends public highlight, second draw does not
     vi.spyOn(ctx.services.fun, 'drawDailyFortune')
       .mockReturnValueOnce({
         alreadyDrawn: false,
-        balance: 1080,
+        balance: 2500,
+        garnished: 0,
         record: {
           guildId: 'g1',
           userId: 'u1',
@@ -480,13 +413,13 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
           goodFor: '语音吹水',
           avoid: '梭哈老虎机',
           luckyNumber: 88,
-          bonusCoins: 80,
+          bonusCoins: 1500,
           createdAt: Date.now(),
         },
       })
       .mockReturnValueOnce({
         alreadyDrawn: true,
-        balance: 1080,
+        balance: 2500,
         record: {
           guildId: 'g1',
           userId: 'u1',
@@ -495,18 +428,18 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
           goodFor: '语音吹水',
           avoid: '梭哈老虎机',
           luckyNumber: 88,
-          bonusCoins: 80,
+          bonusCoins: 1500,
           createdAt: Date.now(),
         },
       });
-    const fFirst = createCommandMock();
-    await fortuneCommand.execute(fFirst.interaction, ctx);
-    expect(fFirst.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
+    const fFirst = createButtonMock({ customId: 'menu:act:fortune:solo' });
+    await routeInteraction(fFirst.interaction, ctx);
+    expect(fFirst.updates).toHaveLength(1);
     expect(fFirst.channelSends).toHaveLength(1);
 
-    const fSecond = createCommandMock();
-    await fortuneCommand.execute(fSecond.interaction, ctx);
-    expect(fSecond.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
+    const fSecond = createButtonMock({ customId: 'menu:act:fortune:solo' });
+    await routeInteraction(fSecond.interaction, ctx);
+    expect(fSecond.updates).toHaveLength(1);
     expect(fSecond.channelSends).toHaveLength(0);
 
     // /打劫: Ephemeral errors (attacker_too_poor), public result shows trap + bank deduction
@@ -537,21 +470,6 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
     const trapDesc = trapRob.replies[0]?.embeds?.[0]?.toJSON().description ?? '';
     expect(trapDesc).toContain('捕兽夹');
     expect(trapDesc).toContain('联动划扣银行存款');
-
-    // /转账 & /互动 personal errors are Ephemeral
-    const paySelf = createCommandMock({
-      users: { user: makeUser('u1', '小明') },
-      integers: { amount: 10 },
-    });
-    await payCommand.execute(paySelf.interaction, ctx);
-    expect(paySelf.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
-
-    const interactSelf = createCommandMock({
-      strings: { action: 'pat' },
-      users: { target: makeUser('u1', '小明') },
-    });
-    await interactCommand.execute(interactSelf.interaction, ctx);
-    expect(interactSelf.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
 
     ctx.db.close();
   });
@@ -656,14 +574,14 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
     expect(okBox.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
     expect(ctx.services.shop.listItems('g1')).toHaveLength(1);
 
-    // /称号 授予 works when fun module is disabled & blocks bots
+    // /背包 授予称号 works even when economy module is disabled & blocks bots
     const grantBot = createCommandMock({
       isAdmin: true,
       subcommand: 'grant',
       users: { user: makeUser('b1', 'Bot', true) },
       strings: { name: '机械师' },
     });
-    await titleCommand.execute(grantBot.interaction, ctx);
+    await inventoryCommand.execute(grantBot.interaction, ctx);
     expect(grantBot.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
     expect(grantBot.replies[0]?.embeds?.[0]?.toJSON().title).toContain('无法授予');
 
@@ -673,16 +591,24 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
       users: { user: makeUser('u1', '小明') },
       strings: { name: '开荒大佬' },
     });
-    await titleCommand.execute(grantHuman.interaction, ctx);
+    await inventoryCommand.execute(grantHuman.interaction, ctx);
     expect(ctx.services.title.listTitles('g1', 'u1')).toContain('开荒大佬');
 
     // Re-enable economy & fun for user actions
     ctx.repos.guildConfig.updateModules('g1', { ...cfg.modules, economy: true, fun: true });
 
-    // /称号 佩戴 is Ephemeral
-    const equipCmd = createCommandMock({ subcommand: 'equip', strings: { name: '开荒大佬' } });
-    await titleCommand.execute(equipCmd.interaction, ctx);
+    // /背包 使用 equips granted title Ephemerally
+    const grantedInv = ctx.services.shop
+      .listInventory('g1', 'u1')
+      .find((i) => i.itemType === 'title' && i.itemName === '开荒大佬');
+    expect(grantedInv).toBeDefined();
+    const equipCmd = createCommandMock({
+      subcommand: 'use',
+      integers: { id: grantedInv!.id },
+    });
+    await inventoryCommand.execute(equipCmd.interaction, ctx);
     expect(equipCmd.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
+    expect(ctx.repos.profile.getOrCreate('g1', 'u1').equippedTitle).toBe('开荒大佬');
 
     // /商店 购买 blocks already-owned role before deducting coins/stock
     const roleItem = ctx.services.shop.createRoleItem({

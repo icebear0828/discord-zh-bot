@@ -18,7 +18,6 @@ import type {
   BankRobResult,
   BankTransferResult,
   DailyResult,
-  DiceChoice,
   DiceResult,
   RobResult,
   RobTargetHints,
@@ -70,25 +69,6 @@ export function truncateDescriptionLines(
     return combined;
   }
   return `${combined.slice(0, Math.max(0, maxLen - 1))}…`;
-}
-
-export function formatWorkResultEmbed(
-  res: Extract<WorkResult, { ok: true }>,
-  cfg: EconomyDisplayConfig,
-): EmbedBuilder {
-  const lines = [
-    `你${res.story}，赚取了 ${cfg.currencyEmoji} **+${res.reward}** ${cfg.currencyName}！`,
-    ...(res.cursed ? ['😈 **衰神符生效！** 本次打工收益减半（已消耗 1 次诅咒）。'] : []),
-    `当前钱包余额：**${res.balance}** ${cfg.currencyName}`,
-  ];
-  const embed = res.cursed
-    ? new EmbedBuilder()
-        .setColor(COLORS.WARNING)
-        .setTitle('💼 打工完成（衰神附体）')
-        .setDescription(lines.join('\n'))
-        .setTimestamp()
-    : createSuccessEmbed('💼 打工完成！', lines.join('\n'));
-  return embed;
 }
 
 export function formatPocketRobError(
@@ -439,42 +419,6 @@ export function buildSlotsHighlightEmbed(
     title,
     `<@${playerId}> 拉出 ${reelDisplay}（**${res.multiplier}x**），返还 ${cfg.currencyEmoji} **${res.payout}** ${cfg.currencyName}（净赚 **+${res.netChange}**）！`,
   );
-}
-
-const DICE_CHOICE_LABEL: Record<DiceChoice, string> = {
-  big: '大 (11~17)',
-  small: '小 (4~10)',
-  triple: '豹子 (三同点 10x)',
-};
-
-export function buildDiceResultEmbed(
-  choice: DiceChoice,
-  bet: number,
-  res: Extract<DiceResult, { ok: true }>,
-  cfg: EconomyDisplayConfig,
-): EmbedBuilder {
-  const diceText = res.dice.map((d) => `🎲 **${d}**`).join('  ');
-  const outcomeText = res.isTriple
-    ? `豹子（${res.sum} 点）`
-    : `${res.sum} 点（${res.sum >= 11 ? '大' : '小'}）`;
-
-  return res.won
-    ? createSuccessEmbed(
-        '🎉 猜大小中奖！',
-        [
-          `你的投注：**${DICE_CHOICE_LABEL[choice]}** ｜ 下注：**${bet}**`,
-          `开奖结果：${diceText} → **${outcomeText}**`,
-          `净赚：${cfg.currencyEmoji} **+${res.netChange}** ${cfg.currencyName} ｜ 当前余额：**${res.balance}**`,
-        ].join('\n'),
-      )
-    : createErrorEmbed(
-        '💨 差一点就中了',
-        [
-          `你的投注：**${DICE_CHOICE_LABEL[choice]}** ｜ 下注：**${bet}**`,
-          `开奖结果：${diceText} → **${outcomeText}**`,
-          `净损：**${res.netChange}** ${cfg.currencyName} ｜ 当前余额：**${res.balance}**`,
-        ].join('\n'),
-      );
 }
 
 export function buildDiceHighlightEmbed(

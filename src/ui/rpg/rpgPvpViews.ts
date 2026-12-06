@@ -122,7 +122,7 @@ export function buildRpgPvpView(
       ),
     );
   } else {
-    lines.push('', '> 💡 本服暂未发现其他已选职的勇者镜像，快喊群友输入 `/冒险` 创建角色吧！');
+    lines.push('', '> 💡 本服暂未发现其他已选职的勇者镜像，快喊群友打开 `/菜单` →「⚔️ 西幻冒险」创建角色吧！');
   }
 
   components.push(
