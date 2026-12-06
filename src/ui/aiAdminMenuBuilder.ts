@@ -24,6 +24,8 @@ import {
 } from '../services/aiProfiles.js';
 import { MAX_AI_REGEX_RULES, type AiRegexRuleScope } from '../services/aiRegex.js';
 import type { AppContext } from '../core/context.js';
+import { buildAdminAiPluginsTab } from './aiAdminPluginsTabBuilder.js';
+import { summarizeAiPluginSettings } from '../services/ai/plugins/pluginConfig.js';
 import { COLORS } from './embeds.js';
 import {
   buttonRow,
@@ -65,10 +67,13 @@ export function buildAdminAiView(
   guildId: string,
   actor: MenuActor,
   feedback: MenuFeedback | undefined,
-  tab: 'basic' | 'channels' | 'regex' | 'usage' | 'profiles' | 'selfie' = 'basic',
+  tab: 'basic' | 'channels' | 'regex' | 'usage' | 'profiles' | 'selfie' | 'plugins' = 'basic',
   regexPage = 1,
   profilePage = 1,
 ): BuiltMenuMessage {
+  if (tab === 'plugins') {
+    return buildAdminAiPluginsTab(ctx, guildId, actor, feedback);
+  }
   const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
   const ai = cfg.ai;
   const aiEnabled = cfg.modules.ai;
@@ -340,10 +345,13 @@ export function buildAdminAiView(
       );
     }
     navButtons.push(
-      makeButton('menu:nav:admin_ai:basic', '🎭 人设与参数', ButtonStyle.Primary),
+      makeButton('menu:nav:admin_ai:plugins', '🧩 传输插件', ButtonStyle.Primary),
+      makeButton('menu:nav:admin_ai:basic', '🎭 人设与参数', ButtonStyle.Secondary),
       makeButton('menu:nav:admin', '⬅️ 管理后台', ButtonStyle.Secondary),
-      makeButton('menu:nav:home', '🏠 主菜单', ButtonStyle.Secondary),
     );
+    if (navButtons.length < 5) {
+      navButtons.push(makeButton('menu:nav:home', '🏠 主菜单', ButtonStyle.Secondary));
+    }
     components.push(buttonRow(...navButtons));
 
     return { embeds: [embed], components };
@@ -541,10 +549,13 @@ export function buildAdminAiView(
       );
     }
     navButtons.push(
-      makeButton('menu:nav:admin_ai:basic', '🎭 人设与参数', ButtonStyle.Primary),
+      makeButton('menu:nav:admin_ai:plugins', '🧩 传输插件', ButtonStyle.Primary),
+      makeButton('menu:nav:admin_ai:basic', '🎭 人设与参数', ButtonStyle.Secondary),
       makeButton('menu:nav:admin', '⬅️ 管理后台', ButtonStyle.Secondary),
-      makeButton('menu:nav:home', '🏠 主菜单', ButtonStyle.Secondary),
     );
+    if (navButtons.length < 5) {
+      navButtons.push(makeButton('menu:nav:home', '🏠 主菜单', ButtonStyle.Secondary));
+    }
     components.push(buttonRow(...navButtons));
 
     return { embeds: [embed], components };
@@ -564,6 +575,7 @@ export function buildAdminAiView(
       : '无';
 
   const resolvedBinding = ctx.services.ai.resolveEffectiveBinding(guildId);
+  const pluginState = ctx.services.ai.getEffectivePluginState(guildId);
   const channelOverrideCount = Object.keys(ai.channelOverrides ?? {}).length;
   const packCards = ctx.services.ai.listCards();
 
@@ -574,7 +586,8 @@ export function buildAdminAiView(
     `🤖 **当前模型**：\`${effectiveModel}\`${ai.modelOverride ? '（后台覆盖）' : '（默认）'} ｜ 🛡️ 兜底：\`${resolvedBinding.effectiveFallbackModel || '无'}\` ｜ 温度 **${ai.temperature}** ｜ MaxTokens **${ai.maxTokens}**`,
     `💬 **上下文与记忆**：滑窗 **${ai.contextWindowMessages}** 条 ｜ 记忆抽取 ${ai.memoryEnabled ? `✅ 开（每域上限 ${ai.maxMemoriesPerScope} 条）` : '⛔ 关'} ｜ 图片识图 ${ai.visionEnabled ? '✅ 开' : '⛔ 关'}`,
     `📸 **聊天自设生图**：${ai.selfie.enabled ? `✅ 开（**${truncateText(activeOc.name, 18)}** · **${truncateText(activeOutfit.name, 18)}** ｜ 冷却 ${ai.selfie.cooldownSec}s）` : '⛔ 已关闭'}`,
-    `🔧 **正则与 M2 破甲**：启用 **${enabledRegexCount}/${ai.regexRules.length}** 条规则 ｜ ⚡ M2 破甲 **${formatAiArmorModeShortLabel(ai.armorMode)}** ｜ 反八股 ${ai.antiClichePromptEnabled ? '✅ 开' : '⛔ 关'}`,
+    `🔧 **正则与 M2 破甲**：启用 **${enabledRegexCount}/${ai.regexRules.length}** 条规则 ｜ ⚡ 破甲 **${formatAiArmorModeShortLabel(ai.armorMode)}** ｜ 反八股 ${ai.antiClichePromptEnabled ? '✅ 开' : '⛔ 关'}`,
+    `🧩 **传输插件管线**：档位 \`${pluginState.guildPlugins.profile}\`（${summarizeAiPluginSettings(pluginState.guildPlugins)}）`,
     `👤 **人物关系档案**：已绑定 **${ai.userProfiles.length}/${MAX_AI_USER_PROFILES}** 人`,
     `📊 **近 24h 用量**：**${usage24h.totalCalls}** 次（失败 ${usage24h.errorCalls}） ｜ **${usage24h.totalTokens.toLocaleString('en-US')}** Tokens ｜ 估算 **${formatUsd(usage24h.estimatedCostUsd)}**`,
     `🧠 **SQLite 记忆库**：共 **${memCounts.total}** 条（用户 ${memCounts.user} / 频道 ${memCounts.channel} / 全服 ${memCounts.guild}）`,
@@ -727,7 +740,7 @@ export function buildAdminAiView(
     ),
     buttonRow(
       makeButton('menu:nav:admin_ai:profiles', '👤 人物档案', ButtonStyle.Primary),
-      makeButton('menu:nav:admin_ai:regex', '🔧 正则与反八股', ButtonStyle.Primary),
+      makeButton('menu:nav:admin_ai:regex', '🧩 插件与正则', ButtonStyle.Primary),
       makeButton('menu:nav:admin_ai:usage', '📊 用量与计费', ButtonStyle.Primary),
       makeButton('menu:nav:admin_ai:channels', '🔕 频道范围', ButtonStyle.Primary),
       makeButton('menu:nav:admin', '⬅️ 管理后台', ButtonStyle.Secondary),

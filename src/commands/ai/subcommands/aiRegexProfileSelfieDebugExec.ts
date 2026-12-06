@@ -348,7 +348,7 @@ export async function executeAiDebugGroup(
 
   if (sub === 'dryrun') {
     const text = interaction.options.getString('text', true);
-    const preview = ctx.services.ai.previewCompiledPrompt(guildId, {
+    const preview = await ctx.services.ai.previewCompiledPromptAsync(guildId, {
       channelId: interaction.channelId,
       userId: member.id,
       userName: member.displayName,
@@ -365,6 +365,13 @@ export async function executeAiDebugGroup(
       preview.triggeredLorebookIds.length > 0
         ? preview.triggeredLorebookIds.map((id) => `\`${id}\``).join('、')
         : '无（仅常驻设定）';
+    const pluginTraceLines =
+      preview.pluginTrace && preview.pluginTrace.length > 0
+        ? preview.pluginTrace
+            .filter((s) => s.applied)
+            .map((s) => `\`${s.pluginId}\`(${s.summary})`)
+            .join(' → ')
+        : '未触发传输改写（标准直发）';
 
     await interaction.reply({
       embeds: [
@@ -375,10 +382,12 @@ export async function executeAiDebugGroup(
               `• **挂载预设**：\`${preview.presetId}\`（${preview.presetName} \`v${preview.presetVersion}\`）`,
               `• **挂载角色卡**：\`${preview.cardId}\`（**${preview.personaName}** \`v${preview.cardVersion}\`）`,
               `• **目标模型**：\`${preview.model}\` ｜ **兜底模型**：\`${preview.fallbackModel || '无'}\` ｜ 温度 **${preview.sampling.temperature}** ｜ MaxTokens **${preview.sampling.maxTokens}**`,
-              `• **消息块序列**：${preview.messages.map((m) => `\`${m.role}\``).join(' → ')}（共 ${preview.messages.length} 块）`,
+              `• **传输插件**：档位 \`${preview.pluginProfile ?? 'wenai_m2'}\` ｜ ${preview.pluginSummary ?? '默认'}${preview.stScriptUsed ? ` ｜ 🔌 ST脚本=\`${preview.stScriptUsed}\`` : ''}`,
+              `• **插件改写链**：${pluginTraceLines}`,
+              `• **消息块序列**：${preview.messages.map((m) => `\`${m.role}\``).join(' → ')}（共 ${preview.messages.length} 块${preview.tools?.length ? `，工具 ${preview.tools.map((t) => `\`${t.function.name}\``).join('/')}` : ''}）`,
               `• **命中世界书词条**：${loreText}`,
               '',
-              '完整 `messages[]` 与采样参数已打包为下方私密 JSON 附件供逐字核查。',
+              '完整 `messages[]`、插件链路与线缆预览 JSON 已打包为下方私密附件供逐字核查。',
             ].join('\n'),
             4096,
           ),
@@ -422,6 +431,7 @@ export async function executeAiDebugGroup(
             [
               `• **预设 / 角色卡**：\`${trace.presetId}@v${trace.presetVersion}\` + \`${trace.cardId}@v${trace.cardVersion}\`（**${trace.personaName}**）`,
               `• **实际模型**：\`${trace.model}\` ｜ **命中词条**：${trace.triggeredLorebookIds.length > 0 ? trace.triggeredLorebookIds.map((x) => `\`${x}\``).join('、') : '无'}`,
+              `• **传输插件**：档位 \`${trace.pluginProfile ?? 'default'}\`${trace.stScriptUsed ? ` ｜ 🔌 ST脚本 \`${trace.stScriptUsed}\`` : ''}${trace.pluginTrace && trace.pluginTrace.some((s) => s.applied) ? ` ｜ ${trace.pluginTrace.filter((s) => s.applied).map((s) => `\`${s.pluginId}\``).join('→')}` : ''}`,
               '',
               '**🧠 剥离出的 CoT 思维链**',
               cotPreview,
@@ -445,7 +455,7 @@ export async function executeAiDebugGroup(
       embeds: [
         createSuccessEmbed(
           '🔄 已重新扫描磁盘预设库',
-          `已从 \`data/ai-packs/\` 刷新加载：**${stats.presets}** 套破限预设、**${stats.cards}** 张角色人设卡。`,
+          `已从 \`data/ai-packs/\` 刷新加载：**${stats.presets}** 套破限预设、**${stats.cards}** 张角色人设卡、**${stats.scripts}** 个外部酒馆脚本。`,
         ),
       ],
       flags: MessageFlags.Ephemeral,

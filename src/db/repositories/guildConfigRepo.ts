@@ -5,6 +5,10 @@ import {
   sanitizeStoredRegexRules,
 } from '../../config/aiRegexConfig.js';
 import { sanitizeStoredAiSelfieConfig } from '../../types/domainTypes.js';
+import {
+  normalizeAiPluginPatch,
+  normalizeAiPluginSettings,
+} from '../../services/ai/plugins/pluginConfig.js';
 import { isRecord } from '../../utils/common.js';
 import {
   parseJsonObject,
@@ -106,13 +110,17 @@ function sanitizeChannelOverrides(raw: unknown): Record<string, AiChannelOverrid
       : rawArmorMode === null
         ? null
         : undefined;
+    const rawPlugins = val['plugins'];
+    const plugins =
+      rawPlugins === null ? null : normalizeAiPluginPatch(rawPlugins);
 
     if (
       presetId ||
       cardId ||
       modelOverride !== undefined ||
       fallbackModel !== undefined ||
-      armorMode !== undefined
+      armorMode !== undefined ||
+      plugins !== undefined
     ) {
       result[channelId] = {
         ...(presetId ? { presetId } : {}),
@@ -120,6 +128,7 @@ function sanitizeChannelOverrides(raw: unknown): Record<string, AiChannelOverrid
         ...(modelOverride !== undefined ? { modelOverride } : {}),
         ...(fallbackModel !== undefined ? { fallbackModel } : {}),
         ...(armorMode !== undefined ? { armorMode } : {}),
+        ...(plugins !== undefined ? { plugins } : {}),
       };
     }
   }
@@ -308,6 +317,7 @@ export class GuildConfigRepo {
                 : null,
             fallbackModel,
             armorMode,
+            plugins: normalizeAiPluginSettings(rawAiObj['plugins']),
             channelOverrides: sanitizeChannelOverrides(rawAiObj['channelOverrides']),
             inputPricePer1MUsd:
               typeof rawInputPrice === 'number' && Number.isFinite(rawInputPrice) && rawInputPrice >= 0

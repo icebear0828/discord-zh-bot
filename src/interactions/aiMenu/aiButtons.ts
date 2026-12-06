@@ -14,6 +14,7 @@ import { cloneDefaultAiRegexRules } from '../../services/aiRegex.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import type { MenuActor } from '../../ui/menuShared.js';
 import { ADMIN_DENIED_FEEDBACK } from '../menuHelpers.js';
+import { tryHandleAiPluginButton } from './aiPluginMenuActions.js';
 import {
   buildAiParamsModal,
   buildAiPersonaModal,
@@ -40,7 +41,7 @@ export async function tryHandleAiMenuButton(
       return true;
     }
     const tabRaw = parts[3];
-    const tab: 'basic' | 'channels' | 'regex' | 'usage' | 'profiles' | 'selfie' =
+    const tab: 'basic' | 'channels' | 'regex' | 'usage' | 'profiles' | 'selfie' | 'plugins' =
       tabRaw === 'channels'
         ? 'channels'
         : tabRaw === 'regex'
@@ -51,7 +52,9 @@ export async function tryHandleAiMenuButton(
               ? 'profiles'
               : tabRaw === 'selfie'
                 ? 'selfie'
-                : 'basic';
+                : tabRaw === 'plugins'
+                  ? 'plugins'
+                  : 'basic';
     const parsedPage = parts[4] ? Number.parseInt(parts[4], 10) : 1;
     const safePage = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
     await interaction.update(
@@ -114,6 +117,9 @@ export async function tryHandleAiMenuButton(
 
   if (section === 'admin') {
     const action = parts[2];
+    if (action && (await tryHandleAiPluginButton(interaction, ctx, guildId, actor, action))) {
+      return true;
+    }
     const handled = new Set([
       'ai_toggle_memory',
       'ai_toggle_vision',

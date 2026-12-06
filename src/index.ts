@@ -245,7 +245,7 @@ function main(): void {
     console.log(`[bot] 收到 ${signal}，正在安全关闭...`);
     schedulers.stop();
     void client.destroy();
-    void chatArchiveWriter.flush().finally(() => {
+    void Promise.allSettled([chatArchiveWriter.flush(), aiService.dispose()]).finally(() => {
       db.close();
       process.exit(0);
     });

@@ -5,6 +5,7 @@ import { listOcOutfits } from '../../services/ai/selfie/selfieOutfitsAndOotd.js'
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import type { MenuActor } from '../../ui/menuShared.js';
 import { ADMIN_DENIED_FEEDBACK } from '../menuHelpers.js';
+import { tryHandleAiPluginStringSelect } from './aiPluginMenuActions.js';
 
 export async function tryHandleAiMenuStringSelect(
   interaction: StringSelectMenuInteraction,
@@ -13,6 +14,10 @@ export async function tryHandleAiMenuStringSelect(
   actor: MenuActor,
   parts: readonly string[],
 ): Promise<boolean> {
+  if (await tryHandleAiPluginStringSelect(interaction, ctx, guildId, actor, parts)) {
+    return true;
+  }
+
   if (parts[1] === 'admin_ai_regex_toggle' || parts[1] === 'admin_ai_regex_delete') {
     if (!actor.isAdmin) {
       await interaction.update(

@@ -2,11 +2,19 @@ import type { AiChannelOverride } from '../../config/defaults.js';
 import type { AiMemoryRepo } from '../../db/repositories/aiMemoryRepo.js';
 import type { AiMemoryScopeType } from '../../db/repositories/aiMemoryRepo.js';
 import type { GuildConfigRepo } from '../../db/repositories/guildConfigRepo.js';
-import type { LlmChatMessage, LlmClient, LlmErrorCode } from '../llmClient.js';
+import type {
+  LlmChatMessage,
+  LlmClient,
+  LlmErrorCode,
+  LlmToolDefinition,
+} from '../llmClient.js';
 import type { AiPackStore } from './packs/packDiskStore.js';
 import type { CharacterCardPack, PresetPack } from './packs/packTypesAndBuiltins.js';
 import type { AiChatArchiveWriter } from './aiChatArchive.js';
 import type { AiInputSanitizerStore } from './aiInputSanitizer.js';
+import type { AiPluginProfileId, AiPluginStepTrace } from './plugins/pluginTypes.js';
+import type { AiStScriptHost } from './plugins/stScriptHost/stScriptHost.js';
+import type { AiStScriptStore } from './plugins/stScriptHost/stScriptStore.js';
 import type { AiOcPresetStore } from './selfie/selfiePresetStore.js';
 import type { CompiledOcSelfiePrompt } from './selfie/selfieTypesAndDefaults.js';
 
@@ -126,6 +134,9 @@ export interface ChannelDebugTrace {
   extractedCot: string;
   cleanedReply: string;
   triggeredLorebookIds: string[];
+  pluginProfile?: AiPluginProfileId;
+  pluginTrace?: AiPluginStepTrace[];
+  stScriptUsed?: string | null;
   timestamp: number;
 }
 
@@ -157,6 +168,14 @@ export interface PreviewCompiledPromptOutput {
   };
   triggeredLorebookIds: string[];
   messages: LlmChatMessage[];
+  tools?: LlmToolDefinition[];
+  toolChoice?: 'auto' | { type: 'function'; function: { name: string } };
+  pluginProfile?: AiPluginProfileId;
+  pluginSummary?: string;
+  pluginTrace?: AiPluginStepTrace[];
+  stScriptUsed?: string | null;
+  stScriptDetectedApis?: string[];
+  stScriptWireBody?: Record<string, unknown>;
 }
 
 export interface ResolvedAiBinding {
@@ -177,6 +196,8 @@ export interface AiServiceRuntimeDeps {
   packStore?: AiPackStore;
   ocPresetStore?: AiOcPresetStore;
   inputSanitizerStore?: AiInputSanitizerStore;
+  stScriptStore?: AiStScriptStore;
+  stScriptHost?: AiStScriptHost;
   chatArchive?: AiChatArchiveWriter;
   isImageGenAvailable?: () => boolean;
   timezone: string;

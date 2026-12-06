@@ -1,4 +1,7 @@
-import { resolveEffectiveArmorMode } from '../../config/defaults.js';
+import {
+  resolveEffectiveArmorMode,
+  resolveEffectivePluginSettings,
+} from '../../config/defaults.js';
 import { stripCotBlocks } from '../aiCompiler.js';
 import { mergeAssistantReasoning } from './aiChatArchive.js';
 import {
@@ -7,12 +10,17 @@ import {
 } from './aiInputSanitizer.js';
 import { unmaskM2Output } from './armor/m2MaskAndZhuyin.js';
 import {
-  buildM2ArmoredRequest,
   isM2CompatibleModel,
-  M2_OUTPUT_TOOL_FIELD,
-  M2_OUTPUT_TOOL_NAME,
   supportsSyntheticInputTool,
 } from './armor/m2ToolTransport.js';
+import { decodeUnicodeEscapes } from './plugins/builtin/inputArmorPlugin.js';
+import { stripLeakedNeutralPadding } from './plugins/builtin/neutralPaddingPlugin.js';
+import { stripOuterCoverText } from './plugins/builtin/toolTransportPlugin.js';
+import { BUILTIN_PLUGIN_PROFILES } from './plugins/pluginConfig.js';
+import { compilePluginTransportRequest } from './plugins/pluginPipeline.js';
+import { evaluateSmartArmorRisk } from './plugins/smartRiskDetector.js';
+import type { AiPluginSettings, AiPluginStepTrace } from './plugins/pluginTypes.js';
+import type { StLiveChatFloor } from './plugins/stScriptHost/stScriptHost.js';
 import {
   LlmError,
   mergeLlmUsage,
@@ -108,7 +116,33 @@ export async function generateAiReplyOp(
 
   const resetAt = deps.aiMemoryRepo.getChannelResetAt(input.guildId, input.channelId);
   const configuredArmorMode = resolveEffectiveArmorMode(aiCfg, input.channelId);
-  const effectiveArmorMode = isM2CompatibleModel(effectiveModel) ? configuredArmorMode : 'off';
+  const effectivePluginSettings = resolveEffectivePluginSettings(aiCfg, input.channelId);
+  const activeStScript =
+    effectivePluginSettings.stScriptBridge.enabled &&
+    effectivePluginSettings.stScriptBridge.scriptId &&
+    deps.stScriptHost
+      ? deps.stScriptStore?.getScript(effectivePluginSettings.stScriptBridge.scriptId) ?? null
+      : null;
+  const effectiveArmorMode =
+    isM2CompatibleModel(effectiveModel) || activeStScript !== null ? configuredArmorMode : 'off';
+  const recentRawHistoryForRisk: LlmChatMessage[] = [
+    ...(input.replyChain ?? []),
+    ...(input.channelWindow ?? []),
+  ]
+    .filter((m) => m.id !== input.messageId && m.createdTimestamp > resetAt)
+    .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
+    .slice(-2)
+    .map((m) => ({
+      role: m.isBot || m.authorId === botId ? ('assistant' as const) : ('user' as const),
+      content: m.content,
+    }));
+  const smartRiskEval = evaluateSmartArmorRisk({
+    rawUserText: input.userContent,
+    recentHistory: recentRawHistoryForRisk,
+  });
+  const engageArmorOnFirstAttempt =
+    effectiveArmorMode === 'always' &&
+    (!effectivePluginSettings.smartRiskTrigger || smartRiskEval.highRisk);
   const losslessSanitizerMode: InputSanitizerMode =
     aiCfg.inputSanitizerEnabled !== false ? 'tier1_only' : 'off';
 
@@ -119,7 +153,7 @@ export async function generateAiReplyOp(
     resetAt,
     timezone: deps.timezone,
     effectiveRegexRules,
-    ...(effectiveArmorMode === 'always' ? { sanitizerMode: losslessSanitizerMode } : {}),
+    ...(engageArmorOnFirstAttempt ? { sanitizerMode: losslessSanitizerMode } : {}),
     sanitizerStore: deps.inputSanitizerStore,
     fetchFn: deps.fetchFn,
   });
@@ -137,7 +171,7 @@ export async function generateAiReplyOp(
     finalUserMessageContent: turnCtx.userMessageContent,
     scanCorpusLower: turnCtx.scanCorpusLower,
     messageTimestamp: input.messageTimestamp,
-    ...(effectiveArmorMode === 'always' ? { sanitizerMode: losslessSanitizerMode } : {}),
+    ...(engageArmorOnFirstAttempt ? { sanitizerMode: losslessSanitizerMode } : {}),
     selfieContextSource: {
       currentMessageId: input.messageId,
       botId,
@@ -153,9 +187,9 @@ export async function generateAiReplyOp(
 
   // Lazily build mode-specific base messages (lossless Tier-1-only for M2, full-sanitized for soft-landing)
   let cachedLosslessMessages: LlmChatMessage[] | null =
-    effectiveArmorMode === 'always' ? messages : null;
+    engageArmorOnFirstAttempt ? messages : null;
   let cachedFullSanitizedMessages: LlmChatMessage[] | null =
-    effectiveArmorMode === 'always' ? null : messages;
+    engageArmorOnFirstAttempt ? null : messages;
   const buildMessagesWithSanitizerMode = async (
     mode: InputSanitizerMode,
   ): Promise<LlmChatMessage[]> => {
@@ -241,33 +275,119 @@ export async function generateAiReplyOp(
       messages,
       resolved.card.personaName,
     );
+    const liveChatFloors: StLiveChatFloor[] = [
+      ...turnCtx.combinedHistory
+        .filter((h): h is LlmChatMessage & { role: 'user' | 'assistant' } => h.role === 'user' || h.role === 'assistant')
+        .map((h): StLiveChatFloor => ({
+          role: h.role,
+          is_user: h.role === 'user',
+          mes:
+            typeof h.content === 'string'
+              ? h.content
+              : Array.isArray(h.content)
+                ? h.content
+                    .filter((p) => p.type === 'text')
+                    .map((p) => p.text)
+                    .join('\n')
+                : '',
+        })),
+      { role: 'user', is_user: true, mes: rawUserText },
+    ];
+    const cacheScopeKey = `${input.guildId}:${input.channelId}`;
+    let lastPluginTrace: AiPluginStepTrace[] =
+      effectiveArmorMode === 'always' &&
+      effectivePluginSettings.smartRiskTrigger &&
+      !smartRiskEval.highRisk
+        ? [
+            {
+              pluginId: 'smart-risk-trigger',
+              pluginName: '按需智能挂甲',
+              applied: false,
+              summary: `本轮闲聊(${smartRiskEval.reason})，零注入省流直连`,
+            },
+          ]
+        : [];
+    let lastStScriptUsed: string | null = null;
+
+    const resolveSettingsForAttempt = (isRefusalUpgrade: boolean): AiPluginSettings => {
+      if (
+        isRefusalUpgrade &&
+        !effectivePluginSettings.toolTransport.enabled &&
+        !effectivePluginSettings.inputArmor.enabled &&
+        !activeStScript
+      ) {
+        return BUILTIN_PLUGIN_PROFILES.slim_m2;
+      }
+      return effectivePluginSettings;
+    };
+
     const compileM2Override = (
       targetModel: string,
       srcMessages: readonly LlmChatMessage[],
       forceNoSyntheticInputTool = false,
+      isRefusalUpgrade = false,
+      disableStScript = false,
     ): LlmChatRequestOverride => {
-      const m2 = buildM2ArmoredRequest({
+      const useStScript =
+        !disableStScript && activeStScript !== null && deps.stScriptHost !== undefined;
+      if (useStScript && activeStScript && deps.stScriptHost) {
+        const script = activeStScript;
+        const stHost = deps.stScriptHost;
+        lastStScriptUsed = script.id;
+        lastPluginTrace = [
+          {
+            pluginId: 'st-script-bridge',
+            pluginName: `外部酒馆脚本 (${script.name})`,
+            applied: true,
+            summary: `Worker 沙盒接管 (${script.id})`,
+          },
+        ];
+        return {
+          messages: [...srcMessages],
+          tools: undefined,
+          toolChoice: undefined,
+          user: undefined,
+          omitSamplingParams: false,
+          expectedToolOutput: undefined,
+          transportFetchWrapper: stHost.createFetchWrapper(script, {
+            liveChat: liveChatFloors,
+            settingsOverride: effectivePluginSettings.stScriptBridge.settingsOverride,
+            timeoutMs: effectivePluginSettings.stScriptBridge.timeoutMs,
+          }),
+          transformOutputText: (raw) =>
+            stripOuterCoverText(
+              stripLeakedNeutralPadding(decodeUnicodeEscapes(unmaskM2Output(raw))),
+            ),
+        };
+      }
+
+      const activeSettings = resolveSettingsForAttempt(isRefusalUpgrade);
+      const compiledPlugin = compilePluginTransportRequest({
+        settings: activeSettings,
         messages: srcMessages,
         model: targetModel,
+        cacheScopeKey,
         includeSyntheticInputTool:
           !forceNoSyntheticInputTool && supportsSyntheticInputTool(targetModel),
       });
+      lastStScriptUsed = null;
+      lastPluginTrace = compiledPlugin.trace;
       return {
-        messages: m2.messages,
-        tools: m2.tools,
-        toolChoice: m2.toolChoice,
-        user: m2.userSalt,
-        omitSamplingParams: m2.omitSamplingParams,
-        expectedToolOutput: {
-          toolName: M2_OUTPUT_TOOL_NAME,
-          argumentField: M2_OUTPUT_TOOL_FIELD,
-        },
-        transformOutputText: (raw) => unmaskM2Output(raw, m2.autoPairs),
+        messages: compiledPlugin.messages,
+        tools: compiledPlugin.tools.length > 0 ? compiledPlugin.tools : undefined,
+        toolChoice: compiledPlugin.tools.length > 0 ? compiledPlugin.toolChoice : undefined,
+        user: compiledPlugin.userSalt,
+        omitSamplingParams: compiledPlugin.omitSamplingParams,
+        expectedToolOutput: compiledPlugin.expectedToolOutput,
+        transportFetchWrapper: undefined,
+        transformOutputText: compiledPlugin.transformOutputText,
       };
     };
     const buildPlainSoftLandingOverride = async (): Promise<LlmChatRequestOverride> => {
       const fullBase = await getFullSanitizedBaseMessages();
       const landed = buildRefusalSoftLandingMessages(fullBase, resolved.card.personaName);
+      lastStScriptUsed = null;
+      lastPluginTrace = [];
       return {
         messages: landed,
         tools: undefined,
@@ -275,15 +395,22 @@ export async function generateAiReplyOp(
         user: undefined,
         omitSamplingParams: false,
         expectedToolOutput: undefined,
+        transportFetchWrapper: undefined,
         transformOutputText: undefined,
       };
     };
 
     let primarySyntheticInputBlocked = !supportsSyntheticInputTool(effectiveModel);
-    const initialM2 =
-      effectiveArmorMode === 'always'
-        ? compileM2Override(effectiveModel, messages, primarySyntheticInputBlocked)
-        : undefined;
+    let primaryStScriptDisabled = false;
+    const initialM2 = engageArmorOnFirstAttempt
+      ? compileM2Override(
+          effectiveModel,
+          messages,
+          primarySyntheticInputBlocked,
+          false,
+          primaryStScriptDisabled,
+        )
+      : undefined;
     let lastDispatchedMessages: LlmChatMessage[] = initialM2?.messages ?? messages;
 
     const baseRequest = {
@@ -309,7 +436,8 @@ export async function generateAiReplyOp(
                 // - In `auto_on_refusal`, Retry 1 tries output-tool-only M2, Retry 2 soft-lands cleanly.
                 if (
                   primarySyntheticInputBlocked &&
-                  (effectiveArmorMode === 'always' || refusalRetryIndex >= 2)
+                  !activeStScript &&
+                  (engageArmorOnFirstAttempt || refusalRetryIndex >= 2)
                 ) {
                   const softOverride = await buildPlainSoftLandingOverride();
                   lastDispatchedMessages = softOverride.messages ?? messages;
@@ -320,14 +448,17 @@ export async function generateAiReplyOp(
                   effectiveModel,
                   losslessMsgs,
                   primarySyntheticInputBlocked,
+                  true,
+                  primaryStScriptDisabled,
                 );
                 lastDispatchedMessages = retryM2.messages ?? messages;
                 return retryM2;
               },
               buildThoughtSignatureFallbackOverride: async () => {
                 primarySyntheticInputBlocked = true;
+                primaryStScriptDisabled = true;
                 const losslessMsgs = await getLosslessBaseMessages();
-                const downgradedM2 = compileM2Override(effectiveModel, losslessMsgs, true);
+                const downgradedM2 = compileM2Override(effectiveModel, losslessMsgs, true, true, true);
                 lastDispatchedMessages = downgradedM2.messages ?? messages;
                 return downgradedM2;
               },
@@ -353,14 +484,24 @@ export async function generateAiReplyOp(
         `[ai:fallback] from=${effectiveModel} to=${fallbackModel} reason=${primaryCode} primaryAttempts=${primaryAttempts} guild=${input.guildId} channel=${input.channelId}`,
       );
       fallbackStarted = true;
-      const fallbackArmorMode = isM2CompatibleModel(fallbackModel) ? configuredArmorMode : 'off';
+      const fallbackArmorMode =
+        isM2CompatibleModel(fallbackModel) || activeStScript !== null
+          ? configuredArmorMode
+          : 'off';
       let fallbackSyntheticInputBlocked = !supportsSyntheticInputTool(fallbackModel);
+      let fallbackStScriptDisabled = false;
       const useFallbackM2 =
         fallbackArmorMode === 'always' ||
         (fallbackArmorMode === 'auto_on_refusal' && primaryCode === 'content_refusal');
       const fallbackLosslessMsgs = useFallbackM2 ? await getLosslessBaseMessages() : messages;
       const fallbackM2 = useFallbackM2
-        ? compileM2Override(fallbackModel, fallbackLosslessMsgs, fallbackSyntheticInputBlocked)
+        ? compileM2Override(
+            fallbackModel,
+            fallbackLosslessMsgs,
+            fallbackSyntheticInputBlocked,
+            primaryCode === 'content_refusal',
+            fallbackStScriptDisabled,
+          )
         : undefined;
       const fallbackMessages =
         fallbackM2?.messages ??
@@ -380,17 +521,25 @@ export async function generateAiReplyOp(
               buildRefusalRetryOverride: async (refusalRetryIndex: number) => {
                 if (
                   fallbackSyntheticInputBlocked &&
+                  !activeStScript &&
                   (useFallbackM2 || refusalRetryIndex >= 2)
                 ) {
                   return buildPlainSoftLandingOverride();
                 }
                 const retryLossless = await getLosslessBaseMessages();
-                return compileM2Override(fallbackModel, retryLossless, fallbackSyntheticInputBlocked);
+                return compileM2Override(
+                  fallbackModel,
+                  retryLossless,
+                  fallbackSyntheticInputBlocked,
+                  true,
+                  fallbackStScriptDisabled,
+                );
               },
               buildThoughtSignatureFallbackOverride: async () => {
                 fallbackSyntheticInputBlocked = true;
+                fallbackStScriptDisabled = true;
                 const retryLossless = await getLosslessBaseMessages();
-                return compileM2Override(fallbackModel, retryLossless, true);
+                return compileM2Override(fallbackModel, retryLossless, true, true, true);
               },
             }
           : {}),
@@ -459,6 +608,9 @@ export async function generateAiReplyOp(
       extractedCot: combinedReasoning,
       cleanedReply: cleanedText,
       triggeredLorebookIds: compiled.triggeredLorebookIds,
+      pluginProfile: effectivePluginSettings.profile,
+      pluginTrace: lastPluginTrace,
+      stScriptUsed: lastStScriptUsed,
       timestamp: Date.now(),
     });
 

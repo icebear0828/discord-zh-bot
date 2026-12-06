@@ -22,6 +22,10 @@ import {
   executeAiPresetGroup,
 } from './subcommands/aiPackAndChannelExec.js';
 import {
+  attachAiPluginSlashGroup,
+  executeAiPluginGroup,
+} from './subcommands/aiPluginSlashAndExec.js';
+import {
   executeAiDebugGroup,
   executeAiProfileGroup,
   executeAiRegexGroup,
@@ -38,7 +42,7 @@ const baseBuilder = new SlashCommandBuilder()
 export const aiCommand: CommandDefinition = {
   name: 'ai',
   data: applyZh(
-    attachAiSlashPart2(attachAiSlashPart1(baseBuilder)),
+    attachAiPluginSlashGroup(attachAiSlashPart2(attachAiSlashPart1(baseBuilder))),
     'ai',
     'AI 对话上下文重置与长期记忆管理',
   ),
@@ -81,13 +85,13 @@ export const aiCommand: CommandDefinition = {
       return;
     }
 
-    if (group === 'preset' || group === 'card' || group === 'debug') {
+    if (group === 'preset' || group === 'card' || group === 'debug' || group === 'plugin') {
       if (!isAdmin) {
         await interaction.reply({
           embeds: [
             createErrorEmbed(
               '🔒 权限不足',
-              '只有服务器管理员或 Bot 管理员才能管理破限预设、角色卡与调试报文。',
+              '只有服务器管理员或 Bot 管理员才能管理破限预设、角色卡、传输插件与调试报文。',
             ),
           ],
           flags: MessageFlags.Ephemeral,
@@ -102,6 +106,11 @@ export const aiCommand: CommandDefinition = {
 
       if (group === 'card') {
         await executeAiCardGroup(interaction, ctx, guildId, cfg, sub);
+        return;
+      }
+
+      if (group === 'plugin') {
+        await executeAiPluginGroup(interaction, ctx, guildId, sub);
         return;
       }
 

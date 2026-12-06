@@ -9,6 +9,12 @@ import {
 } from '../types/domainTypes.js';
 import { cloneDefaultAiRegexRules, type AiRegexRule } from './aiRegexConfig.js';
 import type { AiUserProfile } from './aiProfilesConfig.js';
+import {
+  createDefaultAiPluginSettings,
+  mergeAiPluginSettings,
+  normalizeAiPluginSettings,
+} from '../services/ai/plugins/pluginConfig.js';
+import type { AiPluginPatch, AiPluginSettings } from '../services/ai/plugins/pluginTypes.js';
 
 export {
   DEFAULT_AI_SELFIE_CONFIG,
@@ -201,12 +207,24 @@ export function resolveEffectiveArmorMode(
   return guildMode;
 }
 
+export function resolveEffectivePluginSettings(
+  aiCfg: Pick<AiConfig, 'plugins' | 'channelOverrides'>,
+  channelId?: string,
+): AiPluginSettings {
+  const guildPlugins = normalizeAiPluginSettings(aiCfg.plugins);
+  if (!channelId) return guildPlugins;
+  const chPatch = aiCfg.channelOverrides?.[channelId]?.plugins;
+  if (!chPatch) return guildPlugins;
+  return mergeAiPluginSettings(guildPlugins, chPatch);
+}
+
 export interface AiChannelOverride {
   presetId?: string;
   cardId?: string;
   modelOverride?: string | null;
   fallbackModel?: string | null;
   armorMode?: AiArmorMode | null;
+  plugins?: AiPluginPatch | null;
 }
 
 export interface AiConfig {
@@ -221,6 +239,7 @@ export interface AiConfig {
   modelOverride: string | null;
   fallbackModel: string | null;
   armorMode: AiArmorMode;
+  plugins?: AiPluginSettings;
   temperature: number;
   maxTokens: number;
   contextWindowMessages: number;
@@ -512,6 +531,7 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   modelOverride: null,
   fallbackModel: null,
   armorMode: 'auto_on_refusal',
+  plugins: createDefaultAiPluginSettings(),
   temperature: 0.85,
   maxTokens: 4096,
   contextWindowMessages: 20,
@@ -570,6 +590,7 @@ export function createDefaultGuildConfig(guildId: string, nowMs = Date.now()): G
     games: { ...DEFAULT_GAMES_CONFIG },
     ai: {
       ...DEFAULT_AI_CONFIG,
+      plugins: createDefaultAiPluginSettings(),
       channelOverrides: {},
       regexRules: cloneDefaultAiRegexRules(),
       userProfiles: [],

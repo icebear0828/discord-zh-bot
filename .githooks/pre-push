@@ -6,7 +6,7 @@ ROOT_DIR="$(git rev-parse --show-toplevel)"
 cd "$ROOT_DIR"
 
 # Block accidental tracking of private .env or AI pack files in the public GitHub repo
-TRACKED_FORBIDDEN="$(git ls-files 'data/ai-packs/oc-presets.json' 'data/ai-packs/oc-poses.json' 'data/ai-packs/input-sanitizer.json' 'data/ai-chat-archive/*' '.env' '.env.*' | grep -v '^\.env\.example$' || true)"
+TRACKED_FORBIDDEN="$(git ls-files 'data/ai-packs/oc-presets.json' 'data/ai-packs/oc-poses.json' 'data/ai-packs/input-sanitizer.json' 'data/ai-packs/scripts/*' 'data/ai-chat-archive/*' '.env' '.env.*' | grep -v '^\.env\.example$' || true)"
 if [[ -n "$TRACKED_FORBIDDEN" ]]; then
   echo "❌ [pre-push] Blocked: forbidden private file is tracked by git:" >&2
   echo "$TRACKED_FORBIDDEN" >&2

@@ -27,7 +27,7 @@ if [[ "${DEPLOY_ALLOW_DIRTY:-0}" != "1" ]] && [[ -n "$(git status --porcelain)" 
 fi
 
 # Security redline: ensure private files are never tracked in the public repository
-TRACKED_FORBIDDEN="$(git ls-files 'data/ai-packs/oc-presets.json' 'data/ai-packs/oc-poses.json' 'data/ai-packs/input-sanitizer.json' 'data/ai-chat-archive/*' '.env' '.env.*' | grep -v '^\.env\.example$' || true)"
+TRACKED_FORBIDDEN="$(git ls-files 'data/ai-packs/oc-presets.json' 'data/ai-packs/oc-poses.json' 'data/ai-packs/input-sanitizer.json' 'data/ai-packs/scripts/*' 'data/ai-chat-archive/*' '.env' '.env.*' | grep -v '^\.env\.example$' || true)"
 if [[ -n "$TRACKED_FORBIDDEN" ]]; then
   echo "❌ [ship] Forbidden private file tracked by git:" >&2
   echo "$TRACKED_FORBIDDEN" >&2

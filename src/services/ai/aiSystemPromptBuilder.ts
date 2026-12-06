@@ -1,5 +1,10 @@
-import { resolveEffectiveArmorMode, type GuildConfig } from '../../config/defaults.js';
+import {
+  resolveEffectiveArmorMode,
+  resolveEffectivePluginSettings,
+  type GuildConfig,
+} from '../../config/defaults.js';
 import type { AiMemoryRecord, AiMemoryRepo } from '../../db/repositories/aiMemoryRepo.js';
+import { isRecord } from '../../utils/common.js';
 import { compileBreaklimitMessages, type CompiledPromptResult } from '../aiCompiler.js';
 import { formatAiRelationLabel, type AiUserProfile } from '../aiProfiles.js';
 import { normalizeDiscordCustomEmojis, type AiRegexRule } from '../aiRegex.js';
@@ -23,7 +28,10 @@ import {
 } from './selfie/selfieTurnInference.js';
 import type { AiOcProfile, OcOutfitPreset } from './selfie/selfieTypesAndDefaults.js';
 import { resolveEffectiveBindingOp } from './aiPackBindingOps.js';
-import { buildM2ArmoredRequest, isM2CompatibleModel } from './armor/m2ToolTransport.js';
+import { isM2CompatibleModel } from './armor/m2ToolTransport.js';
+import { summarizeAiPluginSettings } from './plugins/pluginConfig.js';
+import { compilePluginTransportRequest } from './plugins/pluginPipeline.js';
+import { evaluateSmartArmorRisk } from './plugins/smartRiskDetector.js';
 import { containsPromptInjectionMemoryTag, formatAiMinuteTimestamp } from './aiSafetyAndTokens.js';
 import { createOtherBotTurnFilter, stripBotMention } from './aiTextAndMentions.js';
 import type {
@@ -399,10 +407,20 @@ export function previewCompiledPromptOp(
   const { cfg, resolved, effectiveRegexRules } = baseConfig;
   const aiCfg = cfg.ai;
   const inputSanitizerEnabled = aiCfg.inputSanitizerEnabled !== false;
-  const useM2Always =
-    resolveEffectiveArmorMode(aiCfg, input.channelId) === 'always' &&
-    isM2CompatibleModel(resolved.effectiveModel);
-  const previewSanitizerMode: InputSanitizerMode = useM2Always
+  const pluginSettings = resolveEffectivePluginSettings(aiCfg, input.channelId);
+  const effectiveArmorMode = resolveEffectiveArmorMode(aiCfg, input.channelId);
+  const activeStScriptId =
+    pluginSettings.stScriptBridge.enabled && pluginSettings.stScriptBridge.scriptId
+      ? pluginSettings.stScriptBridge.scriptId
+      : null;
+  const riskEval = evaluateSmartArmorRisk({ rawUserText: input.userContent.trim() || '你好' });
+  const armorEligible =
+    effectiveArmorMode === 'always' &&
+    (isM2CompatibleModel(resolved.effectiveModel) || activeStScriptId !== null);
+  const usePluginAlways =
+    armorEligible && (!pluginSettings.smartRiskTrigger || riskEval.highRisk);
+  const skippedBySmartRisk = armorEligible && !usePluginAlways;
+  const previewSanitizerMode: InputSanitizerMode = usePluginAlways
     ? inputSanitizerEnabled
       ? 'tier1_only'
       : 'off'
@@ -469,12 +487,28 @@ export function previewCompiledPromptOp(
     preResolved: baseConfig,
   });
 
-  const previewMessages = useM2Always
-    ? buildM2ArmoredRequest({
-        messages: bundle.compiled.messages,
-        model: bundle.resolved.effectiveModel,
-      }).messages
-    : bundle.compiled.messages;
+  const compiledPlugin =
+    usePluginAlways && !activeStScriptId
+      ? compilePluginTransportRequest({
+          settings: pluginSettings,
+          messages: bundle.compiled.messages,
+          model: bundle.resolved.effectiveModel,
+          cacheScopeKey: `${guildId}:${input.channelId}`,
+        })
+      : undefined;
+
+  const pluginTrace = compiledPlugin
+    ? compiledPlugin.trace
+    : skippedBySmartRisk
+      ? [
+          {
+            pluginId: 'smart-risk-trigger',
+            pluginName: '按需智能挂甲',
+            applied: false,
+            summary: `本轮闲聊(${riskEval.reason})，零注入省流直连`,
+          },
+        ]
+      : undefined;
 
   return {
     presetId: bundle.resolved.preset.id,
@@ -488,8 +522,94 @@ export function previewCompiledPromptOp(
     fallbackModel: bundle.resolved.effectiveFallbackModel,
     sampling: bundle.sampling,
     triggeredLorebookIds: bundle.compiled.triggeredLorebookIds,
-    messages: previewMessages,
+    messages: compiledPlugin ? compiledPlugin.messages : bundle.compiled.messages,
+    ...(compiledPlugin && compiledPlugin.tools.length > 0 ? { tools: compiledPlugin.tools } : {}),
+    ...(compiledPlugin && compiledPlugin.tools.length > 0 && compiledPlugin.toolChoice
+      ? { toolChoice: compiledPlugin.toolChoice }
+      : {}),
+    pluginProfile: pluginSettings.profile,
+    pluginSummary: summarizeAiPluginSettings(pluginSettings),
+    ...(pluginTrace ? { pluginTrace } : {}),
+    stScriptUsed: usePluginAlways ? activeStScriptId : null,
   };
+}
+
+export async function previewCompiledPromptAsyncOp(
+  deps: AiServiceRuntimeDeps,
+  guildId: string,
+  input: PreviewCompiledPromptInput,
+): Promise<PreviewCompiledPromptOutput> {
+  const basePreview = previewCompiledPromptOp(deps, guildId, input);
+  const cfg = deps.guildConfigRepo.getOrCreate(guildId);
+  const pluginSettings = resolveEffectivePluginSettings(cfg.ai, input.channelId);
+  const scriptId = pluginSettings.stScriptBridge.enabled
+    ? pluginSettings.stScriptBridge.scriptId
+    : null;
+  if (!scriptId || !deps.stScriptStore || !deps.stScriptHost) {
+    return basePreview;
+  }
+
+  const script = deps.stScriptStore.getScript(scriptId);
+  if (!script) {
+    return basePreview;
+  }
+
+  const rawWire = JSON.stringify({
+    model: basePreview.model,
+    stream: true,
+    temperature: basePreview.sampling.temperature,
+    max_tokens: basePreview.sampling.maxTokens,
+    messages: basePreview.messages,
+  });
+
+  try {
+    const dry = await deps.stScriptHost.dryRunTransform(script, {
+      url: 'https://dryrun.local/v1/chat/completions',
+      body: rawWire,
+      liveChat: [{ role: 'user', is_user: true, mes: input.userContent.trim() || '你好' }],
+      settingsOverride: pluginSettings.stScriptBridge.settingsOverride,
+      timeoutMs: pluginSettings.stScriptBridge.timeoutMs,
+    });
+    let parsedWire: Record<string, unknown> | undefined;
+    try {
+      const candidate: unknown = JSON.parse(dry.outBody);
+      if (isRecord(candidate)) {
+        parsedWire = candidate;
+      }
+    } catch {
+      parsedWire = undefined;
+    }
+
+    return {
+      ...basePreview,
+      stScriptUsed: script.id,
+      stScriptDetectedApis: dry.detectedApis,
+      ...(parsedWire ? { stScriptWireBody: parsedWire } : {}),
+      pluginTrace: [
+        ...(basePreview.pluginTrace ?? []),
+        {
+          pluginId: 'st-script-bridge',
+          pluginName: `外部酒馆脚本 (${script.name})`,
+          applied: true,
+          summary: `Worker 预演完成 (${dry.durationMs}ms, API=${dry.detectedApis.join('/') || 'fetch'})`,
+        },
+      ],
+    };
+  } catch (err) {
+    return {
+      ...basePreview,
+      stScriptUsed: script.id,
+      pluginTrace: [
+        ...(basePreview.pluginTrace ?? []),
+        {
+          pluginId: 'st-script-bridge',
+          pluginName: `外部酒馆脚本 (${script.name})`,
+          applied: false,
+          summary: `Worker 预演异常: ${err instanceof Error ? err.message : String(err)}`,
+        },
+      ],
+    };
+  }
 }
 
 export function resolvePreviousSameUserTurnText(params: {

@@ -769,7 +769,7 @@ describe('AiService 3-tier armorMode routing & #wenai auto-promotion', () => {
           userId: 'u1',
           userName: '测试员',
           messageId: 'm-sig',
-          userContent: '抱紧你亲一下耳朵',
+          userContent: `抱上床亲一下耳朵再${W_HOURU}`,
         },
         'bot-1',
       );

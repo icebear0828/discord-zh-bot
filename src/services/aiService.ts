@@ -58,6 +58,26 @@ import {
 import { AiInputSanitizerStore } from './ai/aiInputSanitizer.js';
 import { AiChatArchiveWriter, formatArchiveDateKey } from './ai/aiChatArchive.js';
 import {
+  clearChannelPluginOverrideOp,
+  deleteStScriptOp,
+  getEffectivePluginStateOp,
+  importStScriptOp,
+  listStScriptsOp,
+  setPluginProfileOp,
+  updatePluginConfigOp,
+  type EffectivePluginState,
+} from './ai/aiPluginOps.js';
+import type {
+  AiPluginPatch,
+  AiPluginProfileId,
+  AiPluginSettings,
+} from './ai/plugins/pluginTypes.js';
+import { AiStScriptHost } from './ai/plugins/stScriptHost/stScriptHost.js';
+import {
+  AiStScriptStore,
+  type StoredStScriptMeta,
+} from './ai/plugins/stScriptHost/stScriptStore.js';
+import {
   clearChannelOverrideOp,
   downloadTextAttachmentOp,
   exportCardOp,
@@ -78,7 +98,10 @@ import {
   setGuildActivePresetOp,
 } from './ai/aiPackBindingOps.js';
 import { generateAiReplyOp } from './ai/aiReplyGenerator.js';
-import { previewCompiledPromptOp } from './ai/aiSystemPromptBuilder.js';
+import {
+  previewCompiledPromptAsyncOp,
+  previewCompiledPromptOp,
+} from './ai/aiSystemPromptBuilder.js';
 import { shouldTriggerAi } from './ai/aiTextAndMentions.js';
 import type {
   AiServiceRuntimeDeps,
@@ -120,6 +143,8 @@ export class AiService {
   private readonly debugTraces = new Map<string, ChannelDebugTrace>();
   private readonly ocPresetStore?: AiOcPresetStore;
   private readonly inputSanitizerStore?: AiInputSanitizerStore;
+  private readonly stScriptStore?: AiStScriptStore;
+  private readonly stScriptHost: AiStScriptHost;
   private readonly deps: AiServiceRuntimeDeps;
 
   constructor(
@@ -132,6 +157,8 @@ export class AiService {
     private readonly timezone = 'Asia/Shanghai',
     private readonly chatArchive?: AiChatArchiveWriter,
     ocPresetStoreOverride?: AiOcPresetStore,
+    stScriptStoreOverride?: AiStScriptStore,
+    stScriptHostOverride?: AiStScriptHost,
   ) {
     if (ocPresetStoreOverride) {
       this.ocPresetStore = ocPresetStoreOverride;
@@ -145,6 +172,12 @@ export class AiService {
         path.join(packStore.getBaseDir(), 'input-sanitizer.json'),
       );
     }
+    if (stScriptStoreOverride) {
+      this.stScriptStore = stScriptStoreOverride;
+    } else if (packStore) {
+      this.stScriptStore = new AiStScriptStore(path.join(packStore.getBaseDir(), 'scripts'));
+    }
+    this.stScriptHost = stScriptHostOverride ?? new AiStScriptHost();
     this.deps = {
       guildConfigRepo: this.guildConfigRepo,
       aiMemoryRepo: this.aiMemoryRepo,
@@ -153,11 +186,17 @@ export class AiService {
       ...(this.packStore ? { packStore: this.packStore } : {}),
       ...(this.ocPresetStore ? { ocPresetStore: this.ocPresetStore } : {}),
       ...(this.inputSanitizerStore ? { inputSanitizerStore: this.inputSanitizerStore } : {}),
+      ...(this.stScriptStore ? { stScriptStore: this.stScriptStore } : {}),
+      stScriptHost: this.stScriptHost,
       ...(this.chatArchive ? { chatArchive: this.chatArchive } : {}),
       ...(this.isImageGenAvailable ? { isImageGenAvailable: this.isImageGenAvailable } : {}),
       timezone: this.timezone,
       debugTraces: this.debugTraces,
     };
+  }
+
+  async dispose(): Promise<void> {
+    await this.stScriptHost.dispose();
   }
 
   listOcProfiles(): AiOcProfile[] {
@@ -212,8 +251,10 @@ export class AiService {
     return listCardsOp(this.deps);
   }
 
-  reloadPacks(): { presets: number; cards: number } {
-    return reloadPacksOp(this.deps);
+  reloadPacks(): { presets: number; cards: number; scripts: number } {
+    const base = reloadPacksOp(this.deps);
+    const scripts = this.stScriptStore?.reload() ?? 0;
+    return { ...base, scripts };
   }
 
   listPackHistory(kind: 'preset' | 'card', id: string): PackHistoryEntry[] {
@@ -325,6 +366,57 @@ export class AiService {
     input: PreviewCompiledPromptInput,
   ): PreviewCompiledPromptOutput {
     return previewCompiledPromptOp(this.deps, guildId, input);
+  }
+
+  async previewCompiledPromptAsync(
+    guildId: string,
+    input: PreviewCompiledPromptInput,
+  ): Promise<PreviewCompiledPromptOutput> {
+    return previewCompiledPromptAsyncOp(this.deps, guildId, input);
+  }
+
+  getEffectivePluginState(guildId: string, channelId?: string): EffectivePluginState {
+    return getEffectivePluginStateOp(this.deps, guildId, channelId);
+  }
+
+  setPluginProfile(
+    guildId: string,
+    profile: Exclude<AiPluginProfileId, 'custom'>,
+    scope: 'guild' | 'channel' = 'guild',
+    channelId?: string,
+  ): AiPluginSettings {
+    return setPluginProfileOp(this.deps, guildId, profile, scope, channelId);
+  }
+
+  updatePluginConfig(
+    guildId: string,
+    patch: AiPluginPatch,
+    scope: 'guild' | 'channel' = 'guild',
+    channelId?: string,
+  ): { ok: true; settings: AiPluginSettings } | { ok: false; error: string } {
+    return updatePluginConfigOp(this.deps, guildId, patch, scope, channelId);
+  }
+
+  clearChannelPluginOverride(guildId: string, channelId: string): boolean {
+    return clearChannelPluginOverrideOp(this.deps, guildId, channelId);
+  }
+
+  listStScripts(): StoredStScriptMeta[] {
+    return listStScriptsOp(this.deps);
+  }
+
+  importStScript(
+    rawText: string,
+    opts: { idOverride?: string; fileName?: string } = {},
+  ): { ok: true; meta: StoredStScriptMeta } | { ok: false; error: string } {
+    return importStScriptOp(this.deps, rawText, opts);
+  }
+
+  async deleteStScript(
+    guildId: string,
+    scriptId: string,
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    return deleteStScriptOp(this.deps, guildId, scriptId);
   }
 
   isConfigured(): boolean {

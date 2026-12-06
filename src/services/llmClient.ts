@@ -96,6 +96,7 @@ export interface LlmChatRequestOverride {
   omitSamplingParams?: boolean;
   expectedToolOutput?: LlmExpectedToolOutput;
   transformOutputText?: (rawContent: string) => string;
+  transportFetchWrapper?: (baseFetch: typeof fetch) => typeof fetch;
 }
 
 export interface LlmChatRequest {
@@ -112,6 +113,7 @@ export interface LlmChatRequest {
   toolChoice?: 'auto' | { type: 'function'; function: { name: string } };
   expectedToolOutput?: LlmExpectedToolOutput;
   transformOutputText?: (rawContent: string) => string;
+  transportFetchWrapper?: (baseFetch: typeof fetch) => typeof fetch;
   timeoutMs?: number;
   stream?: boolean;
   maxRetries?: number;
@@ -581,8 +583,13 @@ export class LlmClient {
             retryOverride && 'transformOutputText' in retryOverride
               ? retryOverride.transformOutputText
               : request.transformOutputText;
+          const activeFetchWrapper =
+            retryOverride && 'transportFetchWrapper' in retryOverride
+              ? retryOverride.transportFetchWrapper
+              : request.transportFetchWrapper;
+          const attemptFetch = activeFetchWrapper ? activeFetchWrapper(this.fetchFn) : this.fetchFn;
 
-          const res = await this.fetchFn(url, {
+          const res = await attemptFetch(url, {
             method: 'POST',
             headers: {
               Authorization: `Bearer ${apiKey}`,
