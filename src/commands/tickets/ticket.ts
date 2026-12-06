@@ -5,12 +5,9 @@ import {
   type ChatInputCommandInteraction,
   type TextChannel,
 } from 'discord.js';
-import {
-  createErrorEmbed,
-  createSuccessEmbed,
-  type AppContext,
-  type CommandDefinition,
-} from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { fetchSendableChannel } from '../../interactions/menuHelpers.js';
+import { createErrorEmbed, createSuccessEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import { checkMemberIsBotAdmin, requireGuildMember } from '../guards.js';
 
@@ -133,10 +130,8 @@ export const ticketCommand: CommandDefinition = {
       });
 
       if (cfg.ticket.logChannelId && interaction.guild) {
-        const logCh =
-          interaction.guild.channels.cache.get(cfg.ticket.logChannelId) ??
-          (await interaction.guild.channels.fetch(cfg.ticket.logChannelId).catch(() => null));
-        if (logCh && logCh.isSendable()) {
+        const logCh = await fetchSendableChannel(interaction.guild, cfg.ticket.logChannelId);
+        if (logCh) {
           await logCh
             .send({
               embeds: [

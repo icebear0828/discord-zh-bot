@@ -1,8 +1,9 @@
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
-import type { AppContext, CommandDefinition } from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { getActor } from '../../interactions/menuHelpers.js';
 import { applyZh } from '../../ui/localization.js';
 import { buildRpgHomeView } from '../../ui/rpgMenuBuilder.js';
-import { checkMemberIsBotAdmin, requireGuildMember, requireModuleEnabled } from '../guards.js';
+import { requireGuildMember, requireModuleEnabled } from '../guards.js';
 
 export const adventureCommand: CommandDefinition = {
   name: '冒险',
@@ -20,15 +21,7 @@ export const adventureCommand: CommandDefinition = {
     if (!guildCtx) return;
     if (!(await requireModuleEnabled(interaction, ctx, 'rpg', '奇幻RPG地牢'))) return;
 
-    const cfg = ctx.repos.guildConfig.getOrCreate(guildCtx.guildId);
-    const isAdmin = checkMemberIsBotAdmin(guildCtx.member, cfg);
-    const actor = {
-      id: interaction.user.id,
-      displayName: interaction.user.displayName,
-      avatarUrl: interaction.user.displayAvatarURL(),
-      isAdmin,
-      roleIds: [...guildCtx.member.roles.cache.keys()],
-    };
+    const actor = getActor(interaction, ctx, guildCtx.guildId);
 
     const nowMs = Date.now();
     const msg = buildRpgHomeView(ctx, guildCtx.guildId, actor, undefined, nowMs);

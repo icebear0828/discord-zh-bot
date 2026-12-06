@@ -4,9 +4,13 @@ import {
   type ChatInputCommandInteraction,
   type GuildMember,
 } from 'discord.js';
-import type { GuildConfig, ModuleKey } from '../config/defaults.js';
-import { isBotAdmin } from '../services/permissionService.js';
-import type { AppContext } from '../ui/embeds.js';
+import {
+  MODULE_LABEL_MAP,
+  type GuildConfig,
+  type ModuleKey,
+} from '../config/defaults.js';
+import { isMemberBotAdmin } from '../services/permissionService.js';
+import type { AppContext } from '../core/context.js';
 import { createErrorEmbed } from '../ui/embeds.js';
 
 export function checkMemberIsSuperAdmin(member: GuildMember): boolean {
@@ -18,15 +22,7 @@ export function checkMemberIsSuperAdmin(member: GuildMember): boolean {
 }
 
 export function checkMemberIsBotAdmin(member: GuildMember, cfg: GuildConfig): boolean {
-  const perms = member.permissions;
-  return isBotAdmin({
-    isGuildAdmin: perms.has(PermissionFlagsBits.Administrator),
-    hasManageGuild: perms.has(PermissionFlagsBits.ManageGuild),
-    memberRoleIds: [...member.roles.cache.keys()],
-    configuredAdminRoleIds: cfg.adminRoleIds,
-    userId: member.id,
-    configuredAdminUserIds: cfg.adminUserIds,
-  });
+  return isMemberBotAdmin(member, cfg);
 }
 
 export async function requireGuildMember(
@@ -49,13 +45,14 @@ export async function requireModuleEnabled(
   interaction: ChatInputCommandInteraction,
   ctx: AppContext,
   moduleKey: ModuleKey,
-  moduleDisplayName: string,
+  customLabel?: string,
 ): Promise<boolean> {
   if (!interaction.guildId) {
     return false;
   }
   const cfg = ctx.repos.guildConfig.getOrCreate(interaction.guildId);
   if (!cfg.modules[moduleKey]) {
+    const moduleDisplayName = customLabel ?? MODULE_LABEL_MAP[moduleKey];
     await interaction.reply({
       embeds: [
         createErrorEmbed(

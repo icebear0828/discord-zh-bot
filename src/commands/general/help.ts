@@ -7,7 +7,8 @@ import {
   type ChatInputCommandInteraction,
 } from 'discord.js';
 import type { ModuleKey } from '../../config/defaults.js';
-import { COLORS, type AppContext, type CommandDefinition } from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { COLORS } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 
 export const HELP_CATEGORIES: ReadonlyArray<{

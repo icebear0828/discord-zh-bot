@@ -21,7 +21,8 @@ import {
   NAI_STYLE_PRESET_CHOICES,
 } from '../services/image/naiStyleCatalog.js';
 import type { ImageBatchItem } from '../services/imageService.js';
-import { COLORS, type AppContext } from './embeds.js';
+import type { AppContext } from '../core/context.js';
+import { COLORS } from './embeds.js';
 import {
   buttonRow,
   makeButton,

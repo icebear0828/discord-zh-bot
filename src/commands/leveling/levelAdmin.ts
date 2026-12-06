@@ -6,13 +6,8 @@ import {
 } from 'discord.js';
 import { DEFAULT_LEVELING_CONFIG } from '../../config/defaults.js';
 import { syncLevelRewardRoles } from '../../events/ready.js';
-import {
-  createErrorEmbed,
-  createInfoEmbed,
-  createSuccessEmbed,
-  type AppContext,
-  type CommandDefinition,
-} from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { createErrorEmbed, createInfoEmbed, createSuccessEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import { requireBotAdmin } from '../guards.js';
 

@@ -11,12 +11,8 @@ import {
   type SellButtResult,
 } from '../services/creditLoanService.js';
 import { getDateKey } from '../services/economyService.js';
-import {
-  COLORS,
-  formatDurationZh,
-  renderProgressBar,
-  type AppContext,
-} from './embeds.js';
+import type { AppContext } from '../core/context.js';
+import { COLORS, formatDurationZh, renderProgressBar } from './embeds.js';
 import {
   buttonRow,
   formatRatePercent,

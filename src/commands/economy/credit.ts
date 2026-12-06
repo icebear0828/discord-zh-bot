@@ -3,10 +3,10 @@ import {
   buildCreditInspectEmbed,
   buildCreditView,
 } from '../../ui/creditLoanMenuBuilder.js';
-import type { AppContext, CommandDefinition } from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { getActor } from '../../interactions/menuHelpers.js';
 import { applyZh } from '../../ui/localization.js';
 import {
-  checkMemberIsBotAdmin,
   requireGuildMember,
   requireModuleEnabled,
 } from '../guards.js';
@@ -52,15 +52,11 @@ export const creditCommand: CommandDefinition = {
       return;
     }
 
-    const cfg = ctx.repos.guildConfig.getOrCreate(guildCtx.guildId);
-    const isAdmin = checkMemberIsBotAdmin(guildCtx.member, cfg);
-    const msg = buildCreditView(ctx, guildCtx.guildId, {
-      id: interaction.user.id,
-      displayName: interaction.user.displayName,
-      avatarUrl: interaction.user.displayAvatarURL(),
-      isAdmin,
-      roleIds: [...guildCtx.member.roles.cache.keys()],
-    });
+    const msg = buildCreditView(
+      ctx,
+      guildCtx.guildId,
+      getActor(interaction, ctx, guildCtx.guildId),
+    );
 
     await interaction.reply({
       ...msg,

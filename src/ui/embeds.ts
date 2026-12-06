@@ -1,5 +1,4 @@
 import { EmbedBuilder } from 'discord.js';
-export type { AppContext, CommandDefinition } from '../core/context.js';
 
 export const COLORS = {
   PRIMARY: 0x5865f2,

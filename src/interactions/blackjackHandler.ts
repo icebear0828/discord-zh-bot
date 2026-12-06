@@ -1,10 +1,9 @@
 import { MessageFlags, type ButtonInteraction } from 'discord.js';
 import { buildBlackjackMessage } from '../commands/economy/blackjack.js';
-import { createErrorEmbed, type AppContext } from '../ui/embeds.js';
-import {
-  buildBlackjackPublicReportEmbed,
-  sendChannelPublicNotice,
-} from '../ui/soloFormatters.js';
+import type { AppContext } from '../core/context.js';
+import { createErrorEmbed } from '../ui/embeds.js';
+import { buildBlackjackPublicReportEmbed } from '../ui/soloFormatters.js';
+import { sendPublicBroadcast } from './menuHelpers.js';
 
 export async function handleBlackjackButton(
   interaction: ButtonInteraction,
@@ -70,6 +69,6 @@ export async function handleBlackjackButton(
       game: res.game,
       cfg,
     });
-    await sendChannelPublicNotice(interaction, { embeds: [reportEmbed] });
+    await sendPublicBroadcast(interaction, { embeds: [reportEmbed] });
   }
 }

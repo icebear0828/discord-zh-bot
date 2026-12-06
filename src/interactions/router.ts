@@ -5,7 +5,8 @@ import {
   type InteractionKind,
   type InteractionLogStatus,
 } from '../db/repositories/monitorRepo.js';
-import { createErrorEmbed, type AppContext } from '../ui/embeds.js';
+import type { AppContext } from '../core/context.js';
+import { createErrorEmbed } from '../ui/embeds.js';
 import { handleHelpSelect } from './helpHandler.js';
 import {
   handleLeaderboardButton,

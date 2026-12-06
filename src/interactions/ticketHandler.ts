@@ -17,12 +17,9 @@ import {
 import { checkMemberIsBotAdmin } from '../commands/guards.js';
 import type { GuildConfig } from '../config/defaults.js';
 import type { TicketRecord } from '../db/repositories/ticketRepo.js';
-import {
-  createErrorEmbed,
-  createInfoEmbed,
-  createSuccessEmbed,
-  type AppContext,
-} from '../ui/embeds.js';
+import type { AppContext } from '../core/context.js';
+import { createErrorEmbed, createInfoEmbed, createSuccessEmbed } from '../ui/embeds.js';
+import { fetchSendableChannel } from './menuHelpers.js';
 
 const ticketCloseMessageIds = new Map<number, string>();
 
@@ -232,10 +229,8 @@ export async function handleTicketButton(
     }
 
     if (cfg.ticket.logChannelId) {
-      const logCh =
-        interaction.guild.channels.cache.get(cfg.ticket.logChannelId) ??
-        (await interaction.guild.channels.fetch(cfg.ticket.logChannelId).catch(() => null));
-      if (logCh && logCh.isSendable()) {
+      const logCh = await fetchSendableChannel(interaction.guild, cfg.ticket.logChannelId);
+      if (logCh) {
         await logCh
           .send({
             embeds: [

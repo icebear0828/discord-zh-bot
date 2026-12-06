@@ -1,4 +1,4 @@
-import { EmbedBuilder, PermissionFlagsBits, type MessageCreateOptions } from 'discord.js';
+import { EmbedBuilder } from 'discord.js';
 import type { EconomyConfig, GuildConfig } from '../config/defaults.js';
 import {
   BANK_ROB_ATTACKER_MIN_ASSETS,
@@ -23,7 +23,7 @@ import type {
   WorkResult,
 } from '../services/economyService.js';
 import type { FortuneDrawResult } from '../services/funService.js';
-import { isBotAdmin } from '../services/permissionService.js';
+import { isMemberBotAdmin } from '../services/permissionService.js';
 import {
   COLORS,
   createErrorEmbed,
@@ -157,19 +157,10 @@ export function checkRobTargetIsAdmin(
   guildCfg: Pick<GuildConfig, 'adminRoleIds' | 'adminUserIds'>,
   guildOwnerId?: string | null,
 ): boolean {
-  const isGuildAdmin =
-    (Boolean(guildOwnerId) && guildOwnerId === targetId) ||
-    Boolean(member?.permissions?.has?.(PermissionFlagsBits.Administrator));
-  const hasManageGuild = Boolean(member?.permissions?.has?.(PermissionFlagsBits.ManageGuild));
-  const memberRoleIds = member?.roles?.cache?.keys ? [...member.roles.cache.keys()] : [];
-  return isBotAdmin({
-    isGuildAdmin,
-    hasManageGuild,
-    memberRoleIds,
-    configuredAdminRoleIds: guildCfg.adminRoleIds,
-    userId: targetId,
-    configuredAdminUserIds: guildCfg.adminUserIds,
-  });
+  if (Boolean(guildOwnerId) && guildOwnerId === targetId) {
+    return true;
+  }
+  return isMemberBotAdmin(member, guildCfg, targetId);
 }
 
 export function buildRobTargetHints(
@@ -487,49 +478,4 @@ export function buildFortuneHighlightEmbed(
       `<@${playerId}> 今日首抽运势抽中 **【${res.record.luckTier}】**！获赠 ${cfg.currencyEmoji} **+${res.record.bonusCoins}** ${cfg.currencyName}（今日宜：${res.record.goodFor}，幸运数字 **${res.record.luckyNumber}**）！`,
     )
     .setTimestamp();
-}
-
-export interface ChannelBroadcastLikeInteraction {
-  channel: {
-    isSendable?: () => boolean;
-    send?: (payload: MessageCreateOptions) => Promise<unknown>;
-  } | null;
-  channelId?: string | null;
-  client?: {
-    channels?: {
-      fetch?: (id: string) => Promise<unknown>;
-    };
-  };
-}
-
-export async function sendChannelPublicNotice(
-  interaction: ChannelBroadcastLikeInteraction,
-  payload: MessageCreateOptions,
-): Promise<boolean> {
-  const safePayload: MessageCreateOptions = {
-    allowedMentions: { parse: [] },
-    ...payload,
-  };
-  try {
-    const direct = interaction.channel;
-    if (direct && typeof direct.isSendable === 'function' && direct.isSendable() && typeof direct.send === 'function') {
-      await direct.send(safePayload);
-      return true;
-    }
-    if (interaction.channelId && interaction.client?.channels?.fetch) {
-      const fetched = (await interaction.client.channels
-        .fetch(interaction.channelId)
-        .catch(() => null)) as {
-        isSendable?: () => boolean;
-        send?: (p: MessageCreateOptions) => Promise<unknown>;
-      } | null;
-      if (fetched && typeof fetched.isSendable === 'function' && fetched.isSendable() && typeof fetched.send === 'function') {
-        await fetched.send(safePayload);
-        return true;
-      }
-    }
-    return false;
-  } catch {
-    return false;
-  }
 }

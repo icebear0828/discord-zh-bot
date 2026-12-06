@@ -2,7 +2,6 @@ import type { Client } from 'discord.js';
 import type { AppContext } from '../../core/context.js';
 import { applyRouletteTimeoutPenalty } from '../../interactions/duelArenaHandler.js';
 import { editChannelMessage, sendToChannel } from '../../interactions/menuHelpers.js';
-import { getDuelArenaService } from '../../services/duelArenaService.js';
 import { buildNumberBombCard, buildRouletteCard } from '../../ui/chaosMenuBuilder.js';
 import { buildRouletteDuelCard, buildRpsDuelCard } from '../../ui/duelArenaBuilder.js';
 import { createInfoEmbed, createSuccessEmbed } from '../../ui/embeds.js';
@@ -238,7 +237,13 @@ async function settleRpgEvents(readyClient: Client, ctx: AppContext): Promise<vo
   }
 }
 
-async function settleSocialAndDuelArena(readyClient: Client, ctx: AppContext): Promise<void> {
+const FINISHED_DUEL_RETENTION_MS = 7 * 86_400_000;
+
+async function settleSocialAndDuelArena(
+  readyClient: Client,
+  ctx: AppContext,
+  nowMs: number,
+): Promise<void> {
   try {
     const expiredProposals = ctx.services.socialPet.expireDueProposals();
     for (const prop of expiredProposals) {
@@ -311,8 +316,13 @@ async function settleSocialAndDuelArena(readyClient: Client, ctx: AppContext): P
   }
 
   try {
-    const duelArena = getDuelArenaService(ctx);
-    const rpsUpdates = duelArena.processTimedOutRpsDuels();
+    ctx.repos.duel.cleanupOldFinished(nowMs - FINISHED_DUEL_RETENTION_MS);
+  } catch (subErr) {
+    console.error('[timer:games:duelCleanup]', subErr);
+  }
+
+  try {
+    const rpsUpdates = ctx.services.duelArena.processTimedOutRpsDuels();
     for (const upd of rpsUpdates) {
       try {
         if (!upd.duel.messageId) continue;
@@ -339,8 +349,7 @@ async function settleSocialAndDuelArena(readyClient: Client, ctx: AppContext): P
   }
 
   try {
-    const duelArena = getDuelArenaService(ctx);
-    const rouletteDuelUpdates = duelArena.processTimedOutRouletteDuels();
+    const rouletteDuelUpdates = ctx.services.duelArena.processTimedOutRouletteDuels();
     for (const upd of rouletteDuelUpdates) {
       try {
         const cfg = ctx.repos.guildConfig.getOrCreate(upd.duel.guildId).economy;
@@ -383,8 +392,7 @@ async function settleSocialAndDuelArena(readyClient: Client, ctx: AppContext): P
   }
 
   try {
-    const duelArena = getDuelArenaService(ctx);
-    const expiredLocks = duelArena.expireDueNicknameLocks();
+    const expiredLocks = ctx.services.duelArena.expireDueNicknameLocks();
     for (const lock of expiredLocks) {
       if (lock.fallbackMode || !lock.originalNicknameCaptured) continue;
       try {
@@ -431,11 +439,15 @@ async function settleSocialAndDuelArena(readyClient: Client, ctx: AppContext): P
   }
 }
 
-export async function runGamesTick(readyClient: Client, ctx: AppContext): Promise<void> {
+export async function runGamesTick(
+  readyClient: Client,
+  ctx: AppContext,
+  nowMs = Date.now(),
+): Promise<void> {
   try {
     await settleChaosAndWorldEvents(readyClient, ctx);
     await settleRpgEvents(readyClient, ctx);
-    await settleSocialAndDuelArena(readyClient, ctx);
+    await settleSocialAndDuelArena(readyClient, ctx, nowMs);
   } catch (err) {
     console.error('[timer:games]', err);
   }

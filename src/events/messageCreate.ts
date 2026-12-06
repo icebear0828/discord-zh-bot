@@ -1,14 +1,13 @@
 import {
   AttachmentBuilder,
   Events,
-  PermissionFlagsBits,
   type Client,
   type Message,
 } from 'discord.js';
 import type { GuildConfig } from '../config/defaults.js';
 import { resolveGameChatChannelId, sendToChannel } from '../interactions/menuHelpers.js';
 import { resolveDiscordUserMentions } from '../services/aiRegex.js';
-import { isBotAdmin } from '../services/permissionService.js';
+import { isMemberBotAdmin } from '../services/permissionService.js';
 import {
   inferAttachmentImageMime,
   stripBotMention,
@@ -16,7 +15,7 @@ import {
   type DiscordAttachmentLike,
   type RawContextMessage,
 } from '../services/aiService.js';
-import type { AppContext } from '../ui/embeds.js';
+import type { AppContext } from '../core/context.js';
 import { buildWorldBossCard, buildWorldChestCard } from '../ui/worldEventMenuBuilder.js';
 import { sendLevelUpNotice, syncLevelRewardRoles } from './ready.js';
 
@@ -83,16 +82,7 @@ function getMessageAuthorName(msg: Message): string {
 }
 
 function isMessageAuthorBotAdmin(msg: Message, cfg: GuildConfig): boolean {
-  const perms = msg.member?.permissions;
-  const roleCache = msg.member?.roles?.cache;
-  return isBotAdmin({
-    isGuildAdmin: Boolean(perms?.has?.(PermissionFlagsBits.Administrator)),
-    hasManageGuild: Boolean(perms?.has?.(PermissionFlagsBits.ManageGuild)),
-    memberRoleIds: roleCache ? [...roleCache.keys()] : [],
-    configuredAdminRoleIds: cfg.adminRoleIds,
-    userId: msg.author.id,
-    configuredAdminUserIds: cfg.adminUserIds,
-  });
+  return isMemberBotAdmin(msg.member, cfg, msg.author.id);
 }
 
 function extractNonBotMentionedUsers(msg: Message, botId: string): ContextMentionedUser[] {

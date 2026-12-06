@@ -1,9 +1,6 @@
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
-import {
-  createErrorEmbed,
-  type AppContext,
-  type CommandDefinition,
-} from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { createErrorEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import {
   buildRobTargetHints,

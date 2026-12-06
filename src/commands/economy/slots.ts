@@ -1,17 +1,14 @@
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
 import { MAX_SOLO_GAMBLE_BET } from '../../config/economyConstants.js';
-import {
-  createErrorEmbed,
-  type AppContext,
-  type CommandDefinition,
-} from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { sendPublicBroadcast } from '../../interactions/menuHelpers.js';
+import { createErrorEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import {
   buildRobTargetHints,
   buildSlotsHighlightEmbed,
   buildSlotsResultEmbed,
   formatSoloBetError,
-  sendChannelPublicNotice,
 } from '../../ui/soloFormatters.js';
 import { requireGuildMember, requireModuleEnabled } from '../guards.js';
 
@@ -69,7 +66,7 @@ export const slotsCommand: CommandDefinition = {
     });
 
     if (res.multiplier >= 4) {
-      await sendChannelPublicNotice(interaction, {
+      await sendPublicBroadcast(interaction, {
         embeds: [buildSlotsHighlightEmbed(interaction.user.id, res, cfg)],
       });
     }

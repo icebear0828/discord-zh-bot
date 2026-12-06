@@ -1,10 +1,6 @@
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
-import {
-  createErrorEmbed,
-  formatDurationZh,
-  type AppContext,
-  type CommandDefinition,
-} from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { createErrorEmbed, formatDurationZh } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import { formatWorkResultEmbed } from '../../ui/soloFormatters.js';
 import { requireGuildMember, requireModuleEnabled } from '../guards.js';

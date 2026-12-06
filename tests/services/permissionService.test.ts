@@ -1,6 +1,11 @@
+import { PermissionFlagsBits } from 'discord.js';
 import { describe, expect, it } from 'vitest';
 import { createDefaultGuildConfig } from '../../src/config/defaults.js';
-import { isBotAdmin, isModuleEnabled } from '../../src/services/permissionService.js';
+import {
+  isBotAdmin,
+  isMemberBotAdmin,
+  isModuleEnabled,
+} from '../../src/services/permissionService.js';
 
 describe('permissionService', () => {
   it('grants admin to server admins, manage-guild holders, and configured admin roles', () => {
@@ -61,6 +66,34 @@ describe('permissionService', () => {
         configuredAdminUserIds: ['user-admin'],
       }),
     ).toBe(false);
+  });
+
+  it('evaluates GuildMember-like objects via isMemberBotAdmin safely', () => {
+    const cfg = {
+      adminRoleIds: ['role-mod'],
+      adminUserIds: ['user-admin'],
+    };
+
+    const makeMember = (opts: { id?: string; perms?: bigint[]; roles?: string[] }) => ({
+      id: opts.id ?? 'u1',
+      permissions: {
+        has: (bit: bigint) => (opts.perms ?? []).includes(bit),
+      },
+      roles: {
+        cache: new Map((opts.roles ?? []).map((r) => [r, { id: r }])),
+      },
+    });
+
+    expect(isMemberBotAdmin(makeMember({ perms: [PermissionFlagsBits.Administrator] }), cfg)).toBe(true);
+    expect(isMemberBotAdmin(makeMember({ perms: [PermissionFlagsBits.ManageGuild] }), cfg)).toBe(true);
+    expect(isMemberBotAdmin(makeMember({ roles: ['role-mod'] }), cfg)).toBe(true);
+    expect(isMemberBotAdmin(makeMember({ id: 'user-admin' }), cfg)).toBe(true);
+    expect(isMemberBotAdmin(makeMember({ id: 'u-normal', roles: ['role-other'] }), cfg)).toBe(false);
+
+    // Works when member is null/undefined with explicit userId override
+    expect(isMemberBotAdmin(null, cfg, 'user-admin')).toBe(true);
+    expect(isMemberBotAdmin(undefined, cfg, 'u-normal')).toBe(false);
+    expect(isMemberBotAdmin(null, cfg)).toBe(false);
   });
 
   it('checks whether a module is enabled', () => {

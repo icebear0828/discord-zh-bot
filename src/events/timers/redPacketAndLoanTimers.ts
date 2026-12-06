@@ -1,6 +1,6 @@
 import type { Client } from 'discord.js';
 import type { AppContext } from '../../core/context.js';
-import { sendToChannel } from '../../interactions/menuHelpers.js';
+import { fetchSendableChannel, sendToChannel } from '../../interactions/menuHelpers.js';
 import { createErrorEmbed, createInfoEmbed } from '../../ui/embeds.js';
 import { buildRedPacketMessage } from '../../ui/menuBuilder.js';
 
@@ -12,11 +12,12 @@ export async function runRedPacketTick(readyClient: Client, ctx: AppContext): Pr
         if (!packet.messageId) continue;
 
         const guild = readyClient.guilds.cache.get(packet.guildId);
-        const ch =
-          guild?.channels.cache.get(packet.channelId) ??
-          (await guild?.channels.fetch(packet.channelId).catch(() => null)) ??
-          (await readyClient.channels.fetch(packet.channelId).catch(() => null));
-        if (!ch || !ch.isTextBased()) continue;
+        const ch = await fetchSendableChannel(
+          guild ?? readyClient,
+          packet.channelId,
+          guild ? readyClient : null,
+        );
+        if (!ch) continue;
 
         const cfg = ctx.repos.guildConfig.getOrCreate(packet.guildId).economy;
         const detail = ctx.services.multiplayer.getRedPacketWithClaims(packet.id);
@@ -27,7 +28,7 @@ export async function runRedPacketTick(readyClient: Client, ctx: AppContext): Pr
             .catch(() => undefined);
         }
 
-        if (refundedAmount > 0 && ch.isSendable()) {
+        if (refundedAmount > 0) {
           await ch
             .send({
               embeds: [

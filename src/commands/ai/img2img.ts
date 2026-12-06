@@ -13,11 +13,8 @@ import {
   DEFAULT_IMG2IMG_NOISE,
   DEFAULT_IMG2IMG_STRENGTH,
 } from '../../services/imageService.js';
-import {
-  createErrorEmbed,
-  type AppContext,
-  type CommandDefinition,
-} from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { createErrorEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import {
   checkMemberIsBotAdmin,

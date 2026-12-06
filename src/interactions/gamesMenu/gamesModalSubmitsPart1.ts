@@ -1,7 +1,7 @@
-import { PermissionFlagsBits, type ModalSubmitInteraction } from 'discord.js';
+import type { ModalSubmitInteraction } from 'discord.js';
 import { PREDICTION_MAX_BET } from '../../config/economyConstants.js';
 import type { AppContext } from '../../core/context.js';
-import { isBotAdmin } from '../../services/permissionService.js';
+import { isMemberBotAdmin } from '../../services/permissionService.js';
 import { buildNumberBombCard } from '../../ui/chaosMenuBuilder.js';
 import { createSuccessEmbed } from '../../ui/embeds.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
@@ -65,14 +65,7 @@ const MODAL_PART1_ROUTES: ActionRouteTable<GamesModalInput> = {
       }
 
       const guildCfg = ctx.repos.guildConfig.getOrCreate(guildId);
-      const isTargetAdmin = isBotAdmin({
-        isGuildAdmin: Boolean(member.permissions?.has(PermissionFlagsBits.Administrator)),
-        hasManageGuild: Boolean(member.permissions?.has(PermissionFlagsBits.ManageGuild)),
-        memberRoleIds: member.roles?.cache ? [...member.roles.cache.keys()] : [],
-        configuredAdminRoleIds: guildCfg.adminRoleIds,
-        userId: targetId,
-        configuredAdminUserIds: guildCfg.adminUserIds,
-      });
+      const isTargetAdmin = isMemberBotAdmin(member, guildCfg, targetId);
       if (isTargetAdmin) {
         ctx.services.chaos.refundProp(guildId, actor.id, 'nickname');
         return replyModalMenu(interaction, ctx, guildId, actor, { page: 'props' }, { type: 'error', text: '🛡️ 不能对服务器管理员或 Bot 管理员使用「改昵称卡」（已退回道具）。' });

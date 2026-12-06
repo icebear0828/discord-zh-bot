@@ -1,6 +1,5 @@
 import { Events, type Client, type GuildMember, type PartialGuildMember } from 'discord.js';
-import { getDuelArenaService } from '../services/duelArenaService.js';
-import type { AppContext } from '../ui/embeds.js';
+import type { AppContext } from '../core/context.js';
 
 const REVERT_COOLDOWN_MS = 3_000;
 const recentReverts = new Map<string, number>();
@@ -17,7 +16,7 @@ export async function handleGuildMemberUpdate(
 ): Promise<void> {
   if (oldMember.nickname === newMember.nickname) return;
 
-  const lock = getDuelArenaService(ctx).getActiveNicknameLock(
+  const lock = ctx.services.duelArena.getActiveNicknameLock(
     newMember.guild.id,
     newMember.id,
     nowMs,

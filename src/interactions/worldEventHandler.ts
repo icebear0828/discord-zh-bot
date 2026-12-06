@@ -10,7 +10,8 @@ import {
 } from 'discord.js';
 import { PREDICTION_MAX_BET } from '../config/economyConstants.js';
 import type { BossAttackMode } from '../services/worldEventService.js';
-import { createErrorEmbed, createInfoEmbed, createSuccessEmbed, type AppContext } from '../ui/embeds.js';
+import type { AppContext } from '../core/context.js';
+import { createErrorEmbed, createInfoEmbed, createSuccessEmbed } from '../ui/embeds.js';
 import { truncateText } from '../ui/menuShared.js';
 import {
   buildPredictionCard,
@@ -22,6 +23,7 @@ import {
   editChannelMessage,
   isInteractionAdmin,
   parsePositiveInt,
+  updatePublicCardFromModal,
 } from './menuHelpers.js';
 
 export function buildPredictionBetModal(
@@ -452,33 +454,14 @@ export async function handleWorldEventModal(
 
   const optName = res.summary.prediction.options[optionIndex] ?? '';
   const cardPayload = buildPredictionCard(res.summary, cfg.economy);
-  if (interaction.isFromMessage()) {
-    await interaction.update(cardPayload);
-    await interaction.followUp({
-      embeds: [
-        createSuccessEmbed(
-          '✅ 下注成功！',
-          `已在盘口 #${predId} 押注「**${optName}**」${cfg.economy.currencyEmoji} **${res.betAmount}** ${cfg.economy.currencyName}，剩余现金：**${res.balance}** ${cfg.economy.currencyName}。`,
-        ),
-      ],
-      flags: MessageFlags.Ephemeral,
-    });
-  } else {
-    await editChannelMessage(
-      interaction.client,
-      res.summary.prediction.channelId,
-      res.summary.prediction.messageId,
-      cardPayload,
-      interaction.guild,
-    );
-    await interaction.reply({
-      embeds: [
-        createSuccessEmbed(
-          '✅ 下注成功！',
-          `已在盘口 #${predId} 押注「**${optName}**」${cfg.economy.currencyEmoji} **${res.betAmount}** ${cfg.economy.currencyName}，剩余现金：**${res.balance}** ${cfg.economy.currencyName}。`,
-        ),
-      ],
-      flags: MessageFlags.Ephemeral,
-    });
-  }
+  const personalEmbed = createSuccessEmbed(
+    '✅ 下注成功！',
+    `已在盘口 #${predId} 押注「**${optName}**」${cfg.economy.currencyEmoji} **${res.betAmount}** ${cfg.economy.currencyName}，剩余现金：**${res.balance}** ${cfg.economy.currencyName}。`,
+  );
+  await updatePublicCardFromModal(
+    interaction,
+    { channelId: res.summary.prediction.channelId, messageId: res.summary.prediction.messageId },
+    cardPayload,
+    personalEmbed,
+  );
 }

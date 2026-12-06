@@ -6,12 +6,8 @@ import {
   type ButtonInteraction,
 } from 'discord.js';
 import { buildGiveawayMessage } from '../commands/giveaways/giveaway.js';
-import {
-  createErrorEmbed,
-  createInfoEmbed,
-  createSuccessEmbed,
-  type AppContext,
-} from '../ui/embeds.js';
+import type { AppContext } from '../core/context.js';
+import { createErrorEmbed, createInfoEmbed, createSuccessEmbed } from '../ui/embeds.js';
 import { editChannelMessage } from './menuHelpers.js';
 
 export async function handleGiveawayButton(

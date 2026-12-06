@@ -3,11 +3,15 @@ import {
   PermissionFlagsBits,
   type ButtonInteraction,
   type ChannelSelectMenuInteraction,
+  type ChatInputCommandInteraction,
   type Client,
+  type Guild,
   type Interaction,
   type ModalSubmitInteraction,
 } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
+import { requireModuleEnabled } from '../../src/commands/guards.js';
+import { MODULE_LABEL_MAP } from '../../src/config/defaults.js';
 import { MONITOR_RETENTION_MS } from '../../src/config/economyConstants.js';
 import {
   runGamesTick,
@@ -17,7 +21,12 @@ import {
   runVoiceXpTick,
 } from '../../src/events/ready.js';
 import {
+  checkModuleDisabled,
+  deferModalForWrite,
+  fetchSendableChannel,
+  getActor,
   isGuildSuperAdmin,
+  readOptionalModalField,
   resolveActor,
   respondFromModal,
   safeEditOrFollowUp,
@@ -149,6 +158,135 @@ describe('router error mapping, DM guard, and 15m token expiry degradation', () 
     expect(mgrActor.isAdmin).toBe(true);
     expect(mgrActor.isSuperAdmin).toBe(true);
     expect(mgrActor.roleIds).toEqual(['r-vip']);
+
+    // getActor supports ChatInputCommandInteraction directly
+    const slashInteraction = {
+      user: makeUser('helper1'),
+      inCachedGuild: () => true,
+      member: {
+        id: 'helper1',
+        permissions: makePerms([]),
+        roles: { cache: new Map([['r-member', { id: 'r-member' }]]) },
+      },
+    } as unknown as ChatInputCommandInteraction;
+    const slashActor = getActor(slashInteraction, ctx, 'g1');
+    expect(slashActor.id).toBe('helper1');
+    expect(slashActor.isAdmin).toBe(true);
+    expect(slashActor.isSuperAdmin).toBe(false);
+    expect(slashActor.roleIds).toEqual(['r-member']);
+
+    ctx.db.close();
+  });
+
+  it('resolves sendable channels via fetchSendableChannel (cache hit, fetch fallback, non-sendable rejection)', async () => {
+    const sendableCached = { id: 'c-hit', isSendable: () => true };
+    const nonSendableCached = { id: 'c-voice', isSendable: () => false };
+    const sendableFetched = { id: 'c-fetch', isSendable: () => true };
+    const nonSendableFetched = { id: 'c-cat', isSendable: () => false };
+
+    const primaryFetch = vi.fn(async (id: string) => {
+      if (id === 'c-fetch') return sendableFetched;
+      if (id === 'c-cat') return nonSendableFetched;
+      if (id === 'c-err') throw new Error('network error');
+      return null;
+    });
+    const fallbackFetch = vi.fn(async (id: string) => {
+      if (id === 'c-fallback') return sendableFetched;
+      return null;
+    });
+
+    const guild = {
+      channels: {
+        cache: new Map<string, unknown>([
+          ['c-hit', sendableCached],
+          ['c-voice', nonSendableCached],
+        ]),
+        fetch: primaryFetch,
+      },
+    } as unknown as Guild;
+    const client = {
+      channels: {
+        cache: new Map<string, unknown>(),
+        fetch: fallbackFetch,
+      },
+    } as unknown as Client;
+
+    // Cache hit returns immediately without fetching
+    expect(await fetchSendableChannel(guild, 'c-hit')).toBe(sendableCached);
+    expect(primaryFetch).not.toHaveBeenCalled();
+
+    // Non-sendable cached channel is rejected without fetching
+    expect(await fetchSendableChannel(guild, 'c-voice')).toBeNull();
+    expect(primaryFetch).not.toHaveBeenCalled();
+
+    // Cache miss falls back to primary fetch
+    expect(await fetchSendableChannel(guild, 'c-fetch')).toBe(sendableFetched);
+    expect(primaryFetch).toHaveBeenCalledWith('c-fetch');
+
+    // Non-sendable fetched channel is rejected
+    expect(await fetchSendableChannel(guild, 'c-cat')).toBeNull();
+
+    // Primary null falls back to secondary source
+    expect(await fetchSendableChannel(guild, 'c-fallback', client)).toBe(sendableFetched);
+    expect(fallbackFetch).toHaveBeenCalledWith('c-fallback');
+
+    // Fetch throw and null/empty IDs return null cleanly
+    expect(await fetchSendableChannel(guild, 'c-err')).toBeNull();
+    expect(await fetchSendableChannel(guild, null)).toBeNull();
+    expect(await fetchSendableChannel(null, 'c-hit')).toBeNull();
+  });
+
+  it('reads optional modal fields safely, defers modals for write, and defaults module labels from MODULE_LABEL_MAP', async () => {
+    const modal = {
+      fields: {
+        getTextInputValue: (id: string) => {
+          if (id === 'present') return '  hello world  ';
+          throw new Error('Field not found');
+        },
+      },
+    } as unknown as ModalSubmitInteraction;
+    expect(readOptionalModalField(modal, 'present')).toBe('hello world');
+    expect(readOptionalModalField(modal, 'missing')).toBe('');
+
+    const deferUpdate = vi.fn(async () => undefined);
+    const deferReply = vi.fn(async () => undefined);
+    const fromMsgModal = {
+      isFromMessage: () => true,
+      deferUpdate,
+      deferReply,
+    } as unknown as ModalSubmitInteraction;
+    await deferModalForWrite(fromMsgModal);
+    expect(deferUpdate).toHaveBeenCalledTimes(1);
+    expect(deferReply).not.toHaveBeenCalled();
+
+    const detachedModal = {
+      isFromMessage: () => false,
+      deferUpdate: vi.fn(async () => undefined),
+      deferReply,
+    } as unknown as ModalSubmitInteraction;
+    await deferModalForWrite(detachedModal);
+    expect(deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
+
+    const ctx = createCtx();
+    const cfg = ctx.repos.guildConfig.getOrCreate('g1');
+    ctx.repos.guildConfig.updateModules('g1', { ...cfg.modules, worldEvents: false });
+
+    expect(checkModuleDisabled(ctx, 'g1', 'worldEvents')).toContain(MODULE_LABEL_MAP.worldEvents);
+    expect(checkModuleDisabled(ctx, 'g1', 'worldEvents', '自定义名')).toContain('自定义名');
+
+    const slashReply = vi.fn(async () => undefined);
+    const slashInteraction = {
+      guildId: 'g1',
+      reply: slashReply,
+    } as unknown as ChatInputCommandInteraction;
+    expect(await requireModuleEnabled(slashInteraction, ctx, 'worldEvents')).toBe(false);
+    const replyDesc = (
+      slashReply.mock.calls[0] as unknown as [
+        { flags: number; embeds: Array<{ toJSON(): { description?: string } }> },
+      ]
+    )[0];
+    expect(replyDesc.flags).toBe(MessageFlags.Ephemeral);
+    expect(replyDesc.embeds[0]?.toJSON().description).toContain(MODULE_LABEL_MAP.worldEvents);
 
     ctx.db.close();
   });
@@ -653,7 +791,7 @@ describe('background timers hardening (ready.ts)', () => {
 
     // Monitor prune deletes logs older than MONITOR_RETENTION_MS and keeps fresh ones
     const now = Date.now();
-    ctx.repos.monitor!.record({
+    ctx.repos.monitor.record({
       guildId: 'g1',
       channelId: 'c1',
       userId: 'u1',
@@ -664,7 +802,7 @@ describe('background timers hardening (ready.ts)', () => {
       durationMs: 10,
       createdAt: now - MONITOR_RETENTION_MS - 60_000,
     });
-    ctx.repos.monitor!.record({
+    ctx.repos.monitor.record({
       guildId: 'g1',
       channelId: 'c1',
       userId: 'u1',
@@ -677,8 +815,74 @@ describe('background timers hardening (ready.ts)', () => {
     });
     const pruned = runMonitorPruneTick(ctx, now);
     expect(pruned).toBe(1);
-    const remaining = ctx.repos.monitor!.listRecent('g1', { limit: 10 });
+    const remaining = ctx.repos.monitor.listRecent('g1', { limit: 10 });
     expect(remaining.map((r) => r.interactionKey)).toEqual(['new:btn']);
+
+    errSpy.mockRestore();
+    ctx.db.close();
+  });
+
+  it('invokes ctx.repos.duel.cleanupOldFinished during runGamesTick to prune >7d finished duels while keeping fresh/pending ones', async () => {
+    const ctx = createCtx();
+    const nowMs = Date.UTC(2026, 6, 15, 12, 0, 0);
+    const sevenDaysMs = 7 * 86_400_000;
+
+    ctx.repos.duel.create({
+      id: 'duel-old-finished',
+      guildId: 'g1',
+      channelId: 'c1',
+      challengerId: 'u1',
+      opponentId: 'u2',
+      bet: 100,
+      status: 'settled',
+      createdAt: nowMs - sevenDaysMs - 1000,
+      expiresAt: nowMs - sevenDaysMs - 500,
+    });
+    ctx.repos.duel.create({
+      id: 'duel-recent-finished',
+      guildId: 'g1',
+      channelId: 'c1',
+      challengerId: 'u1',
+      opponentId: 'u2',
+      bet: 100,
+      status: 'settled',
+      createdAt: nowMs - 86_400_000,
+      expiresAt: nowMs - 80_000_000,
+    });
+    ctx.repos.duel.create({
+      id: 'duel-active-pending',
+      guildId: 'g1',
+      channelId: 'c1',
+      challengerId: 'u1',
+      opponentId: 'u2',
+      bet: 100,
+      status: 'pending',
+      createdAt: nowMs - sevenDaysMs - 1000,
+      expiresAt: nowMs + 60_000,
+    });
+
+    const cleanupSpy = vi.spyOn(ctx.repos.duel, 'cleanupOldFinished');
+    const emptyClient = {
+      guilds: { cache: new Map() },
+      channels: { cache: new Map(), fetch: vi.fn(async () => null) },
+    } as unknown as Client;
+
+    await runGamesTick(emptyClient, ctx, nowMs);
+
+    expect(cleanupSpy).toHaveBeenCalledTimes(1);
+    expect(cleanupSpy).toHaveBeenCalledWith(nowMs - sevenDaysMs);
+    expect(ctx.repos.duel.getById('duel-old-finished')).toBeNull();
+    expect(ctx.repos.duel.getById('duel-recent-finished')).not.toBeNull();
+    expect(ctx.repos.duel.getById('duel-active-pending')).not.toBeNull();
+
+    // Isolated try/catch ensures cleanup failure does not break subsequent steps
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    cleanupSpy.mockImplementationOnce(() => {
+      throw new Error('cleanup boom');
+    });
+    const rpsSpy = vi.spyOn(ctx.services.duelArena, 'processTimedOutRpsDuels');
+    await expect(runGamesTick(emptyClient, ctx, nowMs)).resolves.toBeUndefined();
+    expect(rpsSpy).toHaveBeenCalledTimes(1);
 
     errSpy.mockRestore();
     ctx.db.close();

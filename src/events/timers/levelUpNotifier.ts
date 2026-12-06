@@ -1,6 +1,7 @@
 import type { EmbedBuilder, Guild, GuildMember } from 'discord.js';
 import { DEFAULT_LEVELING_CONFIG, type GuildConfig } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
+import { fetchSendableChannel } from '../../interactions/menuHelpers.js';
 import { renderLevelUpTemplate, type AwardXpResult } from '../../services/levelingService.js';
 import { createSuccessEmbed } from '../../ui/embeds.js';
 import { truncateText } from '../../ui/menuShared.js';
@@ -84,10 +85,8 @@ export async function sendLevelUpNotice(
   const targetChannelId = cfg.leveling.announceChannelId ?? fallbackChannelId;
   if (!targetChannelId) return;
 
-  const ch =
-    guild.channels.cache.get(targetChannelId) ??
-    (await guild.channels.fetch(targetChannelId).catch(() => null));
-  if (!ch || !ch.isSendable()) return;
+  const ch = await fetchSendableChannel(guild, targetChannelId);
+  if (!ch) return;
 
   const embed = buildLevelUpEmbed(cfg, member, res);
 

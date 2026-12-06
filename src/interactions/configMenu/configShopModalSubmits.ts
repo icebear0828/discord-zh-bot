@@ -6,6 +6,7 @@ import type { MenuActor } from '../../ui/menuShared.js';
 import {
   ADMIN_DENIED_FEEDBACK,
   parseIntInRange,
+  readOptionalModalField,
   respondFromModal,
 } from '../menuHelpers.js';
 
@@ -31,14 +32,6 @@ const SHOP_SUBMIT_TYPES: ReadonlySet<string> = new Set([
   'admin_shop_pet',
   'admin_shop_special',
 ]);
-
-function readOptionalModalField(interaction: ModalSubmitInteraction, customId: string): string {
-  try {
-    return interaction.fields.getTextInputValue(customId).trim();
-  } catch {
-    return '';
-  }
-}
 
 export async function tryHandleConfigShopModal(
   interaction: ModalSubmitInteraction,

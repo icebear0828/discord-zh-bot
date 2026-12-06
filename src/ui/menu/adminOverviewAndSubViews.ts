@@ -9,7 +9,7 @@ import {
   UserSelectMenuBuilder,
 } from 'discord.js';
 import { getBuildInfo } from '../../config/buildInfo.js';
-import type { ModuleKey } from '../../config/defaults.js';
+import { MODULE_META } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
 import { COLORS } from '../embeds.js';
 import {
@@ -24,24 +24,6 @@ import {
   type MenuComponentRow,
   type MenuFeedback,
 } from '../menuShared.js';
-
-const MODULE_META: ReadonlyArray<{ key: ModuleKey; label: string; emoji: string }> = [
-  { key: 'leveling', label: '等级与热度', emoji: '📈' },
-  { key: 'economy', label: '经济系统', emoji: '🪙' },
-  { key: 'fun', label: '娱乐互动', emoji: '🎴' },
-  { key: 'welcome', label: '欢迎与离开', emoji: '👋' },
-  { key: 'tickets', label: '工单系统', emoji: '🎫' },
-  { key: 'giveaways', label: '抽奖系统', emoji: '🎁' },
-  { key: 'invites', label: '邀请追踪', emoji: '📨' },
-  { key: 'rolePanels', label: '自助身份组', emoji: '🎭' },
-  { key: 'socialGames', label: '整蛊与博弈', emoji: '💣' },
-  { key: 'worldEvents', label: '吃瓜与事件', emoji: '🎯' },
-  { key: 'petsAndCp', label: '关系与宠物', emoji: '💞' },
-  { key: 'ai', label: 'AI 对话', emoji: '🤖' },
-  { key: 'imageGen', label: 'AI 绘图', emoji: '🎨' },
-  { key: 'creditLoan', label: '征信与借贷', emoji: '🏦' },
-  { key: 'rpg', label: '奇幻RPG地牢', emoji: '⚔️' },
-];
 
 function buildOptionalChannelSelectRow(
   customId: string,

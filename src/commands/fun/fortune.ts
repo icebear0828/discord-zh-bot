@@ -4,12 +4,11 @@ import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from 'discord.js';
-import { COLORS, type AppContext, type CommandDefinition } from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { sendPublicBroadcast } from '../../interactions/menuHelpers.js';
+import { COLORS } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
-import {
-  buildFortuneHighlightEmbed,
-  sendChannelPublicNotice,
-} from '../../ui/soloFormatters.js';
+import { buildFortuneHighlightEmbed } from '../../ui/soloFormatters.js';
 import { requireGuildMember, requireModuleEnabled } from '../guards.js';
 
 export const fortuneCommand: CommandDefinition = {
@@ -49,7 +48,7 @@ export const fortuneCommand: CommandDefinition = {
     await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
 
     if (!res.alreadyDrawn && res.record.luckTier === '大吉') {
-      await sendChannelPublicNotice(interaction, {
+      await sendPublicBroadcast(interaction, {
         embeds: [buildFortuneHighlightEmbed(interaction.user.id, res, cfg)],
       });
     }

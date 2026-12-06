@@ -1,4 +1,4 @@
-import type { CommandDefinition } from '../ui/embeds.js';
+import type { CommandDefinition } from '../core/context.js';
 import { helpCommand } from './general/help.js';
 import { menuCommand } from './general/menu.js';
 import { configCommand } from './general/config.js';

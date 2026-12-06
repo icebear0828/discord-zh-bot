@@ -1,11 +1,6 @@
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
-import {
-  createErrorEmbed,
-  createInfoEmbed,
-  createSuccessEmbed,
-  type AppContext,
-  type CommandDefinition,
-} from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { createErrorEmbed, createInfoEmbed, createSuccessEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import { requireBotAdmin, requireGuildMember, requireModuleEnabled } from '../guards.js';
 

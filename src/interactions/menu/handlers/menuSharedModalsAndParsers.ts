@@ -1,6 +1,5 @@
 import {
   ActionRowBuilder,
-  MessageFlags,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -247,25 +246,6 @@ export function buildCustomTitleModal(customId: string): ModalBuilder {
           .setRequired(true),
       ),
     );
-}
-
-export async function deferModalForWrite(interaction: ModalSubmitInteraction): Promise<void> {
-  if (interaction.isFromMessage()) {
-    await interaction.deferUpdate();
-  } else {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  }
-}
-
-export function readOptionalModalField(
-  interaction: ModalSubmitInteraction,
-  customId: string,
-): string {
-  try {
-    return interaction.fields.getTextInputValue(customId).trim();
-  } catch {
-    return '';
-  }
 }
 
 export async function replyModalPage(

@@ -17,11 +17,11 @@ import type {
 } from '../db/repositories/duelRepo.js';
 import {
   formatRpsMoveLabel,
-  getDuelArenaService,
   MAX_CUSTOM_WAGER_LEN,
   RPS_WINS_NEEDED,
 } from '../services/duelArenaService.js';
-import { COLORS, formatDurationZh, type AppContext } from './embeds.js';
+import type { AppContext } from '../core/context.js';
+import { COLORS, formatDurationZh } from './embeds.js';
 import {
   buttonRow,
   makeButton,
@@ -377,7 +377,7 @@ export function buildDuelLobbyView(
 ): BuiltMenuMessage {
   const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
   const profile = ctx.repos.profile.getOrCreate(guildId, actor.id);
-  const arena = getDuelArenaService(ctx);
+  const arena = ctx.services.duelArena;
   const ownedLocks = arena.listWinnerNicknameLocks(guildId, actor.id, nowMs);
   const selfLock = arena.getActiveNicknameLock(guildId, actor.id, nowMs);
 

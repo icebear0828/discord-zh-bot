@@ -23,7 +23,8 @@ import {
   buildLoanView,
   buildSellButtPublicEmbed,
 } from '../ui/creditLoanMenuBuilder.js';
-import { createErrorEmbed, formatDurationZh, type AppContext } from '../ui/embeds.js';
+import type { AppContext } from '../core/context.js';
+import { createErrorEmbed, formatDurationZh } from '../ui/embeds.js';
 import {
   formatRatePercent,
   truncateText,

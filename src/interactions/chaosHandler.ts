@@ -11,12 +11,14 @@ import {
   buildNumberBombCard,
   buildRouletteCard,
 } from '../ui/chaosMenuBuilder.js';
-import { createErrorEmbed, createInfoEmbed, createSuccessEmbed, type AppContext } from '../ui/embeds.js';
+import type { AppContext } from '../core/context.js';
+import { createErrorEmbed, createInfoEmbed, createSuccessEmbed } from '../ui/embeds.js';
 import { truncateText } from '../ui/menuShared.js';
 import {
   editChannelMessage,
   isInteractionAdmin,
   parseIntInRange,
+  updatePublicCardFromModal,
 } from './menuHelpers.js';
 
 export function buildBombGuessModal(
@@ -315,23 +317,10 @@ export async function handleChaosModal(
       );
 
   const cardPayload = buildNumberBombCard(res.game, cfg.economy, res.payouts);
-  if (interaction.isFromMessage()) {
-    await interaction.update(cardPayload);
-    await interaction.followUp({
-      embeds: [personalEmbed],
-      flags: MessageFlags.Ephemeral,
-    });
-  } else {
-    await editChannelMessage(
-      interaction.client,
-      res.game.channelId,
-      res.game.messageId,
-      cardPayload,
-      interaction.guild,
-    );
-    await interaction.reply({
-      embeds: [personalEmbed],
-      flags: MessageFlags.Ephemeral,
-    });
-  }
+  await updatePublicCardFromModal(
+    interaction,
+    { channelId: res.game.channelId, messageId: res.game.messageId },
+    cardPayload,
+    personalEmbed,
+  );
 }

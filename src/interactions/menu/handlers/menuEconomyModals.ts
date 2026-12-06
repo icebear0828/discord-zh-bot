@@ -6,6 +6,7 @@ import {
 import { formatShopBuyError } from '../../../ui/menuShared.js';
 import {
   checkModuleDisabled,
+  deferModalForWrite,
   parsePositiveInt,
   respondFromModal,
   sendPublicBroadcast,
@@ -13,7 +14,6 @@ import {
 import { dispatchByAction, type ActionRouteTable } from '../subRouter.js';
 import { runBankTransferAction } from './economyBankRobButtons.js';
 import {
-  deferModalForWrite,
   editModalPage,
   parseDiceChoice,
   replyModalPage,

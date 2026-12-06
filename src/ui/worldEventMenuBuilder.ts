@@ -19,7 +19,8 @@ import {
   type BossRewardEntry,
   type PredictionSummary,
 } from '../services/worldEventService.js';
-import { COLORS, renderProgressBar, type AppContext } from './embeds.js';
+import type { AppContext } from '../core/context.js';
+import { COLORS, renderProgressBar } from './embeds.js';
 import {
   buttonRow,
   makeButton,

@@ -2,6 +2,7 @@ import type { Client } from 'discord.js';
 import { MONITOR_RETENTION_MS } from '../../config/economyConstants.js';
 import { buildGiveawayMessage } from '../../commands/giveaways/giveaway.js';
 import type { AppContext } from '../../core/context.js';
+import { fetchSendableChannel } from '../../interactions/menuHelpers.js';
 import { sendLevelUpNotice, syncLevelRewardRoles } from './levelUpNotifier.js';
 
 export function runVoiceXpTick(readyClient: Client, ctx: AppContext): void {
@@ -46,11 +47,12 @@ export async function runGiveawayTick(readyClient: Client, ctx: AppContext): Pro
         if (!finalized) continue;
 
         const guild = readyClient.guilds.cache.get(finalized.guildId);
-        const ch =
-          guild?.channels.cache.get(finalized.channelId) ??
-          (await guild?.channels.fetch(finalized.channelId).catch(() => null)) ??
-          (await readyClient.channels.fetch(finalized.channelId).catch(() => null));
-        if (!ch || !ch.isSendable()) continue;
+        const ch = await fetchSendableChannel(
+          guild ?? readyClient,
+          finalized.channelId,
+          guild ? readyClient : null,
+        );
+        if (!ch) continue;
 
         const entryCount = ctx.services.giveaway.countEntries(finalized.id);
         const msg = await ch.messages.fetch(finalized.messageId).catch(() => null);
@@ -74,7 +76,7 @@ export async function runGiveawayTick(readyClient: Client, ctx: AppContext): Pro
 
 export function runMonitorPruneTick(ctx: AppContext, nowMs = Date.now()): number {
   try {
-    return ctx.repos.monitor?.pruneOlderThan(nowMs - MONITOR_RETENTION_MS) ?? 0;
+    return ctx.repos.monitor.pruneOlderThan(nowMs - MONITOR_RETENTION_MS);
   } catch (err) {
     console.error('[timer:monitor_prune]', err);
     return 0;

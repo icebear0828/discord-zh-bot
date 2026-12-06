@@ -25,7 +25,12 @@ import {
   buildImageBatchProgressMessage,
   buildImageBatchResultMessages,
 } from '../../ui/imageMenuBuilder.js';
-import { parseIntInRange, parseNumberInRange, parsePositiveInt } from '../menuHelpers.js';
+import {
+  parseIntInRange,
+  parseNumberInRange,
+  parsePositiveInt,
+  readOptionalModalField,
+} from '../menuHelpers.js';
 
 export interface ImageBatchReplyTarget {
   editReply(options: InteractionEditReplyOptions): Promise<unknown>;
@@ -144,14 +149,6 @@ export function resolveEffectiveUserDefaults(
     spoiler: Boolean(imgCfg.forceSpoiler || prefs?.spoiler),
     ephemeral: Boolean(prefs?.ephemeral),
   };
-}
-
-export function readOptionalModalField(interaction: ModalSubmitInteraction, fieldId: string): string {
-  try {
-    return interaction.fields.getTextInputValue(fieldId);
-  } catch {
-    return '';
-  }
 }
 
 export function parseModalStepsAndScale(

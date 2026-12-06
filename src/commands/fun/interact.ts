@@ -5,12 +5,8 @@ import {
   type ChatInputCommandInteraction,
 } from 'discord.js';
 import type { InteractionAction } from '../../services/funService.js';
-import {
-  COLORS,
-  createErrorEmbed,
-  type AppContext,
-  type CommandDefinition,
-} from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { COLORS, createErrorEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import { requireGuildMember, requireModuleEnabled } from '../guards.js';
 

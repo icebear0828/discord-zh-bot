@@ -6,12 +6,8 @@ import {
   type ChatInputCommandInteraction,
 } from 'discord.js';
 import { renderTemplate } from '../../services/welcomeService.js';
-import {
-  COLORS,
-  createSuccessEmbed,
-  type AppContext,
-  type CommandDefinition,
-} from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { COLORS, createSuccessEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import { requireBotAdmin } from '../guards.js';
 

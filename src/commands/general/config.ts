@@ -4,14 +4,14 @@ import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from 'discord.js';
-import type { ModuleKey } from '../../config/defaults.js';
 import {
-  createErrorEmbed,
-  createInfoEmbed,
-  createSuccessEmbed,
-  type AppContext,
-  type CommandDefinition,
-} from '../../ui/embeds.js';
+  MODULE_LABEL_MAP,
+  MODULE_META,
+  MODULE_SLASH_CHOICES,
+  type ModuleKey,
+} from '../../config/defaults.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { createErrorEmbed, createInfoEmbed, createSuccessEmbed } from '../../ui/embeds.js';
 import { SUPER_ADMIN_DENIED_FEEDBACK } from '../../interactions/menuHelpers.js';
 import { applyZh } from '../../ui/localization.js';
 import { checkMemberIsSuperAdmin, requireBotAdmin } from '../guards.js';
@@ -24,42 +24,6 @@ const SUPER_ADMIN_SUBCOMMANDS = new Set([
   'add-admin-role',
   'remove-admin-role',
 ]);
-
-const MODULE_LABELS: Record<ModuleKey, string> = {
-  leveling: '等级与热度',
-  economy: '经济系统',
-  fun: '娱乐互动',
-  welcome: '欢迎与离开',
-  tickets: '工单系统',
-  giveaways: '抽奖系统',
-  invites: '邀请追踪',
-  rolePanels: '自助身份组',
-  socialGames: '整蛊与博弈',
-  worldEvents: '吃瓜与世界事件',
-  petsAndCp: '关系与宠物',
-  ai: 'AI 对话',
-  imageGen: 'AI 绘图',
-  creditLoan: '征信与借贷',
-  rpg: '奇幻RPG地牢',
-};
-
-const MODULE_CHOICES: ReadonlyArray<{ name: string; value: ModuleKey }> = [
-  { name: '等级与热度 (leveling)', value: 'leveling' },
-  { name: '经济系统 (economy)', value: 'economy' },
-  { name: '娱乐互动 (fun)', value: 'fun' },
-  { name: '欢迎与离开 (welcome)', value: 'welcome' },
-  { name: '工单系统 (tickets)', value: 'tickets' },
-  { name: '抽奖系统 (giveaways)', value: 'giveaways' },
-  { name: '邀请追踪 (invites)', value: 'invites' },
-  { name: '自助身份组 (rolePanels)', value: 'rolePanels' },
-  { name: '整蛊与博弈 (socialGames)', value: 'socialGames' },
-  { name: '吃瓜与世界事件 (worldEvents)', value: 'worldEvents' },
-  { name: '关系与宠物 (petsAndCp)', value: 'petsAndCp' },
-  { name: 'AI 对话 (ai)', value: 'ai' },
-  { name: 'AI 绘图 (imageGen)', value: 'imageGen' },
-  { name: '征信与借贷 (creditLoan)', value: 'creditLoan' },
-  { name: '奇幻RPG地牢 (rpg)', value: 'rpg' },
-];
 
 export const configCommand: CommandDefinition = {
   name: 'config',
@@ -85,7 +49,7 @@ export const configCommand: CommandDefinition = {
                   .setName('module')
                   .setDescription('功能模块')
                   .setRequired(true)
-                  .addChoices(...MODULE_CHOICES),
+                  .addChoices(...MODULE_SLASH_CHOICES),
                 '模块',
                 '选择要开关的功能模块',
               ),
@@ -325,8 +289,8 @@ export const configCommand: CommandDefinition = {
     const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
 
     if (sub === 'view') {
-      const moduleStatus = (Object.keys(MODULE_LABELS) as ModuleKey[])
-        .map((key) => `${cfg.modules[key] ? '✅' : '⛔'} **${MODULE_LABELS[key]}**`)
+      const moduleStatus = MODULE_META
+        .map((m) => `${cfg.modules[m.key] ? '✅' : '⛔'} **${m.label}**`)
         .join('\n');
 
       const adminRolesText =
@@ -387,7 +351,7 @@ export const configCommand: CommandDefinition = {
         embeds: [
           createSuccessEmbed(
             '✅ 模块状态已更新',
-            `已将 **${MODULE_LABELS[moduleKey]}** 设置为：**${enabled ? '开启' : '关闭'}**。`,
+            `已将 **${MODULE_LABEL_MAP[moduleKey]}** 设置为：**${enabled ? '开启' : '关闭'}**。`,
           ),
         ],
         flags: MessageFlags.Ephemeral,

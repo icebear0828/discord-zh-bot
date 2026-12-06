@@ -4,7 +4,8 @@ import {
   type StringSelectMenuInteraction,
 } from 'discord.js';
 import { computeRoleDiff } from '../services/rolePanelService.js';
-import { createErrorEmbed, createSuccessEmbed, type AppContext } from '../ui/embeds.js';
+import type { AppContext } from '../core/context.js';
+import { createErrorEmbed, createSuccessEmbed } from '../ui/embeds.js';
 
 async function applyRolePanelDiff(
   interaction: ButtonInteraction | StringSelectMenuInteraction,

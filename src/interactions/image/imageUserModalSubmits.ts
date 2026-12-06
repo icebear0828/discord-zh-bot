@@ -18,6 +18,7 @@ import {
   parseNonNegativeInt,
   parseNumberInRange,
   parsePositiveInt,
+  readOptionalModalField,
   resolveActor,
   respondFromModal,
 } from '../menuHelpers.js';
@@ -27,7 +28,6 @@ import {
   parseModalStrengthAndNoise,
   parseOptionalBatchCount,
   pickMessageInitAttachment,
-  readOptionalModalField,
   resolveEffectiveUserDefaults,
 } from './imageBatchReplyRunner.js';
 

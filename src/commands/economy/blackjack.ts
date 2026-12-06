@@ -13,18 +13,14 @@ import {
   formatHand,
   type BlackjackGame,
 } from '../../services/blackjackService.js';
-import {
-  COLORS,
-  createErrorEmbed,
-  type AppContext,
-  type CommandDefinition,
-} from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { sendPublicBroadcast } from '../../interactions/menuHelpers.js';
+import { COLORS, createErrorEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import {
   buildBlackjackPublicReportEmbed,
   formatBlackjackDealerHand,
   formatSoloBetError,
-  sendChannelPublicNotice,
 } from '../../ui/soloFormatters.js';
 import { requireGuildMember, requireModuleEnabled } from '../guards.js';
 
@@ -187,7 +183,7 @@ export const blackjackCommand: CommandDefinition = {
         game: res.game,
         cfg,
       });
-      await sendChannelPublicNotice(interaction, { embeds: [reportEmbed] });
+      await sendPublicBroadcast(interaction, { embeds: [reportEmbed] });
     }
   },
 };

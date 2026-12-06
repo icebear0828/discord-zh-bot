@@ -9,12 +9,9 @@ import {
   parseLeaderboardType,
 } from '../commands/leveling/leaderboard.js';
 import type { LeaderboardType } from '../services/levelingService.js';
-import {
-  createErrorEmbed,
-  createSuccessEmbed,
-  type AppContext,
-} from '../ui/embeds.js';
-import { sendChannelPublicNotice } from '../ui/soloFormatters.js';
+import type { AppContext } from '../core/context.js';
+import { createErrorEmbed, createSuccessEmbed } from '../ui/embeds.js';
+import { sendPublicBroadcast } from './menuHelpers.js';
 
 function parsePage(raw: string | undefined): number {
   const num = Number(raw ?? '1');
@@ -86,7 +83,7 @@ export async function handleLeaderboardButton(
     const publicMsg = buildLeaderboardMessage(ctx, interaction.guildId, type, page, undefined, {
       includeComponents: false,
     });
-    const sent = await sendChannelPublicNotice(interaction, {
+    const { sent } = await sendPublicBroadcast(interaction, {
       content: `📢 <@${interaction.user.id}> 分享了本服排行榜：`,
       embeds: publicMsg.embeds,
       allowedMentions: { parse: [] },

@@ -11,13 +11,12 @@ import {
 } from 'discord.js';
 import type { GiveawayRecord } from '../../db/repositories/giveawayRepo.js';
 import { parseDurationMs } from '../../services/giveawayService.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
 import {
   COLORS,
   createErrorEmbed,
   createInfoEmbed,
   createSuccessEmbed,
-  type AppContext,
-  type CommandDefinition,
 } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import { requireBotAdmin, requireModuleEnabled } from '../guards.js';

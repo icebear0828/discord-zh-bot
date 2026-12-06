@@ -1,6 +1,5 @@
 import type { Guild } from 'discord.js';
 import type { AppContext } from '../../core/context.js';
-import { getDuelArenaService } from '../../services/duelArenaService.js';
 import { formatDurationZh } from '../../ui/embeds.js';
 
 export interface WinnerRenameExecutionResult {
@@ -23,7 +22,7 @@ export async function applyWinnerNicknameRename(input: {
   nowMs?: number;
 }): Promise<WinnerRenameExecutionResult> {
   const nowMs = input.nowMs ?? Date.now();
-  const arena = getDuelArenaService(input.ctx);
+  const arena = input.ctx.services.duelArena;
   const validation = arena.validateWinnerRename(
     input.guildId,
     input.winnerId,

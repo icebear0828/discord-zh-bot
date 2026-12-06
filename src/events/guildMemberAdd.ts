@@ -1,6 +1,8 @@
 import { EmbedBuilder, Events, type Client } from 'discord.js';
+import { fetchSendableChannel } from '../interactions/menuHelpers.js';
 import { renderTemplate } from '../services/welcomeService.js';
-import { COLORS, type AppContext } from '../ui/embeds.js';
+import type { AppContext } from '../core/context.js';
+import { COLORS } from '../ui/embeds.js';
 import { truncateText } from '../ui/menuShared.js';
 
 export function registerGuildMemberAddEvent(client: Client, ctx: AppContext): void {
@@ -45,10 +47,8 @@ export function registerGuildMemberAddEvent(client: Client, ctx: AppContext): vo
       return;
     }
 
-    const ch =
-      member.guild.channels.cache.get(cfg.welcome.welcomeChannelId) ??
-      (await member.guild.channels.fetch(cfg.welcome.welcomeChannelId).catch(() => null));
-    if (!ch || !ch.isSendable()) return;
+    const ch = await fetchSendableChannel(member.guild, cfg.welcome.welcomeChannelId);
+    if (!ch) return;
 
     const body = renderTemplate(cfg.welcome.welcomeTemplate, {
       user: `<@${member.id}>`,

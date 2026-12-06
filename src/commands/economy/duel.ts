@@ -3,20 +3,13 @@ import { MAX_COIN_AMOUNT } from '../../config/economyConstants.js';
 import {
   applyWinnerNicknameRename,
 } from '../../interactions/duelArenaHandler.js';
-import {
-  getDuelArenaService,
-  MAX_CUSTOM_WAGER_LEN,
-} from '../../services/duelArenaService.js';
+import { MAX_CUSTOM_WAGER_LEN } from '../../services/duelArenaService.js';
 import {
   buildRouletteDuelCard,
   buildRpsDuelCard,
 } from '../../ui/duelArenaBuilder.js';
-import {
-  createErrorEmbed,
-  createSuccessEmbed,
-  type AppContext,
-  type CommandDefinition,
-} from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { createErrorEmbed, createSuccessEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import { buildDuelMessage } from '../../ui/menuBuilder.js';
 import { requireGuildMember, requireModuleEnabled } from '../guards.js';
@@ -339,7 +332,7 @@ export const duelCommand: CommandDefinition = {
     }
 
     if (!(await requireModuleEnabled(interaction, ctx, 'socialGames', '整蛊与博弈'))) return;
-    const arena = getDuelArenaService(ctx);
+    const arena = ctx.services.duelArena;
 
     if (sub === 'rps') {
       const renameHours = interaction.options.getInteger('rename_hours') ?? 24;

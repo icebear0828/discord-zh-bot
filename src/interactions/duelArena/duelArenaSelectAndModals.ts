@@ -6,7 +6,6 @@ import {
 import { MAX_COIN_AMOUNT } from '../../config/economyConstants.js';
 import type { AppContext } from '../../core/context.js';
 import {
-  getDuelArenaService,
   MAX_CUSTOM_WAGER_LEN,
   VALID_RENAME_HOURS,
   VALID_TIMEOUT_MINUTES,
@@ -20,6 +19,7 @@ import { createErrorEmbed, createSuccessEmbed } from '../../ui/embeds.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import {
   checkModuleDisabled,
+  deferModalForWrite,
   parseIntInRange,
   parseNonNegativeInt,
   resolveActor,
@@ -39,7 +39,7 @@ export async function handleDuelArenaStringSelect(
   const targetId = interaction.values[0];
   if (!targetId) return;
 
-  const arena = getDuelArenaService(ctx);
+  const arena = ctx.services.duelArena;
   const lock = arena.getActiveNicknameLock(interaction.guildId, targetId);
   if (!lock || lock.winnerId !== interaction.user.id) {
     await interaction.reply({
@@ -137,7 +137,7 @@ export async function handleDuelArenaModal(
   }
 
   const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
-  const arena = getDuelArenaService(ctx);
+  const arena = ctx.services.duelArena;
 
   if (modalType === 'rps') {
     const renameHours = parseIntInRange(interaction.fields.getTextInputValue('renameHours'), 1, 24);
@@ -179,11 +179,7 @@ export async function handleDuelArenaModal(
       }
     }
 
-    if (interaction.isFromMessage()) {
-      await interaction.deferUpdate();
-    } else {
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    }
+    await deferModalForWrite(interaction);
 
     const res = arena.createRpsDuel({
       guildId,
@@ -346,11 +342,7 @@ export async function handleDuelArenaModal(
       }
     }
 
-    if (interaction.isFromMessage()) {
-      await interaction.deferUpdate();
-    } else {
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    }
+    await deferModalForWrite(interaction);
 
     const res = arena.createRouletteDuel({
       guildId,

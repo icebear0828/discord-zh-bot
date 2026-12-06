@@ -1,11 +1,10 @@
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
 import {
   createErrorEmbed,
   createInfoEmbed,
   createSuccessEmbed,
   formatDurationZh,
-  type AppContext,
-  type CommandDefinition,
 } from '../../ui/embeds.js';
 import { formatInventoryTypeLabel } from '../../ui/menuShared.js';
 import { applyZh } from '../../ui/localization.js';

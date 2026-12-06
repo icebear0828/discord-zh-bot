@@ -8,7 +8,8 @@ import {
 } from 'discord.js';
 import { getBuildInfo } from '../config/buildInfo.js';
 import { MonitorRepo, type InteractionLogEntry } from '../db/repositories/monitorRepo.js';
-import { COLORS, formatDurationZh, type AppContext } from './embeds.js';
+import type { AppContext } from '../core/context.js';
+import { COLORS, formatDurationZh } from './embeds.js';
 import {
   buttonRow,
   formatShopItemTag,

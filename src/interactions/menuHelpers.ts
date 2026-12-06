@@ -6,22 +6,29 @@ import {
   TextInputBuilder,
   TextInputStyle,
   type ButtonInteraction,
+  type Channel,
   type ChannelSelectMenuInteraction,
+  type ChatInputCommandInteraction,
   type Client,
+  type EmbedBuilder,
   type Guild,
   type GuildMember,
   type MessageCreateOptions,
   type MessageEditOptions,
   type ModalSubmitInteraction,
   type RoleSelectMenuInteraction,
+  type SendableChannels,
   type StringSelectMenuInteraction,
   type UserSelectMenuInteraction,
 } from 'discord.js';
-import type { GuildConfig } from '../config/defaults.js';
+import {
+  MODULE_LABEL_MAP,
+  type GuildConfig,
+  type ModuleKey,
+} from '../config/defaults.js';
 import type { GuildConfigRepo } from '../db/repositories/guildConfigRepo.js';
-import type { ModuleKey } from '../config/defaults.js';
-import { checkMemberIsBotAdmin } from '../commands/guards.js';
-import type { AppContext } from '../ui/embeds.js';
+import { isMemberBotAdmin } from '../services/permissionService.js';
+import type { AppContext } from '../core/context.js';
 import { truncateText, type BuiltMenuMessage, type MenuActor, type MenuFeedback } from '../ui/menuShared.js';
 import { buildRobTargetHints } from '../ui/soloFormatters.js';
 
@@ -32,6 +39,8 @@ export type MenuSupportedInteraction =
   | StringSelectMenuInteraction
   | UserSelectMenuInteraction
   | ModalSubmitInteraction;
+
+export type ActorSupportedInteraction = ChatInputCommandInteraction | MenuSupportedInteraction;
 
 export const ADMIN_DENIED_FEEDBACK: MenuFeedback = {
   type: 'error',
@@ -54,7 +63,7 @@ function hasSuperAdminPerms(
 }
 
 export function isGuildSuperAdmin(
-  interaction: MenuSupportedInteraction,
+  interaction: ActorSupportedInteraction,
   _ctx?: AppContext,
   _guildId?: string,
 ): boolean {
@@ -65,17 +74,19 @@ export function isGuildSuperAdmin(
 }
 
 export function getActor(
-  interaction: MenuSupportedInteraction,
+  interaction: ActorSupportedInteraction,
   ctx: AppContext,
   guildId: string,
 ): MenuActor {
   const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
   const isSuperAdmin = isGuildSuperAdmin(interaction, ctx, guildId);
   const isAdmin = interaction.inCachedGuild()
-    ? checkMemberIsBotAdmin(interaction.member, cfg)
+    ? isMemberBotAdmin(interaction.member, cfg)
     : isSuperAdmin || cfg.adminUserIds.includes(interaction.user.id);
   const roleIds = interaction.inCachedGuild()
-    ? [...interaction.member.roles.cache.keys()]
+    ? interaction.member.roles?.cache
+      ? [...interaction.member.roles.cache.keys()]
+      : []
     : undefined;
   const hints = buildRobTargetHints(
     interaction.user,
@@ -93,7 +104,7 @@ export function getActor(
 }
 
 export async function resolveActor(
-  interaction: MenuSupportedInteraction,
+  interaction: ActorSupportedInteraction,
   ctx: AppContext,
   guildId: string,
 ): Promise<MenuActor> {
@@ -111,7 +122,7 @@ export async function resolveActor(
 
   if (fetchedMember) {
     const isSuperAdmin = hasSuperAdminPerms(fetchedMember.permissions);
-    const isAdmin = checkMemberIsBotAdmin(fetchedMember, cfg);
+    const isAdmin = isMemberBotAdmin(fetchedMember, cfg);
     const roleIds = fetchedMember.roles?.cache
       ? [...fetchedMember.roles.cache.keys()]
       : undefined;
@@ -140,7 +151,7 @@ export async function resolveActor(
 }
 
 export function isInteractionAdmin(
-  interaction: MenuSupportedInteraction,
+  interaction: ActorSupportedInteraction,
   ctx: AppContext,
   guildId: string,
 ): boolean {
@@ -230,13 +241,60 @@ export function checkModuleDisabled(
   ctx: AppContext,
   guildId: string,
   key: ModuleKey,
-  displayName: string,
+  customLabel?: string,
 ): string | null {
   const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
   if (!cfg.modules[key]) {
+    const displayName = customLabel ?? MODULE_LABEL_MAP[key];
     return `当前服务器已关闭「${displayName}」模块，请联系管理员通过 \`/菜单\` → 管理后台开启。`;
   }
   return null;
+}
+
+export function readOptionalModalField(
+  interaction: ModalSubmitInteraction,
+  customId: string,
+): string {
+  try {
+    return interaction.fields.getTextInputValue(customId).trim();
+  } catch {
+    return '';
+  }
+}
+
+export async function deferModalForWrite(interaction: ModalSubmitInteraction): Promise<void> {
+  if (interaction.isFromMessage()) {
+    await interaction.deferUpdate();
+  } else {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  }
+}
+
+export async function updatePublicCardFromModal(
+  interaction: ModalSubmitInteraction,
+  target: { channelId: string; messageId: string | null },
+  cardPayload: MessageEditOptions,
+  personalEmbed: EmbedBuilder,
+): Promise<void> {
+  if (interaction.isFromMessage()) {
+    await interaction.update(cardPayload);
+    await interaction.followUp({
+      embeds: [personalEmbed],
+      flags: MessageFlags.Ephemeral,
+    });
+  } else {
+    await editChannelMessage(
+      interaction.client,
+      target.channelId,
+      target.messageId,
+      cardPayload,
+      interaction.guild,
+    );
+    await interaction.reply({
+      embeds: [personalEmbed],
+      flags: MessageFlags.Ephemeral,
+    });
+  }
 }
 
 export async function respondFromModal(
@@ -275,7 +333,7 @@ export async function safeEditOrFollowUp(
 }
 
 export async function sendPublicBroadcast(
-  interaction: MenuSupportedInteraction,
+  interaction: ActorSupportedInteraction,
   payload: MessageCreateOptions,
 ): Promise<{ sent: boolean; messageId: string | null }> {
   const safePayload: MessageCreateOptions = {
@@ -284,18 +342,14 @@ export async function sendPublicBroadcast(
   };
   try {
     const direct = interaction.channel;
-    if (direct && direct.isSendable()) {
+    if (direct && typeof direct.isSendable === 'function' && direct.isSendable()) {
       const m = await direct.send(safePayload);
-      return { sent: true, messageId: m.id };
+      return { sent: true, messageId: m?.id ?? null };
     }
-    if (interaction.channelId && interaction.client?.channels) {
-      const fetched = await interaction.client.channels
-        .fetch(interaction.channelId)
-        .catch(() => null);
-      if (fetched && fetched.isSendable()) {
-        const m = await fetched.send(safePayload);
-        return { sent: true, messageId: m.id };
-      }
+    const fetched = await fetchSendableChannel(interaction.client, interaction.channelId);
+    if (fetched) {
+      const m = await fetched.send(safePayload);
+      return { sent: true, messageId: m?.id ?? null };
     }
     return { sent: false, messageId: null };
   } catch (err) {
@@ -342,6 +396,44 @@ export function resolveGameChatChannelId(
   return null;
 }
 
+async function resolveChannelFromSources(
+  sources: ReadonlyArray<Client | Guild>,
+  channelId: string,
+): Promise<Channel | null> {
+  for (const src of sources) {
+    const cached = src.channels?.cache?.get(channelId);
+    if (cached) {
+      return cached;
+    }
+  }
+  for (const src of sources) {
+    if (typeof src.channels?.fetch !== 'function') continue;
+    const fetched = await src.channels.fetch(channelId).catch(() => null);
+    if (fetched) {
+      return fetched;
+    }
+  }
+  return null;
+}
+
+export async function fetchSendableChannel(
+  clientOrGuild: Client | Guild | null | undefined,
+  channelId: string | null | undefined,
+  fallback?: Client | Guild | null,
+): Promise<SendableChannels | null> {
+  if (!channelId) return null;
+  const sources: Array<Client | Guild> = [];
+  if (clientOrGuild) sources.push(clientOrGuild);
+  if (fallback && fallback !== clientOrGuild) sources.push(fallback);
+  if (sources.length === 0) return null;
+
+  const ch = await resolveChannelFromSources(sources, channelId);
+  if (ch && typeof ch.isSendable === 'function' && ch.isSendable()) {
+    return ch;
+  }
+  return null;
+}
+
 export async function sendToChannel(
   client: Client,
   channelId: string,
@@ -349,12 +441,8 @@ export async function sendToChannel(
   guild?: Guild | null,
 ): Promise<string | null> {
   try {
-    const ch =
-      client.channels.cache.get(channelId) ??
-      guild?.channels.cache.get(channelId) ??
-      (await client.channels.fetch(channelId).catch(() => null)) ??
-      (guild ? await guild.channels.fetch(channelId).catch(() => null) : null);
-    if (ch && ch.isSendable()) {
+    const ch = await fetchSendableChannel(client, channelId, guild);
+    if (ch) {
       const m = await ch.send(payload);
       return m.id;
     }
@@ -373,12 +461,9 @@ export async function editChannelMessage(
 ): Promise<void> {
   if (!messageId) return;
   try {
-    const ch =
-      guild?.channels.cache.get(channelId) ??
-      client.channels.cache.get(channelId) ??
-      (await client.channels.fetch(channelId).catch(() => null)) ??
-      (guild ? await guild.channels.fetch(channelId).catch(() => null) : null);
-    if (!ch || !ch.isTextBased()) return;
+    const sources: Array<Client | Guild> = guild ? [guild, client] : [client];
+    const ch = await resolveChannelFromSources(sources, channelId);
+    if (!ch || typeof ch.isTextBased !== 'function' || !ch.isTextBased()) return;
     const msg = await ch.messages.fetch(messageId).catch(() => null);
     if (msg) {
       await msg.edit(payload).catch(() => undefined);

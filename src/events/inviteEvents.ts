@@ -1,5 +1,5 @@
 import { Events, type Client } from 'discord.js';
-import type { AppContext } from '../ui/embeds.js';
+import type { AppContext } from '../core/context.js';
 
 export function registerInviteEvents(client: Client, ctx: AppContext): void {
   client.on(Events.InviteCreate, (invite) => {

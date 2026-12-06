@@ -5,12 +5,9 @@ import {
   type ChatInputCommandInteraction,
 } from 'discord.js';
 import { buildSellButtPublicEmbed } from '../../ui/creditLoanMenuBuilder.js';
-import {
-  createErrorEmbed,
-  formatDurationZh,
-  type AppContext,
-  type CommandDefinition,
-} from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { getActor } from '../../interactions/menuHelpers.js';
+import { createErrorEmbed, formatDurationZh } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import { buttonRow, makeButton } from '../../ui/menuShared.js';
 import { requireGuildMember, requireModuleEnabled } from '../guards.js';
@@ -61,11 +58,7 @@ export const hustleCommand: CommandDefinition = {
 
     const embed = buildSellButtPublicEmbed(
       res,
-      {
-        id: interaction.user.id,
-        displayName: interaction.user.displayName,
-        avatarUrl: interaction.user.displayAvatarURL(),
-      },
+      getActor(interaction, ctx, guildCtx.guildId),
       cfg.economy.currencyName,
       cfg.economy.currencyEmoji,
       cfg.creditLoan.hustleCooldownSec,

@@ -1,6 +1,8 @@
 import { EmbedBuilder, Events, type Client } from 'discord.js';
+import { fetchSendableChannel } from '../interactions/menuHelpers.js';
 import { renderTemplate } from '../services/welcomeService.js';
-import { COLORS, type AppContext } from '../ui/embeds.js';
+import type { AppContext } from '../core/context.js';
+import { COLORS } from '../ui/embeds.js';
 import { truncateText } from '../ui/menuShared.js';
 
 export function registerGuildMemberRemoveEvent(client: Client, ctx: AppContext): void {
@@ -12,10 +14,8 @@ export function registerGuildMemberRemoveEvent(client: Client, ctx: AppContext):
       return;
     }
 
-    const ch =
-      member.guild.channels.cache.get(cfg.welcome.leaveChannelId) ??
-      (await member.guild.channels.fetch(cfg.welcome.leaveChannelId).catch(() => null));
-    if (!ch || !ch.isSendable()) return;
+    const ch = await fetchSendableChannel(member.guild, cfg.welcome.leaveChannelId);
+    if (!ch) return;
 
     const username = member.user?.username ?? '未知成员';
     const body = renderTemplate(cfg.welcome.leaveTemplate, {

@@ -18,7 +18,8 @@ import {
   PROP_KEYS,
   type BombPayout,
 } from '../services/chaosService.js';
-import { COLORS, formatDurationZh, type AppContext } from './embeds.js';
+import type { AppContext } from '../core/context.js';
+import { COLORS, formatDurationZh } from './embeds.js';
 import {
   buttonRow,
   makeButton,

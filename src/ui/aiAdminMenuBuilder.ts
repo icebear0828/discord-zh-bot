@@ -22,7 +22,8 @@ import {
   MAX_AI_USER_PROFILES,
 } from '../services/aiProfiles.js';
 import { MAX_AI_REGEX_RULES, type AiRegexRuleScope } from '../services/aiRegex.js';
-import { COLORS, type AppContext } from './embeds.js';
+import type { AppContext } from '../core/context.js';
+import { COLORS } from './embeds.js';
 import {
   buttonRow,
   makeButton,

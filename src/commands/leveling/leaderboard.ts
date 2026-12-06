@@ -11,7 +11,8 @@ import {
 import type { ModuleKey } from '../../config/defaults.js';
 import type { LeaderboardType } from '../../services/levelingService.js';
 import { getRpgRealmInfo } from '../../services/rpgService.js';
-import { COLORS, type AppContext, type CommandDefinition } from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { COLORS } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import { requireGuildMember, requireModuleEnabled } from '../guards.js';
 

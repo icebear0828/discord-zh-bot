@@ -21,28 +21,30 @@ All menu and component handlers (`menuHandler.ts`, `gamesMenuHandler.ts`, `confi
 
 | Category | Exported Symbols | Purpose |
 |---|---|---|
-| Types & feedback | `MenuSupportedInteraction`, `ADMIN_DENIED_FEEDBACK`, `SUPER_ADMIN_DENIED_FEEDBACK` | Shared interaction union and standard permission-denied banners |
-| Actor & auth | `isGuildSuperAdmin`, `getActor`, `resolveActor`, `isInteractionAdmin` | Resolve actor metadata, Bot admin status, and Guild super-admin status (`resolveActor` fetches uncached members safely) |
+| Types & feedback | `MenuSupportedInteraction`, `ActorSupportedInteraction`, `ADMIN_DENIED_FEEDBACK`, `SUPER_ADMIN_DENIED_FEEDBACK` | Shared interaction unions and standard permission-denied banners |
+| Actor & auth | `isGuildSuperAdmin`, `getActor`, `resolveActor`, `isInteractionAdmin` | Resolve actor metadata (supports both slash and component interactions), Bot admin status, and Guild super-admin status (`resolveActor` fetches uncached members safely) |
 | Error inspection | `extractDiscordErrorCode`, `isTokenOrMessageExpiredError` | Normalize Discord API error codes and detect `10008` / `50027` token/message expiry |
 | Input parsers | `parsePositiveInt`, `parseNonNegativeInt`, `parseIntInRange`, `parseNumberInRange` | Strict numeric validation returning `number \| null` with `Number.isSafeInteger` / `Number.isFinite` checks |
-| Modal & module guards | `prefilledField`, `checkModuleDisabled` | Build `TextInputBuilder` rows with `truncateText(label, 45)`; check `cfg.modules[key]` |
+| Modal & module guards | `prefilledField`, `readOptionalModalField`, `deferModalForWrite`, `updatePublicCardFromModal`, `checkModuleDisabled` | Build `TextInputBuilder` rows with `truncateText(label, 45)`, safely read optional modal fields, defer/respond to modal submits, and check `cfg.modules[key]` (defaulting label from `MODULE_LABEL_MAP`) |
 | Response degradation | `respondFromModal`, `safeEditOrFollowUp` | Gracefully fall back to Ephemeral `reply`/`followUp` when original message or 15m webhook token expires |
-| Channel messaging | `sendPublicBroadcast`, `sendToChannel`, `editChannelMessage` | Send broadcasts with default `allowedMentions: { parse: [] }` and safe channel/message fetch |
+| Channel messaging | `fetchSendableChannel`, `resolveGameChatChannelId`, `sendPublicBroadcast`, `sendToChannel`, `editChannelMessage` | Unified cache-then-fetch sendable channel resolution, `#游戏聊天` locking, and broadcasts with default `allowedMentions: { parse: [] }` |
 
 ## 3. Command Guards & Permissions (`src/commands/guards.ts`, `src/services/permissionService.ts`)
 
 | Module | Exported Symbols | Purpose |
 |---|---|---|
-| `src/commands/guards.ts` | `checkMemberIsBotAdmin`, `requireGuildMember`, `requireModuleEnabled`, `requireBotAdmin` | Standard slash-command guild check, module toggle gate, and Bot admin gate (replies Ephemeral on denial) |
-| `src/services/permissionService.ts` | `isBotAdmin` | Pure permission check combining `Administrator`, `ManageGuild`, `adminRoleIds`, and `adminUserIds` |
+| `src/commands/guards.ts` | `checkMemberIsSuperAdmin`, `checkMemberIsBotAdmin`, `requireGuildMember`, `requireModuleEnabled`, `requireBotAdmin` | Standard slash-command guild check, module toggle gate (defaulting label from `MODULE_LABEL_MAP`), and Bot/Super admin gates (replies Ephemeral on denial) |
+| `src/services/permissionService.ts` | `isBotAdmin`, `isMemberBotAdmin`, `isModuleEnabled` | Pure permission checks combining `Administrator`, `ManageGuild`, `adminRoleIds`, and `adminUserIds` (`isMemberBotAdmin` accepts any `GuildMember`-like object safely) |
 
 ## 4. Shared Formatters & UI Utilities
 
 | Module | Exported Symbols | Purpose |
 |---|---|---|
-| `src/ui/soloFormatters.ts` | `EconomyDisplayConfig`, `truncateDescriptionLines`, `formatWorkResultEmbed`, `formatPocketRobError`, `formatBankRobError`, `formatPocketRobResultEmbed`, `formatBankRobResultEmbed`, `buildBlackjackPublicReportEmbed`, `formatSoloBetError`, `buildSlotsResultEmbed`, `buildSlotsHighlightEmbed`, `buildDiceResultEmbed`, `buildDiceHighlightEmbed`, `buildFortuneHighlightEmbed`, `ChannelBroadcastLikeInteraction`, `sendChannelPublicNotice` | Unified rendering for solo economy/gambling commands and `/菜单` views so both paths share identical copy, dynamic currency, 4096-safe line truncation, and highlight broadcasts |
+| `src/core/context.ts` | `AppContext`, `CommandDefinition` | Canonical application DI container and slash command contract (import directly from `core/context.js`, never `ui/embeds.js`) |
+| `src/config/defaults.ts` | `MODULE_META`, `MODULE_LABEL_MAP`, `MODULE_SLASH_CHOICES` | Single source of truth for the 15 module labels, emojis, and slash command choices |
+| `src/ui/soloFormatters.ts` | `EconomyDisplayConfig`, `truncateDescriptionLines`, `formatWorkResultEmbed`, `formatPocketRobError`, `formatBankRobError`, `formatPocketRobResultEmbed`, `formatBankRobResultEmbed`, `buildBlackjackPublicReportEmbed`, `formatSoloBetError`, `buildSlotsResultEmbed`, `buildSlotsHighlightEmbed`, `buildDiceResultEmbed`, `buildDiceHighlightEmbed`, `buildFortuneHighlightEmbed` | Unified rendering for solo economy/gambling commands and `/菜单` views so both paths share identical copy, dynamic currency, and 4096-safe line truncation |
 | `src/ui/menuShared.ts` | `MENU_SELECT_PAGE_SIZE` (`20`), `paginateSlice`, `truncateText`, `makeButton`, `buttonRow`, `resolveColor`, `withFeedback`, `formatRatePercent`, `formatShopItemTag`, `formatInventoryTypeLabel`, `formatShopBuyError` | Pagination (20 items/page), safe label/description truncation, button row builders, and shop formatting |
-| `src/ui/embeds.ts` | `AppContext`, `CommandDefinition`, `COLORS`, `renderProgressBar`, `formatDurationZh`, `createInfoEmbed`, `createSuccessEmbed`, `createErrorEmbed` | Core types, theme colors, Chinese duration formatting, and standard Embed constructors |
+| `src/ui/embeds.ts` | `COLORS`, `renderProgressBar`, `formatDurationZh`, `createInfoEmbed`, `createSuccessEmbed`, `createErrorEmbed` | Theme colors, Chinese duration formatting, and standard Embed constructors |
 | `src/ui/localization.ts` | `applyZh` | Attach `zh-CN` and `zh-TW` name/description localizations to `SlashCommandBuilder` and options |
 | `src/services/rolePanelService.ts` | `isValidDiscordEmoji`, `computeRoleDiff` | Validate custom (`<a?:name:id>`) and Unicode emojis before calling Discord API; compute single/multi role diffs |
 

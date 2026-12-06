@@ -1,7 +1,7 @@
 import { MessageFlags, type ButtonInteraction } from 'discord.js';
 import type { AppContext } from '../../core/context.js';
 import type { RpsMove } from '../../db/repositories/duelRepo.js';
-import { formatRpsMoveLabel, getDuelArenaService } from '../../services/duelArenaService.js';
+import { formatRpsMoveLabel } from '../../services/duelArenaService.js';
 import {
   buildRenameTargetModal,
   buildRouletteDuelCard,
@@ -22,7 +22,7 @@ export async function handleDuelArenaButton(
   const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
   const parts = interaction.customId.split(':');
   const category = parts[1];
-  const arena = getDuelArenaService(ctx);
+  const arena = ctx.services.duelArena;
 
   if (category === 'nick_btn') {
     const targetId = parts[2];

@@ -1,12 +1,11 @@
 import type Database from 'better-sqlite3';
-import type { AppContext } from '../core/context.js';
 import type { ChaosRepo } from '../db/repositories/chaosRepo.js';
-import {
+import type {
   DuelRepo,
-  type DuelRouletteRecord,
-  type NicknameLockRecord,
-  type RpsDuelRecord,
-  type RpsMove,
+  DuelRouletteRecord,
+  NicknameLockRecord,
+  RpsDuelRecord,
+  RpsMove,
 } from '../db/repositories/duelRepo.js';
 import type { ProfileRepo } from '../db/repositories/profileRepo.js';
 import type { CreditLoanService } from './creditLoanService.js';
@@ -310,18 +309,4 @@ export class DuelArenaService {
       return due;
     })();
   }
-}
-
-export function getDuelArenaService(ctx: AppContext): DuelArenaService {
-  if (ctx.services.duelArena) {
-    return ctx.services.duelArena;
-  }
-  const duelRepo = ctx.repos.duel ?? new DuelRepo(ctx.db);
-  return new DuelArenaService(
-    ctx.db,
-    ctx.repos.profile,
-    duelRepo,
-    ctx.repos.chaos,
-    ctx.services.creditLoan,
-  );
 }

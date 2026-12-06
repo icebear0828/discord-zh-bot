@@ -1,6 +1,7 @@
 import { MessageFlags, type ButtonInteraction } from 'discord.js';
 import type { EconomyConfig } from '../config/defaults.js';
-import { createErrorEmbed, createSuccessEmbed, type AppContext } from '../ui/embeds.js';
+import type { AppContext } from '../core/context.js';
+import { createErrorEmbed, createSuccessEmbed } from '../ui/embeds.js';
 import { buildDuelMessage, buildRedPacketMessage } from '../ui/menuBuilder.js';
 
 async function clearStaleDuelButtons(

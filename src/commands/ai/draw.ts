@@ -5,11 +5,8 @@ import {
   type SlashCommandOptionsOnlyBuilder,
 } from 'discord.js';
 import { executeAndReplyImageBatch } from '../../interactions/imageHandler.js';
-import {
-  createErrorEmbed,
-  type AppContext,
-  type CommandDefinition,
-} from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { createErrorEmbed } from '../../ui/embeds.js';
 import { buildUserImageMenuView } from '../../ui/imageMenuBuilder.js';
 import { applyZh } from '../../ui/localization.js';
 import type { MenuActor } from '../../ui/menuShared.js';

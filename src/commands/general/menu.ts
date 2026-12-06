@@ -1,8 +1,10 @@
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
-import { createErrorEmbed, createSuccessEmbed, type AppContext, type CommandDefinition } from '../../ui/embeds.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { getActor } from '../../interactions/menuHelpers.js';
+import { createErrorEmbed, createSuccessEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import { buildLobbyMessage, buildMenuMessage } from '../../ui/menuBuilder.js';
-import { checkMemberIsBotAdmin, requireBotAdmin, requireGuildMember } from '../guards.js';
+import { requireBotAdmin, requireGuildMember } from '../guards.js';
 
 export const menuCommand: CommandDefinition = {
   name: 'menu',
@@ -74,18 +76,10 @@ export const menuCommand: CommandDefinition = {
       return;
     }
 
-    const cfg = ctx.repos.guildConfig.getOrCreate(guildCtx.guildId);
-    const isAdmin = checkMemberIsBotAdmin(guildCtx.member, cfg);
-
     const msg = buildMenuMessage(
       ctx,
       guildCtx.guildId,
-      {
-        id: interaction.user.id,
-        displayName: interaction.user.displayName,
-        avatarUrl: interaction.user.displayAvatarURL(),
-        isAdmin,
-      },
+      getActor(interaction, ctx, guildCtx.guildId),
       { page: 'home' },
     );
 

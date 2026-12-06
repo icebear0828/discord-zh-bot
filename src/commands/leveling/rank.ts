@@ -7,13 +7,12 @@ import {
 import { parseCardColor } from '../../services/levelingService.js';
 import { getRpgRealmInfo } from '../../services/rpgService.js';
 import { PET_SPECIES_MAP } from '../../services/socialPetService.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
 import {
   COLORS,
   createErrorEmbed,
   formatDurationZh,
   renderProgressBar,
-  type AppContext,
-  type CommandDefinition,
 } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import { requireGuildMember, requireModuleEnabled } from '../guards.js';

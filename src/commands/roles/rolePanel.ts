@@ -12,13 +12,12 @@ import {
 } from 'discord.js';
 import type { RolePanel, RolePanelDisplayMode, RolePanelOption, RolePanelSelectionMode } from '../../db/repositories/rolePanelRepo.js';
 import { isValidDiscordEmoji } from '../../services/rolePanelService.js';
+import type { AppContext, CommandDefinition } from '../../core/context.js';
 import {
   COLORS,
   createErrorEmbed,
   createInfoEmbed,
   createSuccessEmbed,
-  type AppContext,
-  type CommandDefinition,
 } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import { requireBotAdmin, requireModuleEnabled } from '../guards.js';

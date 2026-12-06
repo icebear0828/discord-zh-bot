@@ -25,12 +25,8 @@ import {
   PET_SPECIES_MAP,
   xpNeededForPetLevel,
 } from '../services/socialPetService.js';
-import {
-  COLORS,
-  formatDurationZh,
-  renderProgressBar,
-  type AppContext,
-} from './embeds.js';
+import type { AppContext } from '../core/context.js';
+import { COLORS, formatDurationZh, renderProgressBar } from './embeds.js';
 import {
   buttonRow,
   makeButton,

@@ -1,7 +1,6 @@
-import {
-  MessageFlags,
-  type ButtonInteraction,
-  type ModalSubmitInteraction,
+import type {
+  ButtonInteraction,
+  ModalSubmitInteraction,
 } from 'discord.js';
 import { buildRolePanelMessage } from '../../commands/roles/rolePanel.js';
 import type { AppContext } from '../../core/context.js';
@@ -11,6 +10,7 @@ import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import type { MenuActor } from '../../ui/menuShared.js';
 import {
   ADMIN_DENIED_FEEDBACK,
+  deferModalForWrite,
   editChannelMessage,
   parsePositiveInt,
   respondFromModal,
@@ -401,11 +401,7 @@ export async function handleRolePanelModalSubmit(
     existingPanel?.panel.channelId && existingPanel.panel.messageId,
   );
   if (shouldSyncChannel) {
-    if (interaction.isFromMessage()) {
-      await interaction.deferUpdate();
-    } else {
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    }
+    await deferModalForWrite(interaction);
   }
 
   const res = ctx.services.rolePanel.addOption(guildId, panelId, {
