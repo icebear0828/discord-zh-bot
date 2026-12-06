@@ -13,6 +13,7 @@ import {
   type PresetPack,
 } from '../../src/services/aiPackStore.js';
 import { stripCotBlocks } from '../../src/services/aiCompiler.js';
+import { buildTurnPromptBundle } from '../../src/services/ai/aiSystemPromptBuilder.js';
 import { AiService } from '../../src/services/aiService.js';
 import { LlmClient } from '../../src/services/llmClient.js';
 
@@ -429,6 +430,198 @@ describe('AI Breaklimit Compilation Engine, Default Preset Structure & Channel O
     const bindingAfterDiskHotEdit = aiService.resolveEffectiveBinding('g_prod');
     expect(bindingAfterDiskHotEdit.card.id).toBe('beauty');
     expect(bindingAfterDiskHotEdit.card.identityPrompt).toBe('磁盘热改后的第一美女设定。');
+
+    db.close();
+  });
+
+  it('produces identical compiled messages, lorebook hits, and sampling between previewCompiledPrompt (Dry-Run) and live generateReply across normal & auto-selfie channels', async () => {
+    const db = createDatabase(':memory:');
+    const guildConfigRepo = new GuildConfigRepo(db);
+    const aiMemoryRepo = new AiMemoryRepo(db);
+    const packStore = new AiPackStore(tmpDir);
+    packStore.ensureInitialized();
+
+    const capturedRequests: Array<Record<string, unknown>> = [];
+    const llmClient = new LlmClient(
+      {
+        baseUrl: 'https://gateway.local/v1',
+        apiKey: 'sk-test',
+        model: 'demo-model',
+        timeoutMs: 10_000,
+      },
+      {
+        fetchFn: async (_url, init) => {
+          capturedRequests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          return new Response(
+            JSON.stringify({
+              model: 'demo-model',
+              choices: [{ message: { content: '同步测试回复' } }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
+      },
+    );
+
+    const customPreset: PresetPack = {
+      ...createBuiltinDefaultPreset(),
+      id: 'parity-turn-preset',
+      name: 'Parity Turn Preset',
+      version: '1.0.0',
+      sampling: {
+        temperature: 0.77,
+        maxTokens: 1536,
+        topP: 0.92,
+      },
+      prompts: [
+        ...createBuiltinDefaultPreset().prompts,
+        {
+          id: 'd0_parity',
+          name: '@D0 Parity',
+          role: 'system',
+          position: 'depth',
+          depth: 0,
+          enabled: true,
+          content: '[Parity D0: {{char}} -> {{user}}]',
+        },
+      ],
+    };
+    expect(packStore.savePreset(customPreset).ok).toBe(true);
+
+    const customCard: CharacterCardPack = {
+      ...createBuiltinDefaultCard(),
+      id: 'parity-turn-card',
+      name: 'Parity Card',
+      version: '1.0.0',
+      personaName: '星奈',
+      identityPrompt: '你是{{char}}，正和{{user}}聊日常。',
+      soulPrompt: '- 直接自然。',
+      lorebookEntries: [
+        {
+          id: 'lore_star',
+          comment: '星辰词条',
+          keys: ['星辰契约'],
+          constant: false,
+          position: 'after_char',
+          enabled: true,
+          content: '- 触发星辰契约设定。',
+        },
+      ],
+    };
+    expect(packStore.saveCard(customCard).ok).toBe(true);
+
+    const aiService = new AiService(
+      guildConfigRepo,
+      aiMemoryRepo,
+      llmClient,
+      fetch,
+      packStore,
+      () => true,
+      'Asia/Shanghai',
+    );
+    expect(aiService.setGuildActivePreset('g1', 'parity-turn-preset').ok).toBe(true);
+    expect(aiService.setGuildActiveCard('g1', 'parity-turn-card').ok).toBe(true);
+    const cfg = guildConfigRepo.getOrCreate('g1');
+    guildConfigRepo.updateAi('g1', {
+      ...cfg.ai,
+      selfie: {
+        ...cfg.ai.selfie,
+        enabled: true,
+        autoChannelIds: ['c_auto'],
+      },
+    });
+    aiService.addMemory({
+      guildId: 'g1',
+      scopeType: 'guild',
+      scopeId: 'g1',
+      category: '全服',
+      content: '每周五晚固定聚会',
+      createdBy: 'admin',
+    });
+
+    const fixedTs = Date.UTC(2026, 11, 5, 12, 30, 0);
+
+    // 1. Normal channel parity (including shutter-idle prompt & lorebook trigger)
+    const dryNormal = aiService.previewCompiledPrompt('g1', {
+      channelId: 'c_normal',
+      userId: 'u1',
+      userName: '小明',
+      userHandle: 'xiaoming',
+      userContent: '聊聊星辰契约吧',
+      messageTimestamp: fixedTs,
+    });
+    const liveNormal = await aiService.generateReply(
+      {
+        guildId: 'g1',
+        channelId: 'c_normal',
+        userId: 'u1',
+        userName: '小明',
+        userHandle: 'xiaoming',
+        messageId: 'm_norm',
+        userContent: '聊聊星辰契约吧',
+        messageTimestamp: fixedTs,
+      },
+      'bot1',
+    );
+    expect(liveNormal.ok).toBe(true);
+    expect(dryNormal.triggeredLorebookIds).toEqual(['lore_star']);
+    expect(capturedRequests[0]?.['messages']).toEqual(dryNormal.messages);
+    expect(capturedRequests[0]?.['temperature']).toBe(dryNormal.sampling.temperature);
+    expect(capturedRequests[0]?.['max_tokens']).toBe(dryNormal.sampling.maxTokens);
+    expect(capturedRequests[0]?.['top_p']).toBe(dryNormal.sampling.topP);
+
+    // 2. Auto-selfie channel parity (must omit normal-channel shutter-idle line in BOTH Dry-Run & Live)
+    const dryAuto = aiService.previewCompiledPrompt('g1', {
+      channelId: 'c_auto',
+      userId: 'u1',
+      userName: '小明',
+      userContent: '晚安抱抱',
+      messageTimestamp: fixedTs,
+    });
+    const liveAuto = await aiService.generateReply(
+      {
+        guildId: 'g1',
+        channelId: 'c_auto',
+        userId: 'u1',
+        userName: '小明',
+        messageId: 'm_auto',
+        userContent: '晚安抱抱',
+        messageTimestamp: fixedTs,
+      },
+      'bot1',
+    );
+    expect(liveAuto.ok).toBe(true);
+    expect(capturedRequests[1]?.['messages']).toEqual(dryAuto.messages);
+    expect(String(dryAuto.messages[0]?.content ?? '')).not.toContain('未触发相机快门');
+
+    // 3. Direct buildTurnPromptBundle unit check without preResolved
+    const directBundle = buildTurnPromptBundle(
+      {
+        guildConfigRepo,
+        aiMemoryRepo,
+        llmClient,
+        fetchFn: fetch,
+        packStore,
+        isImageGenAvailable: () => true,
+        timezone: 'Asia/Shanghai',
+        debugTraces: new Map(),
+      },
+      {
+        guildId: 'g1',
+        channelId: 'c_auto',
+        userId: 'u1',
+        rawUserText: '晚安抱抱',
+        effectiveUserName: '小明',
+        speakerDesc: '小明',
+        activeProfiles: [],
+        combinedHistory: [],
+        finalUserMessageContent: '[2026-12-05 20:30] [小明]: 晚安抱抱',
+        scanCorpusLower: '晚安抱抱\n小明',
+        messageTimestamp: fixedTs,
+      },
+    );
+    expect(directBundle.compiled.messages).toEqual(dryAuto.messages);
+    expect(directBundle.selfie.isAutoSelfieChannel).toBe(true);
 
     db.close();
   });

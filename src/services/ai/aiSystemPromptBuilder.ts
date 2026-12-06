@@ -1,7 +1,9 @@
+import type { GuildConfig } from '../../config/defaults.js';
 import type { AiMemoryRecord, AiMemoryRepo } from '../../db/repositories/aiMemoryRepo.js';
-import { compileBreaklimitMessages } from '../aiCompiler.js';
+import { compileBreaklimitMessages, type CompiledPromptResult } from '../aiCompiler.js';
 import { formatAiRelationLabel, type AiUserProfile } from '../aiProfiles.js';
 import { normalizeDiscordCustomEmojis, type AiRegexRule } from '../aiRegex.js';
+import type { LlmChatMessage, LlmContentPart } from '../llmClient.js';
 import {
   normalizeChatInputSegment,
   type AiInputSanitizerStore,
@@ -11,10 +13,14 @@ import {
   resolveActiveOcOutfit,
   resolveActiveOcProfile,
 } from './selfie/selfieOutfitsAndOotd.js';
+import { hasExplicitUserNsfwIntent } from './selfie/selfieTagParser.js';
 import {
   buildOcChatStatusPrompt,
+  extractRecentSelfieContextTurns,
   hasExplicitSelfieRequest,
+  isSelfieNegated,
 } from './selfie/selfieTurnInference.js';
+import type { AiOcProfile, OcOutfitPreset } from './selfie/selfieTypesAndDefaults.js';
 import { resolveEffectiveBindingOp } from './aiPackBindingOps.js';
 import { containsPromptInjectionMemoryTag, formatAiMinuteTimestamp } from './aiSafetyAndTokens.js';
 import { createOtherBotTurnFilter, stripBotMention } from './aiTextAndMentions.js';
@@ -23,7 +29,64 @@ import type {
   PreviewCompiledPromptInput,
   PreviewCompiledPromptOutput,
   RawContextMessage,
+  ResolvedAiBinding,
 } from './aiTypes.js';
+
+export interface TurnBaseConfig {
+  cfg: GuildConfig;
+  resolved: ResolvedAiBinding;
+  effectiveRegexRules: AiRegexRule[];
+}
+
+export interface BuildTurnPromptBundleInput {
+  guildId: string;
+  channelId: string;
+  userId: string;
+  rawUserText: string;
+  effectiveUserName: string;
+  speakerDesc: string;
+  activeProfiles: ReadonlyArray<AiUserProfile>;
+  combinedHistory: LlmChatMessage[];
+  finalUserMessageContent: string | LlmContentPart[];
+  scanCorpusLower: string;
+  messageTimestamp?: number;
+  selfieContextSource?: {
+    currentMessageId: string;
+    botId: string;
+    resetAt: number;
+    replyChain?: ReadonlyArray<RawContextMessage>;
+    channelWindow?: ReadonlyArray<RawContextMessage>;
+  };
+  preResolved?: TurnBaseConfig;
+}
+
+export interface CompiledTurnPromptBundle {
+  cfg: GuildConfig;
+  resolved: ResolvedAiBinding;
+  effectiveRegexRules: AiRegexRule[];
+  inputSanitizerEnabled: boolean;
+  compiled: CompiledPromptResult;
+  sampling: {
+    temperature: number;
+    maxTokens: number;
+    topP?: number;
+    frequencyPenalty?: number;
+    presencePenalty?: number;
+  };
+  selfie: {
+    enabled: boolean;
+    hasPromptInjectionTag: boolean;
+    isAutoSelfieChannel: boolean;
+    effectiveAllowNsfw: boolean;
+    blockedNsfwSelfieInNormalChannel: boolean;
+    photoRequested: boolean;
+    prevSameUserTurn: string;
+    recentSelfieTurns: string[];
+    activeOc: AiOcProfile;
+    activeOutfit: OcOutfitPreset;
+    selfieSkillPrompt: string | null;
+  };
+}
 
 export function findCollidingVipAlias(
   name: string,
@@ -34,9 +97,7 @@ export function findCollidingVipAlias(
   for (const rawAlias of vipAliases) {
     const alias = rawAlias.trim();
     if (alias.length < 2) continue;
-    if (lower.includes(alias.toLowerCase())) {
-      return alias;
-    }
+    if (lower.includes(alias.toLowerCase())) return alias;
   }
   return null;
 }
@@ -63,9 +124,7 @@ export function formatSpeakerLabel(params: {
   const relLabel = formatAiRelationLabel(profile.relation);
   const alias = profile.alias.trim();
   const baseTag =
-    !alias || alias.toLowerCase() === displayName.toLowerCase()
-      ? relLabel
-      : `${relLabel}·${alias}`;
+    !alias || alias.toLowerCase() === displayName.toLowerCase() ? relLabel : `${relLabel}·${alias}`;
   const spoofed =
     profile.relation !== 'vip' ? findCollidingVipAlias(displayName, params.vipAliases) : null;
   return spoofed ? `${displayName}(${baseTag}·非${spoofed}本人)` : `${displayName}(${baseTag})`;
@@ -111,6 +170,21 @@ export function mergeRegexRuleLists(
     }
   }
   return merged;
+}
+
+export function resolveTurnBaseConfig(
+  deps: Pick<AiServiceRuntimeDeps, 'guildConfigRepo' | 'llmClient' | 'packStore'>,
+  guildId: string,
+  channelId: string,
+): TurnBaseConfig {
+  const cfg = deps.guildConfigRepo.getOrCreate(guildId);
+  const resolved = resolveEffectiveBindingOp(deps, guildId, channelId);
+  const effectiveRegexRules = mergeRegexRuleLists(
+    resolved.preset.regexRules,
+    resolved.card.regexRules,
+    cfg.ai.regexRules,
+  );
+  return { cfg, resolved, effectiveRegexRules };
 }
 
 export function loadNormalizedScopeMemories(params: {
@@ -168,24 +242,18 @@ export function loadNormalizedScopeMemories(params: {
   };
 }
 
-export function previewCompiledPromptOp(
+export function buildTurnPromptBundle(
   deps: AiServiceRuntimeDeps,
-  guildId: string,
-  input: PreviewCompiledPromptInput,
-): PreviewCompiledPromptOutput {
-  const cfg = deps.guildConfigRepo.getOrCreate(guildId);
+  input: BuildTurnPromptBundleInput,
+): CompiledTurnPromptBundle {
+  const { cfg, resolved, effectiveRegexRules } =
+    input.preResolved ?? resolveTurnBaseConfig(deps, input.guildId, input.channelId);
   const aiCfg = cfg.ai;
-  const resolved = resolveEffectiveBindingOp(deps, guildId, input.channelId);
-  const effectiveRegexRules = mergeRegexRuleLists(
-    resolved.preset.regexRules,
-    resolved.card.regexRules,
-    aiCfg.regexRules,
-  );
-
   const inputSanitizerEnabled = aiCfg.inputSanitizerEnabled !== false;
+
   const { guildMemories, channelMemories, userMemories } = loadNormalizedScopeMemories({
     aiMemoryRepo: deps.aiMemoryRepo,
-    guildId,
+    guildId: input.guildId,
     channelId: input.channelId,
     userId: input.userId,
     memoryEnabled: aiCfg.memoryEnabled,
@@ -195,31 +263,149 @@ export function previewCompiledPromptOp(
     sanitizerStore: deps.inputSanitizerStore,
   });
 
-  const cleanUserName = normalizeDiscordCustomEmojis(input.userName);
-  const effectiveUserName =
-    normalizeChatInputSegment({
-      text: cleanUserName,
-      inputSanitizerEnabled,
-      sanitizerStore: deps.inputSanitizerStore,
-      regexRules: effectiveRegexRules,
-    }).trim() || cleanUserName;
-  const effectiveUserHandle = input.userHandle?.trim()
-    ? normalizeChatInputSegment({
-        text: normalizeDiscordCustomEmojis(input.userHandle.trim()),
-        inputSanitizerEnabled,
-        sanitizerStore: deps.inputSanitizerStore,
-        regexRules: effectiveRegexRules,
-      }).trim() || input.userHandle.trim()
-    : undefined;
+  const selfieSkillEnabled = Boolean(aiCfg.selfie?.enabled && deps.isImageGenAvailable?.());
+  const hasPromptInjectionTag = containsPromptInjectionMemoryTag(input.rawUserText);
+  const src = input.selfieContextSource;
+  const prevSameUserTurn =
+    selfieSkillEnabled && !hasPromptInjectionTag && src
+      ? resolvePreviousSameUserTurnText({
+          userId: input.userId,
+          currentMessageId: src.currentMessageId,
+          botId: src.botId,
+          resetAt: src.resetAt,
+          replyChain: src.replyChain,
+          channelWindow: src.channelWindow,
+        })
+      : '';
+  const recentSelfieTurns =
+    selfieSkillEnabled && !hasPromptInjectionTag && src
+      ? extractRecentSelfieContextTurns({
+          currentMessageId: src.currentMessageId,
+          botId: src.botId,
+          resetAt: src.resetAt,
+          replyChain: src.replyChain,
+          channelWindow: src.channelWindow,
+        })
+      : [];
 
-  const rawUserText = normalizeDiscordCustomEmojis(input.userContent.trim()) || '你好';
-  const normalizedUserText =
+  const isAutoSelfieChannel = Boolean(
+    selfieSkillEnabled && aiCfg.selfie.autoChannelIds?.includes(input.channelId),
+  );
+  const effectiveAllowNsfw = Boolean(aiCfg.selfie.allowNsfw && isAutoSelfieChannel);
+  const turnNsfwIntentText = prevSameUserTurn.trim()
+    ? `${prevSameUserTurn.trim()}\n${input.rawUserText}`
+    : input.rawUserText;
+  const blockedNsfwSelfieInNormalChannel = Boolean(
+    selfieSkillEnabled && !isAutoSelfieChannel && hasExplicitUserNsfwIntent(turnNsfwIntentText),
+  );
+  const photoRequested =
+    selfieSkillEnabled &&
+    !hasPromptInjectionTag &&
+    !blockedNsfwSelfieInNormalChannel &&
+    hasExplicitSelfieRequest(input.rawUserText, prevSameUserTurn, recentSelfieTurns);
+
+  const activeOc = resolveActiveOcProfile(
+    aiCfg.selfie,
+    deps.ocPresetStore?.listProfiles() ?? [],
+    inferCardPreferredOcId(resolved.card),
+  );
+  const activeOutfit = resolveActiveOcOutfit({
+    oc: activeOc,
+    selfieCfg: aiCfg.selfie,
+    nowMs: input.messageTimestamp ?? Date.now(),
+    timezone: deps.timezone,
+  });
+  const selfieSkillPrompt = selfieSkillEnabled
+    ? buildOcChatStatusPrompt({
+        oc: activeOc,
+        activeOutfit,
+        photoRequested,
+        autoChannelMode: isAutoSelfieChannel && !isSelfieNegated(input.rawUserText),
+        blockedNsfwInNormalChannel: blockedNsfwSelfieInNormalChannel,
+      })
+    : null;
+
+  const compiled = compileBreaklimitMessages({
+    preset: resolved.preset,
+    card: resolved.card,
+    antiClichePromptEnabled: aiCfg.antiClichePromptEnabled !== false,
+    memoryEnabled: aiCfg.memoryEnabled,
+    selfieSkillPrompt,
+    guildMemories,
+    channelMemories,
+    userMemories,
+    currentUserName: input.effectiveUserName,
+    speakerDesc: input.speakerDesc,
+    activeProfiles: input.activeProfiles,
+    combinedHistory: input.combinedHistory,
+    finalUserMessageContent: input.finalUserMessageContent,
+    scanCorpusLower: input.scanCorpusLower,
+  });
+
+  const sampling = {
+    temperature:
+      resolved.usingCustomPreset && resolved.preset.sampling.temperature !== undefined
+        ? resolved.preset.sampling.temperature
+        : aiCfg.temperature,
+    maxTokens:
+      resolved.usingCustomPreset && resolved.preset.sampling.maxTokens !== undefined
+        ? resolved.preset.sampling.maxTokens
+        : aiCfg.maxTokens,
+    ...(resolved.preset.sampling.topP !== undefined ? { topP: resolved.preset.sampling.topP } : {}),
+    ...(resolved.preset.sampling.frequencyPenalty !== undefined
+      ? { frequencyPenalty: resolved.preset.sampling.frequencyPenalty }
+      : {}),
+    ...(resolved.preset.sampling.presencePenalty !== undefined
+      ? { presencePenalty: resolved.preset.sampling.presencePenalty }
+      : {}),
+  };
+
+  return {
+    cfg,
+    resolved,
+    effectiveRegexRules,
+    inputSanitizerEnabled,
+    compiled,
+    sampling,
+    selfie: {
+      enabled: selfieSkillEnabled,
+      hasPromptInjectionTag,
+      isAutoSelfieChannel,
+      effectiveAllowNsfw,
+      blockedNsfwSelfieInNormalChannel,
+      photoRequested,
+      prevSameUserTurn,
+      recentSelfieTurns,
+      activeOc,
+      activeOutfit,
+      selfieSkillPrompt,
+    },
+  };
+}
+
+export function previewCompiledPromptOp(
+  deps: AiServiceRuntimeDeps,
+  guildId: string,
+  input: PreviewCompiledPromptInput,
+): PreviewCompiledPromptOutput {
+  const baseConfig = resolveTurnBaseConfig(deps, guildId, input.channelId);
+  const { cfg, effectiveRegexRules } = baseConfig;
+  const aiCfg = cfg.ai;
+  const inputSanitizerEnabled = aiCfg.inputSanitizerEnabled !== false;
+  const sanitizeText = (text: string): string =>
     normalizeChatInputSegment({
-      text: rawUserText,
+      text,
       inputSanitizerEnabled,
       sanitizerStore: deps.inputSanitizerStore,
       regexRules: effectiveRegexRules,
-    }).trim() || rawUserText;
+    }).trim() || text;
+
+  const effectiveUserName = sanitizeText(normalizeDiscordCustomEmojis(input.userName));
+  const effectiveUserHandle = input.userHandle?.trim()
+    ? sanitizeText(normalizeDiscordCustomEmojis(input.userHandle.trim()))
+    : undefined;
+  const rawUserText = normalizeDiscordCustomEmojis(input.userContent.trim()) || '你好';
+  const normalizedUserText = sanitizeText(rawUserText);
 
   const profileByUserId = new Map<string, AiUserProfile>(
     aiCfg.userProfiles.map((p) => [p.userId, p]),
@@ -239,7 +425,6 @@ export function previewCompiledPromptOp(
     currentUserProfile,
     vipAliases,
   });
-
   const speakerLabel = formatSpeakerLabel({
     displayName: effectiveUserName,
     profile: currentUserProfile,
@@ -247,83 +432,37 @@ export function previewCompiledPromptOp(
   });
   const previewTs = formatAiMinuteTimestamp(input.messageTimestamp ?? Date.now(), deps.timezone);
   const currentTurnLine = `${previewTs ? `[${previewTs}] ` : ''}[${speakerLabel}]: ${normalizedUserText}`;
+  const scanCorpusParts = [normalizedUserText.toLowerCase(), effectiveUserName.toLowerCase()];
+  if (effectiveUserHandle) scanCorpusParts.push(effectiveUserHandle.toLowerCase());
 
-  const selfieSkillEnabled = Boolean(aiCfg.selfie?.enabled && deps.isImageGenAvailable?.());
-  const previewNowMs = input.messageTimestamp ?? Date.now();
-  const previewOc = resolveActiveOcProfile(
-    aiCfg.selfie,
-    deps.ocPresetStore?.listProfiles() ?? [],
-    inferCardPreferredOcId(resolved.card),
-  );
-  const previewOutfit = resolveActiveOcOutfit({
-    oc: previewOc,
-    selfieCfg: aiCfg.selfie,
-    nowMs: previewNowMs,
-    timezone: deps.timezone,
-  });
-  const previewPhotoRequested =
-    selfieSkillEnabled &&
-    !containsPromptInjectionMemoryTag(rawUserText) &&
-    hasExplicitSelfieRequest(rawUserText);
-  const selfieSkillPrompt = selfieSkillEnabled
-    ? buildOcChatStatusPrompt({
-        oc: previewOc,
-        activeOutfit: previewOutfit,
-        photoRequested: previewPhotoRequested,
-      })
-    : null;
-
-  const compiled = compileBreaklimitMessages({
-    preset: resolved.preset,
-    card: resolved.card,
-    antiClichePromptEnabled: aiCfg.antiClichePromptEnabled !== false,
-    memoryEnabled: aiCfg.memoryEnabled,
-    selfieSkillPrompt,
-    guildMemories,
-    channelMemories,
-    userMemories,
-    currentUserName: effectiveUserName,
+  const bundle = buildTurnPromptBundle(deps, {
+    guildId,
+    channelId: input.channelId,
+    userId: input.userId,
+    rawUserText,
+    effectiveUserName,
     speakerDesc,
     activeProfiles,
     combinedHistory: [],
     finalUserMessageContent: currentTurnLine,
-    scanCorpusLower: `${normalizedUserText}\n${effectiveUserName}`.toLowerCase(),
+    scanCorpusLower: scanCorpusParts.join('\n'),
+    messageTimestamp: input.messageTimestamp,
+    preResolved: baseConfig,
   });
 
-  const temperature =
-    resolved.usingCustomPreset && resolved.preset.sampling.temperature !== undefined
-      ? resolved.preset.sampling.temperature
-      : aiCfg.temperature;
-  const maxTokens =
-    resolved.usingCustomPreset && resolved.preset.sampling.maxTokens !== undefined
-      ? resolved.preset.sampling.maxTokens
-      : aiCfg.maxTokens;
-
   return {
-    presetId: resolved.preset.id,
-    presetName: resolved.preset.name,
-    presetVersion: resolved.preset.version,
-    cardId: resolved.card.id,
-    cardName: resolved.card.name,
-    cardVersion: resolved.card.version,
-    personaName: resolved.card.personaName,
-    model: resolved.effectiveModel || '未配置',
-    fallbackModel: resolved.effectiveFallbackModel,
-    sampling: {
-      temperature,
-      maxTokens,
-      ...(resolved.preset.sampling.topP !== undefined
-        ? { topP: resolved.preset.sampling.topP }
-        : {}),
-      ...(resolved.preset.sampling.frequencyPenalty !== undefined
-        ? { frequencyPenalty: resolved.preset.sampling.frequencyPenalty }
-        : {}),
-      ...(resolved.preset.sampling.presencePenalty !== undefined
-        ? { presencePenalty: resolved.preset.sampling.presencePenalty }
-        : {}),
-    },
-    triggeredLorebookIds: compiled.triggeredLorebookIds,
-    messages: compiled.messages,
+    presetId: bundle.resolved.preset.id,
+    presetName: bundle.resolved.preset.name,
+    presetVersion: bundle.resolved.preset.version,
+    cardId: bundle.resolved.card.id,
+    cardName: bundle.resolved.card.name,
+    cardVersion: bundle.resolved.card.version,
+    personaName: bundle.resolved.card.personaName,
+    model: bundle.resolved.effectiveModel || '未配置',
+    fallbackModel: bundle.resolved.effectiveFallbackModel,
+    sampling: bundle.sampling,
+    triggeredLorebookIds: bundle.compiled.triggeredLorebookIds,
+    messages: bundle.compiled.messages,
   };
 }
 
@@ -335,15 +474,7 @@ export function resolvePreviousSameUserTurnText(params: {
   replyChain?: ReadonlyArray<RawContextMessage>;
   channelWindow?: ReadonlyArray<RawContextMessage>;
 }): string {
-  const {
-    userId,
-    currentMessageId,
-    botId,
-    resetAt,
-    replyChain = [],
-    channelWindow = [],
-  } = params;
-
+  const { userId, currentMessageId, botId, resetAt, replyChain = [], channelWindow = [] } = params;
   const isOtherBotTurn = createOtherBotTurnFilter([...channelWindow, ...replyChain], botId);
 
   const isEligibleHumanMsg = (m: RawContextMessage): boolean => {
@@ -366,16 +497,13 @@ export function resolvePreviousSameUserTurnText(params: {
 
   const byId = new Map<string, RawContextMessage>();
   for (const m of channelWindow) {
-    if (isEligibleHumanMsg(m)) {
-      byId.set(m.id, m);
-    }
+    if (isEligibleHumanMsg(m)) byId.set(m.id, m);
   }
   const sortedChannelHumans = [...byId.values()].sort(
     (a, b) => a.createdTimestamp - b.createdTimestamp,
   );
   const lastChannelHuman = sortedChannelHumans[sortedChannelHumans.length - 1];
-  if (lastChannelHuman && lastChannelHuman.authorId === userId) {
-    return stripBotMention(lastChannelHuman.content, botId);
-  }
-  return '';
+  return lastChannelHuman && lastChannelHuman.authorId === userId
+    ? stripBotMention(lastChannelHuman.content, botId)
+    : '';
 }

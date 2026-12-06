@@ -21,9 +21,12 @@ import {
   sanitizeTagSegment,
   splitTopLevelTags,
   type ImagePromptContext,
-  type ImagePromptProcessor,
   type ProcessedImagePrompt,
 } from './image/prompt/naiTagTokenizer.js';
+
+export interface ImagePromptProcessor {
+  process(input: ImagePromptContext): ProcessedImagePrompt | Promise<ProcessedImagePrompt>;
+}
 
 export {
   MAX_NAI_CHARACTERS,
@@ -37,14 +40,13 @@ export {
   splitTopLevelTags,
   stripExtraCharactersFromNegative,
   type ImagePromptContext,
-  type ImagePromptProcessor,
   type ParsedCharacterPromptsResult,
   type ProcessedImagePrompt,
   type StructuredNaiPrompt,
 };
 
 export class DefaultImagePromptProcessor implements ImagePromptProcessor {
-  async process(input: ImagePromptContext): Promise<ProcessedImagePrompt> {
+  process(input: ImagePromptContext): ProcessedImagePrompt {
     const structured = parseStructuredNaiPrompt(input.rawPrompt);
     const effectiveBasePrompt = structured.basePrompt || input.rawPrompt;
 

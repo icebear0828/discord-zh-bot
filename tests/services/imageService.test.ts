@@ -24,6 +24,10 @@ import {
   type ImagePromptProcessor,
 } from '../../src/services/imagePromptProcessor.js';
 import { ImageService } from '../../src/services/imageService.js';
+import {
+  CooldownBucket,
+  ImageCooldownAndQueue,
+} from '../../src/services/image/imageCooldownAndQueue.js';
 
 const TINY_PNG_BYTES = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -430,16 +434,17 @@ describe('DefaultImagePromptProcessor', () => {
     ).toEqual(['1.3::a, b::', '{c, d}', '[e, f]', 'g']);
   });
 
-  it('prepends default nsfw tag, injects -1.5 anti-censor weight when NSFW is active, and respects deduplication & rating overrides', async () => {
+  it('returns ProcessedImagePrompt synchronously (not a Promise) and prepends default nsfw tag, injects -1.5 anti-censor weight when NSFW is active, and respects deduplication & rating overrides', () => {
     const processor = new DefaultImagePromptProcessor();
     expect(DEFAULT_NAI_POSITIVE_PROMPT).toBe('nsfw');
 
-    const standard = await processor.process({
+    const standard = processor.process({
       rawPrompt: '1girl, mature female',
       userNegativePrompt: '',
       defaultPositivePrompt: DEFAULT_NAI_POSITIVE_PROMPT,
       defaultNegativePrompt: DEFAULT_NAI_NEGATIVE_PROMPT,
     });
+    expect(standard).not.toBeInstanceOf(Promise);
     expect(standard.finalPrompt).toBe(
       'nsfw, 1girl, mature female,\n-1.5::censored, mosaic censoring, bar censor::,',
     );
@@ -447,7 +452,7 @@ describe('DefaultImagePromptProcessor', () => {
     expect(standard.finalNegativePrompt).toContain('2::extra characters, extra fingers,');
 
     // `uncensored` must NOT prevent `-1.5::censored, mosaic censoring, bar censor::,` injection
-    const dedup = await processor.process({
+    const dedup = processor.process({
       rawPrompt: 'NSFW, 1girl, uncensored, nude',
       userNegativePrompt: '',
       defaultPositivePrompt: DEFAULT_NAI_POSITIVE_PROMPT,
@@ -463,7 +468,7 @@ describe('DefaultImagePromptProcessor', () => {
     );
 
     // Custom legacy defaultPositivePrompt with rating:explicit still respects rating:questionable
-    const questionable = await processor.process({
+    const questionable = processor.process({
       rawPrompt: 'rating:questionable, 1girl, lingerie',
       userNegativePrompt: '',
       defaultPositivePrompt: 'nsfw, rating:explicit, uncensored',
@@ -483,7 +488,7 @@ describe('DefaultImagePromptProcessor', () => {
     ).toBe('rating:general, scenery, sunset');
   });
 
-  it('preserves V5 multi-paragraph breaks (\\n\\n), avoids duplicate anti-censor blocks, and keeps Character N action lines at the bottom', async () => {
+  it('preserves V5 multi-paragraph breaks (\\n\\n), avoids duplicate anti-censor blocks, and keeps Character N action lines at the bottom', () => {
     const processor = new DefaultImagePromptProcessor();
 
     const multiParagraphWithoutAntiCensor = [
@@ -496,7 +501,7 @@ describe('DefaultImagePromptProcessor', () => {
       "Character 2: boy, standing behind, pov, faceless male, source#grabbing another's hip,",
     ].join('\n');
 
-    const res1 = await processor.process({
+    const res1 = processor.process({
       rawPrompt: multiParagraphWithoutAntiCensor,
       userNegativePrompt: '',
       defaultPositivePrompt: DEFAULT_NAI_POSITIVE_PROMPT,
@@ -517,7 +522,7 @@ describe('DefaultImagePromptProcessor', () => {
     );
 
     // Passing a prompt that already contains `-1.5::censored, mosaic censoring, bar censor::,` must be idempotent
-    const res2 = await processor.process({
+    const res2 = processor.process({
       rawPrompt: res1.finalPrompt,
       userNegativePrompt: '',
       defaultPositivePrompt: DEFAULT_NAI_POSITIVE_PROMPT,
@@ -527,11 +532,11 @@ describe('DefaultImagePromptProcessor', () => {
     expect(res2.finalPrompt.match(/mosaic censoring/gi)).toHaveLength(1);
   });
 
-  it('auto-strips extra characters from finalNegativePrompt on multi-character and multi-view prompts', async () => {
+  it('auto-strips extra characters from finalNegativePrompt on multi-character and multi-view prompts', () => {
     const processor = new DefaultImagePromptProcessor();
 
     // 1. charCaptions.length >= 2 strips `extra characters` from `2::extra characters, extra fingers, ...::`
-    const byCharCount = await processor.process({
+    const byCharCount = processor.process({
       rawPrompt: 'rooftop, sunset',
       userNegativePrompt: '',
       defaultPositivePrompt: DEFAULT_NAI_POSITIVE_PROMPT,
@@ -555,7 +560,7 @@ describe('DefaultImagePromptProcessor', () => {
       '1boy, multiple boys, locker room',
       '1girl, chibi, multiple views, sticker',
     ]) {
-      const res = await processor.process({
+      const res = processor.process({
         rawPrompt: multiTagPrompt,
         userNegativePrompt: 'extra characters, 2::extra characters::',
         defaultPositivePrompt: DEFAULT_NAI_POSITIVE_PROMPT,
@@ -566,7 +571,7 @@ describe('DefaultImagePromptProcessor', () => {
     }
 
     // 3. Solo single-character prompt keeps `extra characters` in UC
-    const soloRes = await processor.process({
+    const soloRes = processor.process({
       rawPrompt: '1girl, solo, warm bedroom',
       userNegativePrompt: '',
       defaultPositivePrompt: DEFAULT_NAI_POSITIVE_PROMPT,
@@ -576,10 +581,10 @@ describe('DefaultImagePromptProcessor', () => {
     expect(soloRes.finalNegativePrompt).toContain('2::extra characters, extra fingers,');
   });
 
-  it('merges default anti-mosaic negative prompt with user negative prompt without duplicates', async () => {
+  it('merges default anti-mosaic negative prompt with user negative prompt without duplicates', () => {
     const processor = new DefaultImagePromptProcessor();
 
-    const merged = await processor.process({
+    const merged = processor.process({
       rawPrompt: '1girl, mature female',
       userNegativePrompt: 'blurry，censored、extra fingers',
       defaultPositivePrompt: DEFAULT_NAI_POSITIVE_PROMPT,
@@ -606,7 +611,7 @@ describe('DefaultImagePromptProcessor', () => {
     expect(reprocessed).toBe(merged.finalNegativePrompt);
   });
 
-  it('parses NAI V5 multi-block prompts (preserving inline Character N action lines inside Base Prompt) and dedicated character blocks with coords & UC', async () => {
+  it('parses NAI V5 multi-block prompts (preserving inline Character N action lines inside Base Prompt) and dedicated character blocks with coords & UC', () => {
     expect(parseCoordSpec('0.25, 0.5')).toEqual({ x: 0.25, y: 0.5 });
     expect(parseCoordSpec('(0.8, 0.4)')).toEqual({ x: 0.8, y: 0.4 });
     expect(parseCoordSpec('B3')).toEqual({ x: 0.3, y: 0.5 });
@@ -675,7 +680,7 @@ describe('DefaultImagePromptProcessor', () => {
     expect(parsed.negativePrompt).toBe('2::extra fingers, deformed, ::, blurry');
 
     const processor = new DefaultImagePromptProcessor();
-    const processed = await processor.process({
+    const processed = processor.process({
       rawPrompt: fullNaiV5Paste,
       userNegativePrompt: 'watermark',
       defaultPositivePrompt: DEFAULT_NAI_POSITIVE_PROMPT,
@@ -1240,6 +1245,183 @@ describe('ImageService', () => {
       expect(loaded?.strength).toBe(0.6);
       expect(loaded?.noise).toBe(0.05);
     }
+
+    db.close();
+  });
+
+  it('tracks independent draw & selfie buckets in CooldownBucket with sweep, bypass, and rollback', () => {
+    const bucket = new CooldownBucket(2);
+    expect(bucket.check('g1', 'u1', 30, false, 10_000)).toEqual({
+      ok: true,
+      prevTimestamp: undefined,
+    });
+
+    bucket.mark('g1', 'u1', 10_000);
+    expect(bucket.check('g1', 'u1', 30, false, 20_000)).toEqual({
+      ok: false,
+      retryAfterSec: 20,
+      prevTimestamp: 10_000,
+    });
+    // Bypass skips cooldown enforcement while reporting previous timestamp
+    expect(bucket.check('g1', 'u1', 30, true, 20_000)).toEqual({
+      ok: true,
+      prevTimestamp: 10_000,
+    });
+
+    // Sweep expires stale entries while retaining fresh ones
+    bucket.mark('g1', 'u2', 50_000);
+    bucket.mark('g1', 'u3', 80_000);
+    expect(bucket.sweep(100_000, 60_000)).toBe(1);
+    expect(bucket.size).toBe(2);
+    expect(bucket.check('g1', 'u1', 30, false, 100_000).ok).toBe(true);
+    expect(bucket.check('g1', 'u3', 30, false, 100_000).ok).toBe(false);
+
+    // Rollback restores previous timestamp or deletes fresh entry
+    bucket.mark('g1', 'u3', 110_000);
+    bucket.rollback('g1', 'u3', 110_000, 80_000);
+    expect(bucket.check('g1', 'u3', 30, false, 100_000)).toMatchObject({
+      ok: false,
+      retryAfterSec: 10,
+    });
+
+    // ImageCooldownAndQueue keeps draw and selfie cooldown buckets strictly isolated
+    const scheduler = new ImageCooldownAndQueue();
+    scheduler.recordDrawRun('g1:u1', 1_000, 60_000);
+    expect(scheduler.checkDrawCooldown('g1:u1', 30, false, 5_000)).toMatchObject({
+      ok: false,
+      errorCode: 'cooldown',
+      retryAfterSec: 26,
+    });
+    expect(scheduler.checkSelfieCooldown('g1:u1', 30, false, 5_000)).toMatchObject({ ok: true });
+
+    scheduler.recordSelfieRun('g1:u1', 5_000, 60_000);
+    expect(scheduler.checkSelfieCooldown('g1:u1', 30, false, 10_000)).toMatchObject({
+      ok: false,
+      errorCode: 'cooldown',
+      retryAfterSec: 25,
+    });
+    scheduler.rollbackSelfieCooldown('g1:u1', 5_000, undefined);
+    expect(scheduler.checkSelfieCooldown('g1:u1', 30, false, 10_000)).toMatchObject({ ok: true });
+    expect(scheduler.checkDrawCooldown('g1:u1', 30, false, 10_000)).toMatchObject({
+      ok: false,
+      errorCode: 'cooldown',
+    });
+  });
+
+  it('supports synchronous custom prompt processor via setPromptProcessor and maintains batch/selfie error & rollback parity', async () => {
+    const { db, guildConfigRepo, imageRepo, generateSpy, service } = setupService();
+    const cfg = guildConfigRepo.getOrCreate('g1');
+    guildConfigRepo.updateImageGen('g1', {
+      ...cfg.imageGen,
+      cooldownSec: 30,
+      allowedChannelIds: ['c-draw'],
+    });
+    guildConfigRepo.updateAi('g1', {
+      ...cfg.ai,
+      selfie: {
+        ...cfg.ai.selfie,
+        enabled: true,
+        cooldownSec: 45,
+        autoChannelIds: ['c-auto'],
+      },
+    });
+
+    // Synchronous custom processor accepted by setPromptProcessor
+    service.setPromptProcessor({
+      process: (input) => ({
+        finalPrompt: `sync_tag, ${input.rawPrompt}`,
+        finalNegativePrompt: 'sync_neg',
+      }),
+    });
+
+    // precheckRequest parity with generateBatch on forbidden channel
+    const preBlocked = service.precheckRequest({
+      guildId: 'g1',
+      channelId: 'c-other',
+      userId: 'u1',
+    });
+    const batchBlocked = await service.generateBatch({
+      guildId: 'g1',
+      channelId: 'c-other',
+      userId: 'u1',
+      prompt: '1girl',
+    });
+    expect(preBlocked).toEqual(batchBlocked);
+
+    const syncRes = await service.generateImage({
+      guildId: 'g1',
+      channelId: 'c-draw',
+      userId: 'u1',
+      prompt: 'moonlight',
+    });
+    expect(syncRes.ok).toBe(true);
+    if (syncRes.ok) {
+      expect(syncRes.record.finalPrompt).toBe('sync_tag, moonlight');
+      expect(syncRes.record.negativePrompt).toBe('sync_neg');
+    }
+
+    // precheckRequest sees the exact same cooldown as generateBatch
+    const preCd = service.precheckRequest({
+      guildId: 'g1',
+      channelId: 'c-draw',
+      userId: 'u1',
+    });
+    expect(preCd).toMatchObject({ ok: false, errorCode: 'cooldown' });
+
+    // Selfie failure maps unknown error, persists error record, and rolls back selfie cooldown
+    generateSpy.mockRejectedValueOnce(new Error('network glitch'));
+    const selfieFail = await service.generateOcSelfie({
+      guildId: 'g1',
+      channelId: 'c-chat',
+      userId: 'u1',
+      prompt: '1girl, selfie',
+      negativePrompt: 'lowres',
+      charCaptions: [],
+      aspectRatio: '2:3',
+    });
+    expect(selfieFail).toMatchObject({
+      ok: false,
+      errorCode: 'unknown',
+      errorMessage: '自设生图服务暂时异常，请稍后重试。',
+      errorDetail: 'network glitch',
+    });
+    const recentAfterFail = imageRepo.listRecent('g1', 5);
+    expect(recentAfterFail[0]).toMatchObject({ status: 'error', errorCode: 'unknown' });
+
+    // Cooldown rolled back -> immediate retry succeeds
+    const selfieOk = await service.generateOcSelfie({
+      guildId: 'g1',
+      channelId: 'c-chat',
+      userId: 'u1',
+      prompt: '1girl, selfie',
+      negativePrompt: 'lowres',
+      charCaptions: [],
+      aspectRatio: '2:3',
+    });
+    expect(selfieOk.ok).toBe(true);
+
+    // Normal channel enforces selfie cooldown, while auto-selfie channel bypasses it
+    const selfieCd = await service.generateOcSelfie({
+      guildId: 'g1',
+      channelId: 'c-chat',
+      userId: 'u1',
+      prompt: '1girl, selfie 2',
+      negativePrompt: 'lowres',
+      charCaptions: [],
+      aspectRatio: '2:3',
+    });
+    expect(selfieCd).toMatchObject({ ok: false, errorCode: 'cooldown' });
+
+    const autoSelfie = await service.generateOcSelfie({
+      guildId: 'g1',
+      channelId: 'c-auto',
+      userId: 'u1',
+      prompt: '1girl, auto channel',
+      negativePrompt: 'lowres',
+      charCaptions: [],
+      aspectRatio: '2:3',
+    });
+    expect(autoSelfie.ok).toBe(true);
 
     db.close();
   });

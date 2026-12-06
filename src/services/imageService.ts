@@ -12,7 +12,11 @@ import {
   DefaultImagePromptProcessor,
   type ImagePromptProcessor,
 } from './imagePromptProcessor.js';
-import { runGenerateBatch, runGenerateOcSelfie } from './image/imageBatchEngine.js';
+import {
+  precheckDrawRequest,
+  runGenerateBatch,
+  runGenerateOcSelfie,
+} from './image/imageBatchEngine.js';
 import { ImageCooldownAndQueue } from './image/imageCooldownAndQueue.js';
 import {
   DEFAULT_IMG2IMG_NOISE,
@@ -141,37 +145,18 @@ export class ImageService {
   }):
     | { ok: true }
     | { ok: false; errorCode: ImageServiceErrorCode; errorMessage: string; retryAfterSec?: number } {
-    if (!this.imageClient.isConfigured()) {
-      return {
-        ok: false,
-        errorCode: 'not_configured',
-        errorMessage: '生图服务尚未配置完成，请联系管理员检查环境变量。',
-      };
-    }
-
-    const { cfg, imageCfg } = this.getEffectiveConfig(params.guildId);
-    const channelCheck = this.scheduler.checkChannelAllowed(cfg, params.channelId);
-    if (!channelCheck.ok) {
-      return channelCheck;
-    }
-
-    const cooldownCheck = this.scheduler.checkDrawCooldown(
-      `${params.guildId}:${params.userId}`,
-      imageCfg.cooldownSec,
-      Boolean(params.isAdmin),
+    const res = precheckDrawRequest(
+      {
+        imageClient: this.imageClient,
+        guildConfigRepo: this.guildConfigRepo,
+        scheduler: this.scheduler,
+      },
+      params,
     );
-    if (!cooldownCheck.ok) {
-      return {
-        ok: false,
-        errorCode: cooldownCheck.errorCode,
-        errorMessage: cooldownCheck.errorMessage,
-        ...(cooldownCheck.retryAfterSec !== undefined
-          ? { retryAfterSec: cooldownCheck.retryAfterSec }
-          : {}),
-      };
+    if (!res.ok) {
+      return res;
     }
-
-    return this.scheduler.checkQueueCapacity(imageCfg.maxConcurrency, imageCfg.maxPendingQueue);
+    return { ok: true };
   }
 
   async generateBatch(input: GenerateImageBatchInput): Promise<GenerateImageBatchResult> {

@@ -22,6 +22,8 @@ import {
   splitDiscordMessage,
 } from '../../src/services/aiService.js';
 import { normalizeDiscordCustomEmojis } from '../../src/services/aiRegex.js';
+import { createMemoizedCompletionExtractor } from '../../src/services/ai/aiReplyGenerator.js';
+import { createBuiltinDefaultPreset, type AiPackStore } from '../../src/services/aiPackStore.js';
 import { LlmClient } from '../../src/services/llmClient.js';
 
 describe('aiService helpers & AiMemoryRepo', () => {
@@ -2396,6 +2398,117 @@ describe('aiService helpers & AiMemoryRepo', () => {
     if (afterResetFollowUp.ok) {
       expect(afterResetFollowUp.selfiePrompt?.nsfw).toBe(false);
     }
+
+    db.close();
+  });
+
+  it('memoizes extractCleanedCompletion per identical raw completion across validation, refusal check, and post-completion extraction', async () => {
+    // 1. Direct single-entry memoization behavior check
+    const parseSpy = vi.fn((raw: string) => ({
+      cotStripped: { cleaned: raw, extractedCot: '' },
+      tags: [],
+      cleanedText: raw.trim(),
+      isNonEmpty: raw.trim().length > 0,
+    }));
+    const memoized = createMemoizedCompletionExtractor(parseSpy);
+
+    const r1 = memoized('hello world');
+    const r2 = memoized('hello world');
+    const r3 = memoized('hello world');
+    expect(r1).toBe(r2);
+    expect(r2).toBe(r3);
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+
+    const r4 = memoized('next completion');
+    const r5 = memoized('next completion');
+    expect(r4).toBe(r5);
+    expect(parseSpy).toHaveBeenCalledTimes(2);
+
+    // Single-entry cache evicts the earlier key
+    memoized('hello world');
+    expect(parseSpy).toHaveBeenCalledTimes(3);
+
+    // 2. Real generateReply pipeline: validateContent + isRefusalContent + post-completion share 1 parse per unique raw completion
+    const db = createDatabase(':memory:');
+    const guildConfigRepo = new GuildConfigRepo(db);
+    const aiMemoryRepo = new AiMemoryRepo(db);
+
+    let outputRuleEvaluations = 0;
+    const outputSpyRule = {
+      id: 'spy_output_rule',
+      label: '输出计数规则',
+      pattern: 'PLACEHOLDER_TOKEN',
+      scope: 'output' as const,
+      flags: 'g',
+      enabled: true,
+      get replacement(): string {
+        outputRuleEvaluations += 1;
+        return 'REPLACED_TOKEN';
+      },
+    };
+    const spyPreset = {
+      ...createBuiltinDefaultPreset(),
+      regexRules: [outputSpyRule],
+    };
+    const stubPackStore = {
+      getBaseDir: () => '/tmp/unused-memo-test',
+      getPreset: () => spyPreset,
+      getCard: () => null,
+      listPresets: () => [spyPreset],
+      listCards: () => [],
+    } as unknown as AiPackStore;
+
+    let attemptIdx = 0;
+    const llmClient = new LlmClient(
+      {
+        baseUrl: 'https://gateway.local/v1',
+        apiKey: 'sk-test',
+        model: 'demo-model',
+        timeoutMs: 10_000,
+      },
+      {
+        maxRetries: 3,
+        sleepFn: async () => undefined,
+        fetchFn: async () => {
+          attemptIdx += 1;
+          if (attemptIdx === 1) {
+            return new Response(
+              JSON.stringify({
+                model: 'demo-model',
+                choices: [{ message: { content: '<think>先空转一次</think>' } }],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              model: 'demo-model',
+              choices: [{ message: { content: '收到 PLACEHOLDER_TOKEN 啦' } }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
+      },
+    );
+
+    const aiService = new AiService(guildConfigRepo, aiMemoryRepo, llmClient, fetch, stubPackStore);
+    const res = await aiService.generateReply({
+      guildId: 'g_memo',
+      channelId: 'c1',
+      userId: 'u1',
+      userName: '小明',
+      messageId: 'm_memo',
+      userContent: '你好',
+    });
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.replyText).toBe('收到 REPLACED_TOKEN 啦');
+      expect(res.attempts).toBe(2);
+    }
+    // Attempt 1 had empty post-CoT string (cleanAiOutput early-returns before regex rules);
+    // Attempt 2 ran validateContent + isRefusalContent + post-completion on the same raw string -> exactly 1 regex pass!
+    expect(outputRuleEvaluations).toBe(1);
 
     db.close();
   });
