@@ -28,8 +28,8 @@ import type { AppContext } from '../../src/ui/embeds.js';
 import { buildUserImageMenuView } from '../../src/ui/imageMenuBuilder.js';
 
 describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
-  it('exposes none + all 7 verified style presets with Discord-safe option lengths', () => {
-    expect(NAI_STYLE_PRESET_CHOICES).toHaveLength(8);
+  it('exposes none + all 8 verified style presets (including Style 08 V5 R18) with Discord-safe option lengths', () => {
+    expect(NAI_STYLE_PRESET_CHOICES).toHaveLength(9);
     const ids = NAI_STYLE_PRESET_CHOICES.map((c) => c.id);
     expect(ids).toEqual([
       'none',
@@ -38,6 +38,7 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
       'style_01',
       'style_03a',
       'style_03b',
+      'style_08',
       'style_02b',
       'style_02a',
     ]);
@@ -53,7 +54,7 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
     expect(isValidNaiStylePresetId('invalid_style')).toBe(false);
   });
 
-  it('routes OC selfie SFW to 4A (Ashima x Dino x Ask) and R18 to 2B (Boudoir vs Hardcore)', () => {
+  it('routes OC selfie SFW to 4A (Ashima x Dino x Ask) and R18 to Style 08 V5 (Boudoir 4-artist vs Hardcore 5-artist +Hews)', () => {
     const sfwWarm = resolveSelfieAutoStyleSpec({
       nsfw: false,
       isDuo: false,
@@ -82,13 +83,19 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
       hasHardcoreExplicit: false,
       brightDaylightScene: false,
     });
-    expect(r18Boudoir.presetId).toBe('style_02b');
-    expect(r18Boudoir.artistString).toContain('artist:ashima (roro046)');
-    expect(r18Boudoir.artistString).toContain('artist:hiten (hitenkei)');
-    expect(r18Boudoir.artistString).toContain('artist:qiandaiyiyu');
-    expect(r18Boudoir.artistString).not.toContain('kairunoburogu');
-    expect(r18Boudoir.cfgRescale).toBeCloseTo(0.2, 2);
-    expect(r18Boudoir.ucPrefix).toContain('1.15::overexposed, harsh spotlight');
+    expect(r18Boudoir.presetId).toBe('style_08');
+    expect(r18Boudoir.artistString).toBe(
+      '0.66::artist:toosaka asagi::, 0.26::artist:tiv::, 0.44::artist:mignon::, 0.24::artist:kairunoburogu::, year 2024',
+    );
+    expect(r18Boudoir.artistString).not.toContain('artist:hews');
+    expect(r18Boudoir.cfgRescale).toBeCloseTo(0.12, 2);
+    expect(r18Boudoir.ucPrefix).toContain('0.65::tan, tanlines, orange skin');
+    expect(r18Boudoir.ucPrefix).toContain('0.70::flat color, simple shading, white skin, colorless skin::');
+    expect(r18Boudoir.ucPrefix).toContain('0.80::impasto, thick painting, oil painting (medium)');
+    expect(r18Boudoir.ucPrefix).toContain(
+      '0.70::overexposed, blown highlights, washed out, milky fog, dark room, gloomy, harsh spotlight::',
+    );
+    expect(r18Boudoir.tailGuard).toContain('backlighting, dark room, night');
 
     const r18Hardcore = resolveSelfieAutoStyleSpec({
       nsfw: true,
@@ -96,9 +103,11 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
       hasHardcoreExplicit: true,
       brightDaylightScene: false,
     });
-    expect(r18Hardcore.presetId).toBe('style_02b');
-    expect(r18Hardcore.artistString).toContain('artist:kairunoburogu');
-    expect(r18Hardcore.cfgRescale).toBeCloseTo(0.2, 2);
+    expect(r18Hardcore.presetId).toBe('style_08');
+    expect(r18Hardcore.artistString).toBe(
+      '0.58::artist:toosaka asagi::, 0.22::artist:tiv::, 0.40::artist:mignon::, 0.28::artist:kairunoburogu::, 0.22::artist:hews::, year 2024',
+    );
+    expect(r18Hardcore.cfgRescale).toBeCloseTo(0.12, 2);
   });
 
   it('injects artist string, tail guard, UC tokens, and switches hardcore variant without duplicating existing artist tags', () => {
@@ -137,6 +146,50 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
     });
     expect(r18Hard.prompt).toContain('artist:hews');
     expect(r18Hard.cfgRescale).toBeCloseTo(0.2, 2);
+
+    // Style 08 V5 boudoir vs hardcore (+hews) & strips conflicting 2:: flat color/3d overrides from base UC
+    const style08Boudoir = applyNaiStylePresetToPrompt({
+      styleId: 'style_08',
+      finalPrompt: 'nsfw, 1girl, solo, unbuttoned shirt, bare breasts, nipples, sunlit bedroom,',
+      finalNegativePrompt:
+        '2::extra characters, flat color, simple shading, 3d, realistic, photorealistic, anime screencap::, lowres, overexposed, washed out, harsh spotlight',
+    });
+    expect(style08Boudoir.prompt).toContain('0.66::artist:toosaka asagi::');
+    expect(style08Boudoir.prompt).not.toContain('artist:hews');
+    expect(style08Boudoir.prompt).toContain('-1.5::backlighting, dark room, night::');
+    expect(style08Boudoir.cfgRescale).toBeCloseTo(0.12, 2);
+    expect(style08Boudoir.negativePrompt).toContain(
+      '0.70::flat color, simple shading, white skin, colorless skin::',
+    );
+    expect(style08Boudoir.negativePrompt).toContain(
+      '0.70::overexposed, blown highlights, washed out, milky fog, dark room, gloomy, harsh spotlight::',
+    );
+    const heavyBlockMatch = style08Boudoir.negativePrompt.match(/2::([^:]+)::/);
+    expect(heavyBlockMatch?.[1]).toContain('extra characters');
+    expect(heavyBlockMatch?.[1]).toContain('anime screencap');
+    expect(heavyBlockMatch?.[1]).not.toMatch(/\bflat color\b/i);
+    expect(heavyBlockMatch?.[1]).not.toMatch(/\bsimple shading\b/i);
+    expect(heavyBlockMatch?.[1]).not.toMatch(/\b3d\b/i);
+    expect(heavyBlockMatch?.[1]).not.toMatch(/\brealistic\b/i);
+
+    const style08Hardcore = applyNaiStylePresetToPrompt({
+      styleId: 'style_08',
+      finalPrompt: 'nsfw, 1girl, 1boy, fellatio, handjob, cum, sunlit bedroom,',
+      finalNegativePrompt: '2::extra characters, flat color::, lowres',
+      charCount: 2,
+    });
+    expect(style08Hardcore.prompt).toContain('0.58::artist:toosaka asagi::');
+    expect(style08Hardcore.prompt).toContain('0.22::artist:hews::');
+    expect(style08Hardcore.cfgRescale).toBeCloseTo(0.12, 2);
+    expect(style08Hardcore.negativePrompt).not.toContain('extra characters');
+
+    // Explicit night prompt with style_08 omits conflicting `dark room, night` from tailGuard
+    const style08Night = applyNaiStylePresetToPrompt({
+      styleId: 'style_08',
+      finalPrompt: 'nsfw, 1girl, solo, bare breasts, moonlight, night sky, balcony,',
+      finalNegativePrompt: 'lowres',
+    });
+    expect(style08Night.prompt).not.toContain('dark room, night');
   });
 
   it('persists user style_preset in SQLite, wires img:pref_style workbench select within <=5 rows, and supports /draw style option override', async () => {

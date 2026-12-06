@@ -451,17 +451,24 @@ describe('NAI V5 anti-thigh-crop guardrails & #文爱区 auto-selfie channel mod
       expect(getImageCalls()[0]?.['model']).toBe('nai/nai-diffusion-5-full');
       expect(String(getImageCalls()[0]?.['prompt'] ?? '')).toContain('artist:ashima (roro046)');
 
-      // Turn 2 (t=2s, within 60s cooldown!): Solo erotic RP -> R18 SPOILER image + Style 2B Hardcore + locked V5 Full!
+      // Turn 2 (t=2s, within 60s cooldown!): Solo erotic RP -> R18 SPOILER image + Style 08 V5 Hardcore (+Hews, cfg=0.12) + locked V5 Full!
       const r2 = await sendWenaiMsg('m-w-2', '好涩啊 我又硬了', 2000);
       expect(r2.content).not.toContain('冷却');
       expect(r2.files).toHaveLength(1);
       expect(r2.files?.[0]?.name?.startsWith('SPOILER_')).toBe(true);
-      expect(getImageCalls()[1]?.['model']).toBe('nai/nai-diffusion-5-full');
-      const img2Prompt = String(getImageCalls()[1]?.['prompt'] ?? '');
+      const img2Body = getImageCalls()[1] ?? {};
+      expect(img2Body['model']).toBe('nai/nai-diffusion-5-full');
+      expect(img2Body['cfg_rescale']).toBeCloseTo(0.12, 2);
+      const img2Prompt = String(img2Body['prompt'] ?? '');
       expect(img2Prompt).toContain('nsfw, 1girl, solo');
       expect(img2Prompt).toContain('open pussy');
       expect(img2Prompt).toContain('hairless');
+      expect(img2Prompt).toContain('artist:toosaka asagi');
       expect(img2Prompt).toContain('artist:kairunoburogu');
+      expect(img2Prompt).toContain('0.22::artist:hews::');
+      expect(img2Prompt).toContain('colored lineart, thin lineart, clean lineart');
+      expect(img2Prompt).not.toContain('dim cozy bedroom');
+      expect(img2Prompt).not.toContain('soft golden rim lighting');
 
       // Turn 3 (t=4s, within 60s cooldown!): Duo cowgirl RP ("坐上来自己动吧") -> 2-character R18 cowgirl SPOILER image!
       const r3 = await sendWenaiMsg('m-w-3', '坐上来自己动吧', 4000);
@@ -469,6 +476,7 @@ describe('NAI V5 anti-thigh-crop guardrails & #文爱区 auto-selfie channel mod
       expect(r3.files?.[0]?.name?.startsWith('SPOILER_')).toBe(true);
       const img3Body = getImageCalls()[2] ?? {};
       expect(img3Body['model']).toBe('nai/nai-diffusion-5-full');
+      expect(img3Body['cfg_rescale']).toBeCloseTo(0.12, 2);
       expect(String(img3Body['prompt'] ?? '')).toContain('nsfw, 1girl, 1boy');
       expect(String(img3Body['prompt'] ?? '')).toContain('cowgirl');
       expect(String(img3Body['prompt'] ?? '')).toContain('cowboy shot');
@@ -477,7 +485,9 @@ describe('NAI V5 anti-thigh-crop guardrails & #文爱区 auto-selfie channel mod
       );
       expect(String(img3Body['prompt'] ?? '')).not.toContain('hands braced on his chest');
       expect(String(img3Body['prompt'] ?? '')).toContain('-1.8::male face::');
+      expect(String(img3Body['prompt'] ?? '')).toContain('artist:toosaka asagi');
       expect(String(img3Body['prompt'] ?? '')).toContain('artist:kairunoburogu');
+      expect(String(img3Body['prompt'] ?? '')).toContain('0.22::artist:hews::');
       const img3Chars = (img3Body['char_captions'] ?? []) as Array<{ char_caption: string }>;
       expect(img3Chars).toHaveLength(2);
       expect(img3Chars[0]?.char_caption).toContain('sheer black pantyhose');

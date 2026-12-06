@@ -173,17 +173,28 @@ export function mergeNegativePrompts(
 }
 
 /**
- * Remove `extra characters` cleanly from a negative prompt (both top-level and inside
- * NAI weight blocks like `2::extra characters, extra fingers, ...::`) without leaving
- * empty weight shells or stray commas.
+ * Remove specified normalized terms cleanly from a negative prompt (both top-level and inside
+ * NAI weight blocks like `2::flat color, extra fingers, ...::` or brace/bracket groups)
+ * without leaving empty weight shells or stray commas.
  */
-export function stripExtraCharactersFromNegative(negPrompt: string): string {
-  if (!negPrompt.trim()) return '';
+export function stripTermsFromNegative(
+  negPrompt: string,
+  termsToRemove: ReadonlySet<string>,
+): string {
+  if (!negPrompt.trim() || termsToRemove.size === 0) return negPrompt.trim();
+  const normalizedTargets = new Set<string>();
+  for (const term of termsToRemove) {
+    const key = normalizeTagKey(term);
+    if (key) normalizedTargets.add(key);
+  }
+  if (normalizedTargets.size === 0) return negPrompt.trim();
+
+  const shouldDrop = (rawPart: string): boolean => normalizedTargets.has(normalizeTagKey(rawPart));
   const topTags = splitTopLevelTags(negPrompt);
   const out: string[] = [];
 
   for (const tag of topTags) {
-    if (/^extra\s+characters$/i.test(tag.trim())) {
+    if (shouldDrop(tag)) {
       continue;
     }
 
@@ -195,7 +206,7 @@ export function stripExtraCharactersFromNegative(negPrompt: string): string {
       const innerParts = rawInner
         .split(',')
         .map((s) => s.trim())
-        .filter((s) => s.length > 0 && !/^extra\s+characters$/i.test(s));
+        .filter((s) => s.length > 0 && !shouldDrop(s));
       if (innerParts.length === 0) {
         continue;
       }
@@ -212,7 +223,7 @@ export function stripExtraCharactersFromNegative(negPrompt: string): string {
       const innerParts = rawInner
         .split(',')
         .map((s) => s.trim())
-        .filter((s) => s.length > 0 && !/^extra\s+characters$/i.test(s));
+        .filter((s) => s.length > 0 && !shouldDrop(s));
       if (innerParts.length === 0) {
         continue;
       }
@@ -224,6 +235,17 @@ export function stripExtraCharactersFromNegative(negPrompt: string): string {
   }
 
   return out.join(', ');
+}
+
+const EXTRA_CHARACTERS_TERM_SET: ReadonlySet<string> = new Set(['extra characters']);
+
+/**
+ * Remove `extra characters` cleanly from a negative prompt (both top-level and inside
+ * NAI weight blocks like `2::extra characters, extra fingers, ...::`) without leaving
+ * empty weight shells or stray commas.
+ */
+export function stripExtraCharactersFromNegative(negPrompt: string): string {
+  return stripTermsFromNegative(negPrompt, EXTRA_CHARACTERS_TERM_SET);
 }
 
 export function hasMultiCharacterOrViewCue(basePrompt: string, charCount: number): boolean {

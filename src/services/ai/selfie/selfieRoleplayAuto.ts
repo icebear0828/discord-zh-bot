@@ -134,15 +134,20 @@ export function inferRoleplayAutoSceneTraits(params: {
   let sceneOverride: string | undefined;
   if (/床|软垫|被窝|枕头|床单|床垫/.test(fullCorpus)) {
     sceneOverride = nsfw
-      ? 'dim cozy bedroom, dark walnut headboard, warm amber bedside lamp glow, dark velvet cushions, rumpled sheets'
+      ? 'light oak headboard, white pillows, deep slate-blue bedsheets, sunlit wooden window at right, bright sunlit morning bedroom, clear blue sky outside side window, crisp morning side sunlight, soft airy daylight'
       : 'cozy bedroom interior, dark walnut headboard, warm morning side window light, soft rumpled sheets';
   } else if (/沙发|客厅/.test(fullCorpus)) {
-    sceneOverride = 'warm dark-wood living room, deep plush velvet sofa, soft amber lamp light';
+    sceneOverride = nsfw
+      ? 'bright sunlit modern living room, deep navy plush sofa, light oak wall, crisp side window daylight'
+      : 'warm dark-wood living room, deep plush velvet sofa, soft amber lamp light';
   } else if (/窗边|窗台|阳光/.test(fullCorpus)) {
-    sceneOverride =
-      'cozy dark-wood window seat, warm side window sunlight, sheer curtains, soft golden rim lighting';
+    sceneOverride = nsfw
+      ? 'light oak wall beside sunlit wooden window, sheer white curtains, clear blue sky outside side window, crisp morning side sunlight'
+      : 'cozy dark-wood window seat, warm side window sunlight, sheer curtains, soft golden rim lighting';
   } else if (/浴室|浴缸|洗完澡|温泉/.test(fullCorpus)) {
-    sceneOverride = 'steamy warm wooden bath interior, soft amber lantern glow, dewy atmosphere';
+    sceneOverride = nsfw
+      ? 'bright sunlit steamy bathroom, dark charcoal stone bath rim, clear daylight through frosted side window, glass shower droplets, dewy atmosphere'
+      : 'steamy warm wooden bath interior, soft amber lantern glow, dewy atmosphere';
   }
 
   return {

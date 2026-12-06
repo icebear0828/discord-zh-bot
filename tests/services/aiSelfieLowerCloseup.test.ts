@@ -411,7 +411,18 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
     expect(missionaryCompiled.prompt).toContain('from above');
     expect(missionaryCompiled.prompt).toContain('missionary');
     expect(missionaryCompiled.prompt).toContain('penetration');
+    expect(missionaryCompiled.prompt).toContain('artist:toosaka asagi');
     expect(missionaryCompiled.prompt).toContain('artist:kairunoburogu');
+    expect(missionaryCompiled.prompt).toContain('0.22::artist:hews::');
+    expect(missionaryCompiled.cfgRescale).toBeCloseTo(0.12, 2);
+    expect(missionaryCompiled.prompt).toContain('colored lineart, thin lineart, clean lineart');
+    expect(missionaryCompiled.prompt).not.toContain('sparkling eyes');
+    expect(missionaryCompiled.prompt).not.toContain('light oak headboard');
+    expect(missionaryCompiled.prompt).not.toContain('dim cozy bedroom');
+    expect(missionaryCompiled.negativePrompt).toContain(
+      '0.70::overexposed, blown highlights, washed out, milky fog, dark room, gloomy, harsh spotlight::',
+    );
+    expect(missionaryCompiled.negativePrompt).not.toMatch(/2::[^:]*\bflat color\b/);
 
     // 2. Cowgirl insertion close-up ("跨坐在我身上往下沉...") -> low-angle `from below` POV + `cowgirl position`
     const cowgirlSpec = inferOcSelfieSpecFromTurn({

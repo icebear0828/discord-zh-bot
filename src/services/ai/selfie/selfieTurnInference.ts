@@ -241,26 +241,32 @@ function inferAnimalCompanion(userContent: string): string | undefined {
 function inferSceneTags(userContent: string, nsfw: boolean): string {
   if (/卧室|床上|被窝|枕头|床照|私房/.test(userContent)) {
     return nsfw
-      ? 'dim cozy bedroom, dark walnut headboard, warm amber bedside lamp glow, dark velvet cushions, rumpled sheets'
+      ? 'light oak headboard, white pillows, deep slate-blue bedsheets, sunlit wooden window at right, bright sunlit morning bedroom, clear blue sky outside side window, crisp morning side sunlight, soft airy daylight'
       : 'cozy bedroom interior, dark walnut headboard, warm side window light, soft rumpled sheets';
   }
   if (/浴室|洗澡|泡澡|温泉|浴缸/.test(userContent)) {
-    return 'steamy warm wooden bathroom, soft amber ambient glow, water droplets';
+    return nsfw
+      ? 'bright sunlit steamy bathroom, dark charcoal stone bath rim, clear daylight through frosted side window, glass shower droplets, dewy atmosphere'
+      : 'steamy warm wooden bathroom, soft amber ambient glow, water droplets';
   }
   if (/教室|课桌|学校|走廊/.test(userContent)) {
-    return 'sunlit dark-wood school corridor, warm afternoon side window light';
+    return nsfw
+      ? 'bright sunlit classroom interior, wooden school desk, clear blue sky through side window, crisp daylight'
+      : 'sunlit dark-wood school corridor, warm afternoon side window light';
   }
   if (/海边|沙滩|大海|泳池/.test(userContent)) {
     return 'sparkling turquoise ocean shoreline, vibrant cobalt-blue summer sky, warm sunlight';
   }
   if (/咖啡|下午茶|甜品/.test(userContent)) {
-    return 'cozy dark-walnut cafe interior, warm side window sunlight, dark wooden table';
+    return nsfw
+      ? 'bright sunlit wooden cafe interior, crisp morning side window sunlight, clear blue sky outside'
+      : 'cozy dark-walnut cafe interior, warm side window sunlight, dark wooden table';
   }
   if (/阳台|天台|夜色|夜景/.test(userContent)) {
     return 'twilight balcony, deep evening sky, warm golden bokeh city lights, gentle breeze';
   }
   return nsfw
-    ? 'dim cozy bedroom, dark walnut headboard, warm amber bedside lamp glow, dark velvet cushions'
+    ? 'light oak headboard, white pillows, deep slate-blue bedsheets, sunlit wooden window at right, bright sunlit morning bedroom, clear blue sky outside side window, crisp morning side sunlight, soft airy daylight'
     : 'rich dark walnut wood interior, warm side window sunlight, soft golden rim lighting';
 }
 

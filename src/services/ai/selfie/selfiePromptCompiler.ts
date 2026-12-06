@@ -1,6 +1,7 @@
 import type { ImageAspectRatio } from '../../../config/defaults.js';
 import type { NaiCharCaption } from '../../imageClient.js';
 import { resolveSelfieAutoStyleSpec } from '../../image/naiStyleCatalog.js';
+import { stripTermsFromNegative } from '../../image/prompt/naiPromptMerger.js';
 import { mergeNegativePrompts } from '../../imagePromptProcessor.js';
 import { BUILTIN_OC_POSES, OC_CAMERA_ANGLE_TAGS, type OcCameraAngle, type OcPosePreset } from '../../ocPoseCatalog.js';
 import {
@@ -297,16 +298,27 @@ export function compileOcSelfiePrompt(params: {
     framing === 'sticker_pack' || isDuo ? '' : sanitizeFieldTags(spec.animal, true);
   const hasAnimal = Boolean(sanitizedAnimal);
 
-  const fallbackThemeHint = selectedPresetOutfit.themeHint || oc.defaultThemeHint;
+  const STYLE08_DEFAULT_R18_BEDROOM_SCENE =
+    'light oak headboard, white pillows, deep slate-blue bedsheets, sunlit wooden window at right, bright sunlit morning bedroom, clear blue sky outside side window, crisp morning side sunlight, soft airy daylight';
+  const fallbackThemeHint = effectiveNsfw
+    ? STYLE08_DEFAULT_R18_BEDROOM_SCENE
+    : selectedPresetOutfit.themeHint || oc.defaultThemeHint;
   const rawSanitizedScene = sanitizeFieldTags(spec.scene, stripExplicit) || fallbackThemeHint;
   // Strip distant upper-wall furniture (`headboard`, `pillows`) on `lower` close-ups so NAI V5
   // extends the waist cleanly to the top border of the frame instead of truncating the torso mid-canvas!
   const sanitizedScene = isLowerCloseUp
     ? rawSanitizedScene
-        .replace(/\b(?:dark\s+walnut\s+)?headboard,?\s*/gi, '')
-        .replace(/\b(?:dark\s+velvet\s+cushions|plush\s+(?:white\s+)?pillows|soft\s+satin\s+pillows),?\s*/gi, 'soft rumpled silk sheets, ')
+        .replace(/\b(?:dark\s+walnut|light\s+oak)\s+headboard,?\s*/gi, '')
+        .replace(/\bheadboard,?\s*/gi, '')
+        .replace(
+          /\b(?:dark\s+velvet\s+cushions|plush\s+(?:white\s+)?pillows|soft\s+satin\s+pillows|white\s+pillows),?\s*/gi,
+          effectiveNsfw ? 'rumpled deep slate-blue bedsheets, ' : 'soft rumpled silk sheets, ',
+        )
         .replace(/,\s*,+/g, ',')
-        .replace(/^,\s*|\s*,\s*$/g, '') || 'dim cozy bedroom, soft rumpled silk sheets, warm amber glow'
+        .replace(/^,\s*|\s*,\s*$/g, '') ||
+      (effectiveNsfw
+        ? 'bright sunlit morning bedroom, rumpled deep slate-blue bedsheets, crisp morning side sunlight, soft airy daylight'
+        : 'cozy bedroom interior, soft rumpled silk sheets, warm morning side window light')
     : rawSanitizedScene;
   const sanitizedAction =
     sanitizedExplicitAction ||
@@ -371,9 +383,13 @@ export function compileOcSelfiePrompt(params: {
   };
 
   const styleTagsMap: Record<OcSelfieStyle, string> = {
-    anime: isLowerCloseUp
-      ? 'warm directional lighting, soft golden rim lighting, luminous dewy skin luster, sharp focus'
-      : 'warm directional lighting, soft golden rim lighting, detailed eyes, luminous skin luster, sharp focus',
+    anime: effectiveNsfw
+      ? isLowerCloseUp
+        ? 'colored lineart, thin lineart, clean lineart, very pale rosy-white skin, subtle dewy sheen, sweat, shiny wet skin, crisp morning side sunlight, soft airy daylight, detailed, sharp focus'
+        : 'colored lineart, thin lineart, clean lineart, sparkling eyes, detailed eyes, long eyelashes, fine hair strands, very pale rosy-white skin, subtle dewy sheen, sweat, shiny wet skin, crisp morning side sunlight, soft airy daylight, detailed, sharp focus'
+      : isLowerCloseUp
+        ? 'warm directional lighting, soft golden rim lighting, luminous dewy skin luster, sharp focus'
+        : 'warm directional lighting, soft golden rim lighting, detailed eyes, luminous skin luster, sharp focus',
     watercolor:
       'soft diffused daylight, watercolor (medium), traditional media, delicate ink outlines, soft watercolor wash, visible cold-press paper texture, bleeding pigment edges',
     graphic:
@@ -559,10 +575,14 @@ export function compileOcSelfiePrompt(params: {
     /\b(?:sunlit|sunny|beach|ocean|seaside|daylight|corridor|terrace|conservatory)\b/i.test(
       sanitizedScene,
     );
+  const nightScene =
+    /\b(?:night|nighttime|midnight|moonlight|starry\s+sky|evening\s+sky|city\s+lights|twilight)\b/i.test(
+      sanitizedScene,
+    );
   const hasHardcoreExplicit = Boolean(
     effectiveNsfw &&
       (hasExplicitBottomlessCue ||
-        /\b(?:pussy|vaginal|penis|penetration|sex|cowgirl|doggystyle|missionary)\b/i.test(
+        /\b(?:pussy|spread\s+pussy|vaginal|penis|penetration|sex|cowgirl|doggystyle|missionary|mating\s+press|cum|fellatio|oral|paizuri|handjob|footjob|masturbat\w*|fingering|cunnilingus)\b/i.test(
           `${sanitizedAction} ${sanitizedPartnerAction}`,
         )),
   );
@@ -572,6 +592,7 @@ export function compileOcSelfiePrompt(params: {
         isDuo,
         hasHardcoreExplicit,
         brightDaylightScene,
+        nightScene,
       })
     : undefined;
 
@@ -642,12 +663,15 @@ export function compileOcSelfiePrompt(params: {
           ? V5_WATERCOLOR_UC
           : V5_SOLO_UC;
   const baseUc = isDuo ? removeExtraCharactersFromUc(rawBaseUc) : rawBaseUc;
+  const normalizedBaseUc = autoStyleSpec?.stripBaseUcTerms?.length
+    ? stripTermsFromNegative(baseUc, new Set(autoStyleSpec.stripBaseUcTerms))
+    : baseUc;
   const styleMergedUc = autoStyleSpec
     ? mergeNegativePrompts(
         [autoStyleSpec.ucPrefix, autoStyleSpec.extraUcTerms].filter(Boolean).join(', '),
-        baseUc,
+        normalizedBaseUc,
       )
-    : baseUc;
+    : normalizedBaseUc;
   const ucWithAntiCrop =
     framing === 'full'
       ? `${styleMergedUc}, 1.5::cowboy shot, upper body, close-up, cropped legs, cropped feet::`

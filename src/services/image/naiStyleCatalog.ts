@@ -1,5 +1,9 @@
-import { mergeNegativePrompts, stripExtraCharactersFromNegative } from './prompt/naiPromptMerger.js';
-import { hasMultiCharacterOrViewCue } from './prompt/naiPromptMerger.js';
+import {
+  hasMultiCharacterOrViewCue,
+  mergeNegativePrompts,
+  stripExtraCharactersFromNegative,
+  stripTermsFromNegative,
+} from './prompt/naiPromptMerger.js';
 
 export const NAI_STYLE_PRESET_IDS = [
   'none',
@@ -8,6 +12,7 @@ export const NAI_STYLE_PRESET_IDS = [
   'style_01',
   'style_03a',
   'style_03b',
+  'style_08',
   'style_02b',
   'style_02a',
 ] as const;
@@ -30,6 +35,7 @@ export interface NaiStylePresetChoice {
   readonly tailGuardWarm: string;
   readonly tailGuardBright: string;
   readonly extraUcTerms: string;
+  readonly stripBaseUcTerms?: readonly string[];
 }
 
 export const NAI_STYLE_PRESET_CHOICES: readonly NaiStylePresetChoice[] = [
@@ -140,6 +146,37 @@ export const NAI_STYLE_PRESET_CHOICES: readonly NaiStylePresetChoice[] = [
       'heterochromia, subtitle, tv broadcast, watercolor (medium), pastel (medium), western oil portrait',
   },
   {
+    id: 'style_08',
+    shortLabel: '8号 白昼R18',
+    selectLabel: '💦 8号 R18 明亮白昼清透水光风（远坂×Tiv×Mignon×Kairu×Hews · 主力）',
+    slashName: '💦 8号 R18明亮白昼清透水光风 (远坂×Tiv×Mignon×Kairu×Hews)',
+    description: '明亮白昼细彩线清透冷白皮水光，自动切换私房4画师与硬核5画师(+Hews)增幅',
+    scope: 'R18',
+    artistString:
+      '0.66::artist:toosaka asagi::, 0.26::artist:tiv::, 0.44::artist:mignon::, 0.24::artist:kairunoburogu::, year 2024',
+    hardcoreArtistString:
+      '0.58::artist:toosaka asagi::, 0.22::artist:tiv::, 0.40::artist:mignon::, 0.28::artist:kairunoburogu::, 0.22::artist:hews::, year 2024',
+    cfgRescaleWarm: 0.12,
+    cfgRescaleBright: 0.12,
+    ucPrefixWarm:
+      '0.65::tan, tanlines, orange skin, dark skin, peach skin, yellow skin::, 0.70::flat color, simple shading, white skin, colorless skin::, 0.80::impasto, thick painting, oil painting (medium), realistic, 3d, photorealistic, greasy skin, shiny plastic skin::, 0.70::overexposed, blown highlights, washed out, milky fog, dark room, gloomy, harsh spotlight::',
+    ucPrefixBright:
+      '0.65::tan, tanlines, orange skin, dark skin, peach skin, yellow skin::, 0.70::flat color, simple shading, white skin, colorless skin::, 0.80::impasto, thick painting, oil painting (medium), realistic, 3d, photorealistic, greasy skin, shiny plastic skin::, 0.70::overexposed, blown highlights, washed out, milky fog, dark room, gloomy, harsh spotlight::',
+    tailGuardWarm: '-1.5::backlighting, dark room, night::',
+    tailGuardBright: '-1.5::backlighting, dark room, night::',
+    extraUcTerms: '',
+    stripBaseUcTerms: [
+      'flat color',
+      'simple shading',
+      '3d',
+      'realistic',
+      'photorealistic',
+      'overexposed',
+      'washed out',
+      'harsh spotlight',
+    ],
+  },
+  {
     id: 'style_02b',
     shortLabel: '2B R18丝缎',
     selectLabel: '🔞 2B R18 晶莹冷艳丝缎风（Ashima×Hiten×千代×Kairu · 瑟瑟推荐）',
@@ -188,10 +225,13 @@ const STYLE_MAP = new Map<NaiStylePresetId, NaiStylePresetChoice>(
 );
 
 const HARDCORE_EXPLICIT_PROMPT_RE =
-  /\b(?:pussy|open\s+pussy|pink\s+pussy|vaginal|penis|penetration|sex|cowgirl|doggystyle|missionary|mating\s+press|cum|fellatio|paizuri)\b/i;
+  /\b(?:pussy|open\s+pussy|pink\s+pussy|spread\s+pussy|vaginal|penis|penetration|sex|cowgirl|doggystyle|missionary|mating\s+press|cum|fellatio|oral|paizuri|handjob|footjob|masturbat\w*|fingering|cunnilingus)\b/i;
 
 const BRIGHT_DAYLIGHT_PROMPT_RE =
   /\b(?:sunlit|sunny|beach|ocean|seaside|daylight|clouds?|sky|corridor|terrace|outdoor|garden|conservatory)\b/i;
+
+const EXPLICIT_NIGHT_SCENE_PROMPT_RE =
+  /\b(?:night|nighttime|midnight|moonlight|starry\s+sky|evening\s+sky|city\s+lights|twilight)\b/i;
 
 const EXISTING_ARTIST_TAG_RE = /\bartist\s*:/i;
 
@@ -213,38 +253,42 @@ export function formatNaiStyleShortLabel(raw: string | null | undefined): string
 }
 
 export interface SelfieAutoStyleSpec {
-  presetId: 'style_04a' | 'style_02b';
+  presetId: 'style_04a' | 'style_08';
   artistString: string;
   cfgRescale: number;
   ucPrefix: string;
   tailGuard: string;
   extraUcTerms: string;
+  stripBaseUcTerms?: readonly string[];
 }
 
 /**
  * Resolve verified artist string & exposure gear for OC selfies:
  * - SFW -> Style 4A (Ashima x Dino x Ask cold-porcelain silky luster)
- * - R18 -> Style 2B (Ashima x Hiten x Qiandai [x Kairu for hardcore vulva/coupling])
+ * - R18 -> Style 08 V5 (Toosaka Asagi x Tiv x Mignon x Kairu [+0.22 Hews for hardcore/coupling], cfg=0.12 bright icy cel)
  */
 export function resolveSelfieAutoStyleSpec(params: {
   nsfw: boolean;
   isDuo: boolean;
   hasHardcoreExplicit: boolean;
   brightDaylightScene: boolean;
+  nightScene?: boolean;
 }): SelfieAutoStyleSpec {
   if (params.nsfw) {
-    const preset = STYLE_MAP.get('style_02b')!;
+    const preset = STYLE_MAP.get('style_08')!;
     const useHardcore = Boolean(params.isDuo || params.hasHardcoreExplicit);
+    const tailGuard = params.nightScene ? '-1.5::backlighting::' : preset.tailGuardWarm;
     return {
-      presetId: 'style_02b',
+      presetId: 'style_08',
       artistString:
         useHardcore && preset.hardcoreArtistString
           ? preset.hardcoreArtistString
           : preset.artistString,
       cfgRescale: preset.cfgRescaleWarm,
       ucPrefix: preset.ucPrefixWarm,
-      tailGuard: preset.tailGuardWarm,
+      tailGuard,
       extraUcTerms: preset.extraUcTerms,
+      ...(preset.stripBaseUcTerms ? { stripBaseUcTerms: preset.stripBaseUcTerms } : {}),
     };
   }
 
@@ -257,6 +301,7 @@ export function resolveSelfieAutoStyleSpec(params: {
     ucPrefix: isBright ? preset.ucPrefixBright : preset.ucPrefixWarm,
     tailGuard: isBright ? preset.tailGuardBright : preset.tailGuardWarm,
     extraUcTerms: preset.extraUcTerms,
+    ...(preset.stripBaseUcTerms ? { stripBaseUcTerms: preset.stripBaseUcTerms } : {}),
   };
 }
 
@@ -284,12 +329,15 @@ export function applyNaiStylePresetToPrompt(params: {
   const promptText = params.finalPrompt.trim();
   const isHardcore = HARDCORE_EXPLICIT_PROMPT_RE.test(promptText);
   const isBright = BRIGHT_DAYLIGHT_PROMPT_RE.test(promptText);
+  const isExplicitNight = EXPLICIT_NIGHT_SCENE_PROMPT_RE.test(promptText);
   const hasExplicitNsfw =
     isHardcore || /\b(?:nsfw|topless|bare\s+breasts?|nipples?|nude|naked)\b/i.test(promptText);
 
   const chosenArtist =
     isHardcore && preset.hardcoreArtistString ? preset.hardcoreArtistString : preset.artistString;
-  const tailGuard = isBright ? preset.tailGuardBright : preset.tailGuardWarm;
+  const rawTailGuard = isBright ? preset.tailGuardBright : preset.tailGuardWarm;
+  const tailGuard =
+    preset.id === 'style_08' && isExplicitNight ? '-1.5::backlighting::' : rawTailGuard;
   const ucPrefix = isBright ? preset.ucPrefixBright : preset.ucPrefixWarm;
   const cfgRescale = isBright ? preset.cfgRescaleBright : preset.cfgRescaleWarm;
 
@@ -304,10 +352,13 @@ export function applyNaiStylePresetToPrompt(params: {
     nextPrompt = `${trimmed},\n\n${chosenArtist}`;
   }
 
+  const baseNegForMerge = preset.stripBaseUcTerms?.length
+    ? stripTermsFromNegative(params.finalNegativePrompt, new Set(preset.stripBaseUcTerms))
+    : params.finalNegativePrompt;
   const extraNegParts = [ucPrefix, preset.extraUcTerms].filter(Boolean).join(', ');
   let nextNeg = extraNegParts
-    ? mergeNegativePrompts(extraNegParts, params.finalNegativePrompt)
-    : params.finalNegativePrompt;
+    ? mergeNegativePrompts(extraNegParts, baseNegForMerge)
+    : baseNegForMerge;
 
   if (hasExplicitNsfw) {
     nextNeg = nextNeg
