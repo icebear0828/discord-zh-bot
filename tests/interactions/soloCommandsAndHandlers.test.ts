@@ -674,7 +674,7 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
       strings: { name: '开荒大佬' },
     });
     await titleCommand.execute(grantHuman.interaction, ctx);
-    expect(ctx.services.fun.listTitles('g1', 'u1')).toContain('开荒大佬');
+    expect(ctx.services.title.listTitles('g1', 'u1')).toContain('开荒大佬');
 
     // Re-enable economy & fun for user actions
     ctx.repos.guildConfig.updateModules('g1', { ...cfg.modules, economy: true, fun: true });
@@ -746,6 +746,32 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
     await inventoryCommand.execute(useWithTitle.interaction, ctx);
     expect(useWithTitle.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
     expect(ctx.repos.profile.getOrCreate('g1', 'u1').equippedTitle).toBe('星际摸鱼王');
+
+    // /背包 卸下称号 clears equippedTitle
+    const clearInvTitle = createCommandMock({ subcommand: 'clear' });
+    await inventoryCommand.execute(clearInvTitle.interaction, ctx);
+    expect(clearInvTitle.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
+    expect(ctx.repos.profile.getOrCreate('g1', 'u1').equippedTitle).toBeNull();
+
+    // /背包 授予称号 blocks bots & grants title as admin
+    const invGrantBot = createCommandMock({
+      isAdmin: true,
+      subcommand: 'grant',
+      users: { user: makeUser('b1', 'Bot', true) },
+      strings: { name: '机器勋章' },
+    });
+    await inventoryCommand.execute(invGrantBot.interaction, ctx);
+    expect(invGrantBot.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
+    expect(invGrantBot.replies[0]?.embeds?.[0]?.toJSON().title).toContain('无法授予');
+
+    const invGrantHuman = createCommandMock({
+      isAdmin: true,
+      subcommand: 'grant',
+      users: { user: makeUser('u1', '小明') },
+      strings: { name: '传说旅人' },
+    });
+    await inventoryCommand.execute(invGrantHuman.interaction, ctx);
+    expect(ctx.services.title.listTitles('g1', 'u1')).toContain('传说旅人');
 
     // /等级管理 set-announce without channel preserves existing announceChannelId
     ctx.repos.guildConfig.updateLeveling('g1', {

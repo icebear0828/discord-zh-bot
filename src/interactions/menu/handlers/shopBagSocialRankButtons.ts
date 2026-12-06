@@ -146,7 +146,7 @@ async function handleBagButton(input: MenuButtonContext): Promise<boolean> {
     await updateButtonPage(input, { page: 'home' }, { type: 'error', text: disabledMsg });
     return true;
   }
-  input.ctx.services.fun.clearTitle(input.guildId, input.actor.id);
+  input.ctx.services.title.clearTitle(input.guildId, input.actor.id);
   await updateButtonPage(input, { page: 'bag' }, {
     type: 'success',
     text: '已卸下当前佩戴的专属称号。',

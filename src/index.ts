@@ -21,9 +21,11 @@ import { ImageRepo } from './db/repositories/imageRepo.js';
 import { MonitorRepo } from './db/repositories/monitorRepo.js';
 import { RpgRepo } from './db/repositories/rpgRepo.js';
 import { LevelingService } from './services/levelingService.js';
+import { LeaderboardQueryService } from './services/leaderboardQueryService.js';
 import { EconomyService } from './services/economyService.js';
 import { BlackjackManager } from './services/blackjackService.js';
 import { ShopService } from './services/shopService.js';
+import { TitleService } from './services/titleService.js';
 import { FunService } from './services/funService.js';
 import { GiveawayService } from './services/giveawayService.js';
 import { InviteService } from './services/inviteService.js';
@@ -139,8 +141,8 @@ function main(): void {
       image: imageRepo,
     },
     services: {
-      leveling: new LevelingService(
-        guildConfigRepo,
+      leveling: new LevelingService(guildConfigRepo, profileRepo),
+      leaderboard: new LeaderboardQueryService(
         profileRepo,
         inviteRepo,
         creditLoanService,
@@ -163,7 +165,15 @@ function main(): void {
         rpgRepo,
         timezone: env.timezone,
       }),
-      fun: new FunService(db, profileRepo, shopRepo, funRepo, env.timezone),
+      title: new TitleService(profileRepo, shopRepo),
+      fun: new FunService(
+        db,
+        profileRepo,
+        funRepo,
+        env.timezone,
+        guildConfigRepo,
+        creditLoanService,
+      ),
       giveaway: new GiveawayService(giveawayRepo),
       invite: new InviteService(inviteRepo),
       multiplayer: new MultiplayerService(

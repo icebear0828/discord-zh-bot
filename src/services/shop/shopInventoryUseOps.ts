@@ -1,9 +1,14 @@
 import { getDateKey } from '../economy/economyTypesAndDates.js';
 import {
+  grantTitleRecord,
+  hasOwnedTitle,
+  normalizeTitleText,
+  resolveInventoryTitleText,
+} from '../titleService.js';
+import {
   DEFAULT_STAT_BOOST_DAILY_LIMIT,
   parseJsonObject,
   type ShopOpsContext,
-  type TitlePayload,
   type UseInventoryResult,
 } from './shopTypesAndPayloads.js';
 
@@ -33,8 +38,8 @@ export function redeemCustomTitleVoucherOp(
   rawTitle: string,
   nowMs = Date.now(),
 ): UseInventoryResult {
-  const cleanTitle = rawTitle.trim();
-  if (cleanTitle.length < 1 || cleanTitle.length > 20) {
+  const cleanTitle = normalizeTitleText(rawTitle);
+  if (!cleanTitle) {
     return { ok: false, reason: 'invalid_title' };
   }
 
@@ -44,8 +49,7 @@ export function redeemCustomTitleVoucherOp(
       return { ok: false, reason: 'not_found' };
     }
 
-    const owned = ctx.shopRepo.findInventoryByTypeAndName(guildId, userId, 'title', cleanTitle);
-    if (owned) {
+    if (hasOwnedTitle(ctx.shopRepo, guildId, userId, cleanTitle)) {
       return { ok: false, reason: 'already_owned' };
     }
 
@@ -54,26 +58,17 @@ export function redeemCustomTitleVoucherOp(
       return { ok: false, reason: 'not_found' };
     }
 
-    const payload: TitlePayload = { titleText: cleanTitle };
-    const titleInv = ctx.shopRepo.addInventoryItem({
-      guildId,
-      userId,
-      itemType: 'title',
-      itemName: cleanTitle,
-      payloadJson: JSON.stringify(payload),
-      quantity: 1,
-      acquiredAt: nowMs,
-    });
+    const granted = grantTitleRecord(ctx.shopRepo, guildId, userId, cleanTitle, nowMs);
     const profile = ctx.profileRepo.getOrCreate(guildId, userId);
     ctx.profileRepo.save({
       ...profile,
-      equippedTitle: cleanTitle,
+      equippedTitle: granted.title,
     });
 
     return {
       ok: true,
-      item: titleInv,
-      equippedTitle: cleanTitle,
+      item: granted.item,
+      equippedTitle: granted.title,
     };
   })();
 }
@@ -94,8 +89,7 @@ export function useInventoryItemOp(
     const profile = ctx.profileRepo.getOrCreate(guildId, userId);
 
     if (inv.itemType === 'title') {
-      const obj = parseJsonObject(inv.payloadJson);
-      const titleText = typeof obj.titleText === 'string' ? obj.titleText : inv.itemName;
+      const titleText = resolveInventoryTitleText(inv);
       ctx.profileRepo.save({ ...profile, equippedTitle: titleText });
       return { ok: true, item: inv, equippedTitle: titleText };
     }

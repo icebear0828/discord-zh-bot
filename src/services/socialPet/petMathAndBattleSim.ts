@@ -1,6 +1,7 @@
 import { PET_MAX_LEVEL } from '../../config/economyConstants.js';
 import type { ShopRepo } from '../../db/repositories/shopRepo.js';
 import type { PetRarity, Relationship, UserPet } from '../../db/repositories/socialPetRepo.js';
+import { grantTitleRecord } from '../titleService.js';
 import {
   GROWTH_BY_RARITY,
   MARRIAGE_MILESTONES,
@@ -20,18 +21,7 @@ export function unlockRelationshipMilestoneTitles(
   for (const m of milestones) {
     if (oldAffinity < m.threshold && nextAffinity >= m.threshold) {
       for (const uid of [rel.userA, rel.userB]) {
-        const owned = shopRepo.findInventoryByTypeAndName(rel.guildId, uid, 'title', m.title);
-        if (!owned) {
-          shopRepo.addInventoryItem({
-            guildId: rel.guildId,
-            userId: uid,
-            itemType: 'title',
-            itemName: m.title,
-            payloadJson: JSON.stringify({ titleText: m.title }),
-            quantity: 1,
-            acquiredAt: nowMs,
-          });
-        }
+        grantTitleRecord(shopRepo, rel.guildId, uid, m.title, nowMs);
       }
       unlockedTitles.push(m.title);
     }

@@ -66,12 +66,19 @@ export const titleCommand: CommandDefinition = {
       }
 
       const name = interaction.options.getString('name', true);
-      const { created } = ctx.services.fun.grantTitle(adminCtx.guildId, user.id, name);
+      const granted = ctx.services.title.grantTitle(adminCtx.guildId, user.id, name);
+      if (!granted.ok) {
+        await interaction.reply({
+          embeds: [createErrorEmbed('❌ 称号无效', '称号长度需在 1 ~ 20 个字之间。')],
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
       await interaction.reply({
         embeds: [
           createSuccessEmbed(
-            created ? '✅ 称号授予成功' : 'ℹ️ 成员已拥有该称号',
-            `已为 <@${user.id}> 添加称号 **「${name}」**。`,
+            granted.created ? '✅ 称号授予成功' : 'ℹ️ 成员已拥有该称号',
+            `已为 <@${user.id}> 添加称号 **「${granted.title}」**。`,
           ),
         ],
         allowedMentions: { parse: [] },
@@ -83,7 +90,7 @@ export const titleCommand: CommandDefinition = {
 
     if (sub === 'list') {
       const profile = ctx.repos.profile.getOrCreate(guildCtx.guildId, interaction.user.id);
-      const titles = ctx.services.fun.listTitles(guildCtx.guildId, interaction.user.id);
+      const titles = ctx.services.title.listTitles(guildCtx.guildId, interaction.user.id);
       const desc =
         titles.length > 0
           ? titles
@@ -99,7 +106,7 @@ export const titleCommand: CommandDefinition = {
 
     if (sub === 'equip') {
       const name = interaction.options.getString('name', true);
-      const res = ctx.services.fun.equipTitle(guildCtx.guildId, interaction.user.id, name);
+      const res = ctx.services.title.equipTitle(guildCtx.guildId, interaction.user.id, name);
       if (!res.ok) {
         await interaction.reply({
           embeds: [createErrorEmbed('❌ 未拥有该称号', `你还没有解锁「${name}」，请先用 \`/称号 列表\` 查看。`)],
@@ -115,7 +122,7 @@ export const titleCommand: CommandDefinition = {
     }
 
     if (sub === 'clear') {
-      ctx.services.fun.clearTitle(guildCtx.guildId, interaction.user.id);
+      ctx.services.title.clearTitle(guildCtx.guildId, interaction.user.id);
       await interaction.reply({
         embeds: [createSuccessEmbed('✅ 已卸下称号', '已清除当前佩戴的展示称号。')],
         flags: MessageFlags.Ephemeral,

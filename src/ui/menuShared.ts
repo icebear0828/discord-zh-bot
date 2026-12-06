@@ -13,7 +13,7 @@ import type { ShopItem, ShopItemType } from '../db/repositories/shopRepo.js';
 import type { BlackjackGame } from '../services/blackjackService.js';
 import type { DiceChoice, RobTargetHints } from '../services/economyService.js';
 import type { InteractionAction } from '../services/funService.js';
-import type { LeaderboardType } from '../services/levelingService.js';
+import type { LeaderboardType } from '../services/leaderboardQueryService.js';
 import {
   DEFAULT_STAT_BOOST_DAILY_LIMIT,
   parseCpAffinityPayload,

@@ -1,8 +1,9 @@
 import type Database from 'better-sqlite3';
 import type { FunRepo, FortuneRecord } from '../db/repositories/funRepo.js';
+import type { GuildConfigRepo } from '../db/repositories/guildConfigRepo.js';
 import type { ProfileRepo } from '../db/repositories/profileRepo.js';
-import type { ShopRepo } from '../db/repositories/shopRepo.js';
 import { formatDateKeyInTz, pickFrom } from '../utils/common.js';
+import type { CreditLoanService } from './creditLoanService.js';
 
 export type InteractionAction = 'pat' | 'hug' | 'cuddle' | 'poke' | 'feed' | 'snowball';
 
@@ -10,6 +11,7 @@ export interface FortuneDrawResult {
   alreadyDrawn: boolean;
   record: FortuneRecord;
   balance: number;
+  garnished?: number;
 }
 
 interface InteractionResult {
@@ -19,6 +21,8 @@ interface InteractionResult {
   verbPhrase: string;
   count: number;
 }
+
+const LEGACY_DAILY_BASE = 200;
 
 const LUCK_TIERS: ReadonlyArray<{ tier: string; minBonus: number; maxBonus: number }> = [
   { tier: '大吉', minBonus: 60, maxBonus: 80 },
@@ -64,9 +68,10 @@ export class FunService {
   constructor(
     private readonly db: Database.Database,
     private readonly profileRepo: ProfileRepo,
-    private readonly shopRepo: ShopRepo,
     private readonly funRepo: FunRepo,
     private readonly timezone = 'Asia/Shanghai',
+    private readonly configRepo?: GuildConfigRepo,
+    private readonly creditLoanService?: CreditLoanService,
   ) {}
 
   drawDailyFortune(
@@ -76,6 +81,10 @@ export class FunService {
     rng: () => number = Math.random,
   ): FortuneDrawResult {
     const dateKey = formatDateKeyInTz(nowMs, this.timezone);
+    const dailyBase = this.configRepo
+      ? Math.max(0, this.configRepo.getOrCreate(guildId).economy.dailyBase)
+      : LEGACY_DAILY_BASE;
+    const scale = dailyBase > 0 ? Math.max(0.25, dailyBase / LEGACY_DAILY_BASE) : 1;
 
     return this.db.transaction((): FortuneDrawResult => {
       const existing = this.funRepo.getFortune(guildId, userId, dateKey);
@@ -88,9 +97,9 @@ export class FunService {
       const goodFor = pickFrom(GOOD_FOR_LIST, rng);
       const avoid = pickFrom(AVOID_LIST, rng);
       const luckyNumber = 1 + Math.min(98, Math.floor(rng() * 99));
-      const bonusCoins =
-        tierInfo.minBonus +
-        Math.floor(rng() * (tierInfo.maxBonus - tierInfo.minBonus + 1));
+      const minBonus = Math.max(1, Math.round(tierInfo.minBonus * scale));
+      const maxBonus = Math.max(minBonus, Math.round(tierInfo.maxBonus * scale));
+      const bonusCoins = minBonus + Math.floor(rng() * (maxBonus - minBonus + 1));
 
       const record: FortuneRecord = {
         guildId,
@@ -104,10 +113,32 @@ export class FunService {
         createdAt: nowMs,
       };
 
-      this.funRepo.saveFortune(record);
-      const updated = this.profileRepo.addCoins(guildId, userId, bonusCoins);
+      let garnished = 0;
+      let netBonus = bonusCoins;
+      if (this.creditLoanService && bonusCoins > 0) {
+        const garnishRes = this.creditLoanService.garnishIncomingCoins(
+          guildId,
+          userId,
+          bonusCoins,
+          'fortune',
+          nowMs,
+        );
+        garnished = garnishRes.garnished;
+        netBonus = garnishRes.netAmount;
+      }
 
-      return { alreadyDrawn: false, record, balance: updated.coins };
+      this.funRepo.saveFortune(record);
+      const updated =
+        netBonus > 0
+          ? this.profileRepo.addCoins(guildId, userId, netBonus)
+          : this.profileRepo.getOrCreate(guildId, userId);
+
+      return {
+        alreadyDrawn: false,
+        record,
+        balance: updated.coins,
+        ...(this.creditLoanService ? { garnished } : {}),
+      };
     })();
   }
 
@@ -126,59 +157,5 @@ export class FunService {
       verbPhrase: meta.verbPhrase,
       count,
     };
-  }
-
-  listTitles(guildId: string, userId: string): string[] {
-    return this.shopRepo
-      .listInventory(guildId, userId)
-      .filter((i) => i.itemType === 'title')
-      .map((i) => i.itemName);
-  }
-
-  grantTitle(guildId: string, userId: string, titleText: string): { created: boolean } {
-    const clean = titleText.trim();
-    const existing = this.shopRepo.findInventoryByTypeAndName(
-      guildId,
-      userId,
-      'title',
-      clean,
-    );
-    if (existing) {
-      return { created: false };
-    }
-
-    this.shopRepo.addInventoryItem({
-      guildId,
-      userId,
-      itemType: 'title',
-      itemName: clean,
-      payloadJson: JSON.stringify({ titleText: clean }),
-      quantity: 1,
-    });
-    return { created: true };
-  }
-
-  equipTitle(
-    guildId: string,
-    userId: string,
-    titleText: string,
-  ): { ok: true; title: string } | { ok: false } {
-    const owned = this.shopRepo.findInventoryByTypeAndName(
-      guildId,
-      userId,
-      'title',
-      titleText.trim(),
-    );
-    if (!owned) {
-      return { ok: false };
-    }
-    const profile = this.profileRepo.getOrCreate(guildId, userId);
-    this.profileRepo.save({ ...profile, equippedTitle: owned.itemName });
-    return { ok: true, title: owned.itemName };
-  }
-
-  clearTitle(guildId: string, userId: string): void {
-    const profile = this.profileRepo.getOrCreate(guildId, userId);
-    this.profileRepo.save({ ...profile, equippedTitle: null });
   }
 }

@@ -1045,8 +1045,8 @@ describe('menu router & multiplayer interaction flows', () => {
     expect(ctx.services.blackjack.getActiveGame('g1', 'u1')).toBeNull();
 
     // Clear title via bag button
-    ctx.services.fun.grantTitle('g1', 'u1', '测试称号');
-    ctx.services.fun.equipTitle('g1', 'u1', '测试称号');
+    ctx.services.title.grantTitle('g1', 'u1', '测试称号');
+    ctx.services.title.equipTitle('g1', 'u1', '测试称号');
     expect(ctx.repos.profile.getOrCreate('g1', 'u1').equippedTitle).toBe('测试称号');
     const clearTitle = createButtonMock({ customId: 'menu:bag:clear_title', userId: 'u1' });
     await routeInteraction(clearTitle.interaction, ctx);

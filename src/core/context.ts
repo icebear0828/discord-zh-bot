@@ -18,9 +18,11 @@ import type { ImageRepo } from '../db/repositories/imageRepo.js';
 import type { MonitorRepo } from '../db/repositories/monitorRepo.js';
 import type { RpgRepo } from '../db/repositories/rpgRepo.js';
 import type { LevelingService } from '../services/levelingService.js';
+import type { LeaderboardQueryService } from '../services/leaderboardQueryService.js';
 import type { EconomyService } from '../services/economyService.js';
 import type { BlackjackManager } from '../services/blackjackService.js';
 import type { ShopService } from '../services/shopService.js';
+import type { TitleService } from '../services/titleService.js';
 import type { FunService } from '../services/funService.js';
 import type { GiveawayService } from '../services/giveawayService.js';
 import type { InviteService } from '../services/inviteService.js';
@@ -60,9 +62,11 @@ export interface AppContext {
   };
   services: {
     leveling: LevelingService;
+    leaderboard: LeaderboardQueryService;
     economy: EconomyService;
     blackjack: BlackjackManager;
     shop: ShopService;
+    title: TitleService;
     fun: FunService;
     giveaway: GiveawayService;
     invite: InviteService;

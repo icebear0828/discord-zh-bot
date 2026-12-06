@@ -653,10 +653,16 @@ export function formatFortuneMenuOutcome(
   res: FortuneDrawResult,
   cfg: EconomyDisplayConfig,
 ): { feedback: MenuFeedback; highlight?: MessageCreateOptions } {
+  const garnished = res.garnished ?? 0;
+  const netCoins = Math.max(0, res.record.bonusCoins - garnished);
+  const garnishLine =
+    !res.alreadyDrawn && garnished > 0
+      ? `\n⚖️ *（因逾期欠款，系统自动强制划扣 **${garnished}** ${cfg.currencyName} 抵债，实到 **+${netCoins}**）*`
+      : '';
   const feedback: MenuFeedback = {
     type: res.alreadyDrawn ? 'info' : 'success',
     text: [
-      `🎋 今日运势：**【${res.record.luckTier}】**${res.alreadyDrawn ? '（今日已抽签）' : ` · 首抽获赠 ${cfg.currencyEmoji} **+${res.record.bonusCoins}** ${cfg.currencyName}！`}`,
+      `🎋 今日运势：**【${res.record.luckTier}】**${res.alreadyDrawn ? '（今日已抽签）' : ` · 首抽获赠 ${cfg.currencyEmoji} **+${res.record.bonusCoins}** ${cfg.currencyName}！`}${garnishLine}`,
       `🟢 宜：${res.record.goodFor} ｜ 🔴 忌：${res.record.avoid} ｜ 🔢 幸运数字：**${res.record.luckyNumber}**`,
     ].join('\n'),
   };

@@ -18,13 +18,13 @@ import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import { InviteRepo } from '../../src/db/repositories/inviteRepo.js';
 import { ProfileRepo } from '../../src/db/repositories/profileRepo.js';
 import { CreditLoanService } from '../../src/services/creditLoanService.js';
+import { LeaderboardQueryService } from '../../src/services/leaderboardQueryService.js';
 import {
   EconomyService,
   getDateKey,
   resolveRobAdminPersona,
   SLOT_SYMBOLS,
 } from '../../src/services/economyService.js';
-import { LevelingService } from '../../src/services/levelingService.js';
 
 describe('economyService', () => {
   it('computes Shanghai date keys and daily streak rewards', () => {
@@ -304,7 +304,7 @@ describe('economyService', () => {
     const profileRepo = new ProfileRepo(db);
     const inviteRepo = new InviteRepo(db);
     const svc = new EconomyService(db, configRepo, profileRepo, 'Asia/Shanghai');
-    const levelingSvc = new LevelingService(configRepo, profileRepo, inviteRepo);
+    const lbSvc = new LeaderboardQueryService(profileRepo, inviteRepo);
 
     profileRepo.addCoins('g1', 'u1', 500);
     profileRepo.addCoins('g1', 'u2', 500);
@@ -328,10 +328,9 @@ describe('economyService', () => {
 
     // Setup fresh profiles for listRobTargets & net-worth leaderboard
     const db2 = createDatabase(':memory:');
-    const cfgRepo2 = new GuildConfigRepo(db2);
     const profRepo2 = new ProfileRepo(db2);
     const invRepo2 = new InviteRepo(db2);
-    const lvlSvc2 = new LevelingService(cfgRepo2, profRepo2, invRepo2);
+    const lbSvc2 = new LeaderboardQueryService(profRepo2, invRepo2);
 
     profRepo2.addCoins('g1', 'attacker', 9000); // excluded when excludeUserId='attacker'
     profRepo2.addCoins('g1', 'poorPocket', 99);
@@ -362,7 +361,7 @@ describe('economyService', () => {
       'richPocket',
     ]);
 
-    const lb = lvlSvc2.getLeaderboard('g1', 'coins', 1, 10);
+    const lb = lbSvc2.getLeaderboard('g1', 'coins', 1, 10);
     expect(lb.items).toEqual([
       { userId: 'attacker', primaryValue: 9000, secondaryValue: 0, equippedTitle: null },
       { userId: 'poorPocket', primaryValue: 5099, secondaryValue: 5000, equippedTitle: null },
@@ -371,8 +370,7 @@ describe('economyService', () => {
       { userId: 'richPocket', primaryValue: 600, secondaryValue: 100, equippedTitle: null },
     ]);
 
-    // Check levelingSvc variable used without unused warning
-    expect(levelingSvc.getLeaderboard('g1', 'coins').items.length).toBe(2);
+    expect(lbSvc.getLeaderboard('g1', 'coins').items.length).toBe(2);
 
     db2.close();
     db.close();

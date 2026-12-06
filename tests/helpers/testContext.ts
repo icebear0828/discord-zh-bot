@@ -32,12 +32,14 @@ import { ImageClient } from '../../src/services/imageClient.js';
 import { DefaultImagePromptProcessor } from '../../src/services/imagePromptProcessor.js';
 import { ImageService } from '../../src/services/imageService.js';
 import { InviteService } from '../../src/services/inviteService.js';
+import { LeaderboardQueryService } from '../../src/services/leaderboardQueryService.js';
 import { LevelingService } from '../../src/services/levelingService.js';
 import { LlmClient } from '../../src/services/llmClient.js';
 import { MultiplayerService } from '../../src/services/multiplayerService.js';
 import { RpgService } from '../../src/services/rpgService.js';
 import { ShopService } from '../../src/services/shopService.js';
 import { SocialPetService } from '../../src/services/socialPetService.js';
+import { TitleService } from '../../src/services/titleService.js';
 import {
   WorldEventService,
   type RpgWorldBossBridge,
@@ -187,7 +189,8 @@ export function createTestHarness(options?: TestContextOptions): TestHarness {
       image: imageRepo,
     },
     services: {
-      leveling: new LevelingService(guildConfig, profile, invite, creditLoan, rpg),
+      leveling: new LevelingService(guildConfig, profile),
+      leaderboard: new LeaderboardQueryService(profile, invite, creditLoan, rpg),
       economy: new EconomyService(db, guildConfig, profile, timezone, chaos, creditLoan),
       blackjack: new BlackjackManager(db, profile, blackjackRepo, creditLoan),
       shop: new ShopService(db, profile, shop, {
@@ -198,7 +201,8 @@ export function createTestHarness(options?: TestContextOptions): TestHarness {
         rpgRepo,
         timezone,
       }),
-      fun: new FunService(db, profile, shop, fun, timezone),
+      title: new TitleService(profile, shop),
+      fun: new FunService(db, profile, fun, timezone, guildConfig, creditLoan),
       giveaway: new GiveawayService(giveaway),
       invite: new InviteService(invite),
       multiplayer: new MultiplayerService(db, profile, redPacket, chaos, duelRepo, creditLoan),

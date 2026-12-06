@@ -3,6 +3,7 @@ import { createDatabase } from '../../src/db/database.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import { ProfileRepo } from '../../src/db/repositories/profileRepo.js';
 import { InviteRepo } from '../../src/db/repositories/inviteRepo.js';
+import { LeaderboardQueryService } from '../../src/services/leaderboardQueryService.js';
 import {
   calculateLevelProgress,
   getHeatMultiplier,
@@ -39,8 +40,7 @@ describe('levelingService', () => {
     const db = createDatabase(':memory:');
     const configRepo = new GuildConfigRepo(db);
     const profileRepo = new ProfileRepo(db);
-    const inviteRepo = new InviteRepo(db);
-    const svc = new LevelingService(configRepo, profileRepo, inviteRepo);
+    const svc = new LevelingService(configRepo, profileRepo);
 
     const t0 = 1_700_000_000_000;
     const r1 = svc.awardMessageXp('g1', 'u1', 'c1', t0, () => 0.5);
@@ -84,8 +84,7 @@ describe('levelingService', () => {
     const db = createDatabase(':memory:');
     const configRepo = new GuildConfigRepo(db);
     const profileRepo = new ProfileRepo(db);
-    const inviteRepo = new InviteRepo(db);
-    const svc = new LevelingService(configRepo, profileRepo, inviteRepo);
+    const svc = new LevelingService(configRepo, profileRepo);
 
     const cfg = configRepo.getOrCreate('g1');
     configRepo.updateLeveling('g1', {
@@ -226,7 +225,8 @@ describe('levelingService', () => {
     const configRepo = new GuildConfigRepo(db);
     const profileRepo = new ProfileRepo(db);
     const inviteRepo = new InviteRepo(db);
-    const svc = new LevelingService(configRepo, profileRepo, inviteRepo);
+    const svc = new LevelingService(configRepo, profileRepo);
+    const lbSvc = new LeaderboardQueryService(profileRepo, inviteRepo);
 
     const pIce = profileRepo.getOrCreate('g1', 'u-ice');
     profileRepo.save({
@@ -258,7 +258,7 @@ describe('levelingService', () => {
     expect(msgRes.leveledUp).toBe(false);
     expect(profileRepo.getOrCreate('g1', 'u-straw').level).toBe(114514);
 
-    const lb = svc.getLeaderboard('g1', 'xp', 1, 10);
+    const lb = lbSvc.getLeaderboard('g1', 'xp', 1, 10);
     expect(lb.items[0]?.userId).toBe('u-straw');
     expect(lb.items[0]?.secondaryValue).toBe(114514);
     expect(lb.items[1]?.userId).toBe('u-ice');
@@ -285,7 +285,7 @@ describe('levelingService', () => {
     expect(upRes.statGained).toBe(2);
     expect(upRes.statValue).toBe(2);
 
-    const statLb = svc.getLeaderboard('g1', 'stat', 1, 10);
+    const statLb = lbSvc.getLeaderboard('g1', 'stat', 1, 10);
     expect(statLb.items[0]?.userId).toBe('u-straw');
     expect(statLb.items[0]?.primaryValue).toBe(114514);
     expect(statLb.items[1]?.userId).toBe('u-ice');
@@ -317,8 +317,7 @@ describe('levelingService', () => {
     const db = createDatabase(':memory:');
     const configRepo = new GuildConfigRepo(db);
     const profileRepo = new ProfileRepo(db);
-    const inviteRepo = new InviteRepo(db);
-    const svc = new LevelingService(configRepo, profileRepo, inviteRepo);
+    const svc = new LevelingService(configRepo, profileRepo);
 
     profileRepo.setLevelReward('g1', 1, 'role-lv1');
     profileRepo.setLevelReward('g1', 5, 'role-lv5');

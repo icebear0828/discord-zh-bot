@@ -7,7 +7,8 @@ import {
 } from 'discord.js';
 import type { GuildConfig, ModuleKey } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
-import { parseCardColor, type LeaderboardType } from '../../services/levelingService.js';
+import type { LeaderboardType } from '../../services/leaderboardQueryService.js';
+import { parseCardColor } from '../../services/levelingService.js';
 import { getRpgRealmInfo } from '../../services/rpgService.js';
 import { PET_SPECIES_MAP } from '../../services/socialPetService.js';
 import { COLORS, formatDurationZh, renderProgressBar } from '../embeds.js';
@@ -226,7 +227,7 @@ function createLeaderboardEmbedAndMeta(
   const guildCfg = ctx.repos.guildConfig.getOrCreate(guildId);
   const cfg = guildCfg.economy;
   const lvlCfg = guildCfg.leveling;
-  const res = ctx.services.leveling.getLeaderboard(guildId, lbType, lbPage, 10);
+  const res = ctx.services.leaderboard.getLeaderboard(guildId, lbType, lbPage, 10);
 
   const titleMap: Record<LeaderboardType, string> = {
     xp: '📈 服务器等级经验排行榜',

@@ -17,7 +17,7 @@ import { BlackjackManager, type Card } from '../../src/services/blackjackService
 import { ChaosService } from '../../src/services/chaosService.js';
 import { CreditLoanService } from '../../src/services/creditLoanService.js';
 import { EconomyService } from '../../src/services/economyService.js';
-import { LevelingService } from '../../src/services/levelingService.js';
+import { LeaderboardQueryService } from '../../src/services/leaderboardQueryService.js';
 import { MultiplayerService } from '../../src/services/multiplayerService.js';
 import { RpgService } from '../../src/services/rpgService.js';
 import { ShopService } from '../../src/services/shopService.js';
@@ -98,8 +98,7 @@ function createIntegratedFixture() {
     'Asia/Shanghai',
     creditLoan,
   );
-  const leveling = new LevelingService(
-    guildConfigRepo,
+  const leaderboard = new LeaderboardQueryService(
     profileRepo,
     inviteRepo,
     creditLoan,
@@ -123,7 +122,7 @@ function createIntegratedFixture() {
     chaos,
     worldEvent,
     socialPet,
-    leveling,
+    leaderboard,
   };
 }
 
@@ -535,7 +534,7 @@ describe('economy, credit, deadbeat, garnish, gambling & RPG integration', () =>
       chaos,
       socialPet,
       rpg,
-      leveling,
+      leaderboard,
     } = createIntegratedFixture();
 
     profileRepo.addCoins('g1', 'p1', 100_000);
@@ -624,19 +623,19 @@ describe('economy, credit, deadbeat, garnish, gambling & RPG integration', () =>
     expect(p1Stats.totalWagered).toBe(100 + 100 + 200 + 500 + 300 + 400 + 250);
     expect(p2Stats.totalWagered).toBe(500 + 300 + 400 + 250);
 
-    // Seed hustle, deadbeat, and RPG records to verify all 6 new leaderboards in LevelingService
+    // Seed hustle, deadbeat, and RPG records to verify all 6 new leaderboards in LeaderboardQueryService
     creditLoan.sellButt('g1', 'p1', BASE_TIME, () => 0.5);
     creditLoan.adjustCredit('g1', 'p3_deadbeat', -400, 'drop', BASE_TIME);
     rpg.chooseOrSwitchClass('g1', 'p1', 'paladin', BASE_TIME);
 
-    expect(leveling.getLeaderboard('g1', 'credit').items.length).toBeGreaterThan(0);
-    expect(leveling.getLeaderboard('g1', 'deadbeat').items.map((i) => i.userId)).toContain(
+    expect(leaderboard.getLeaderboard('g1', 'credit').items.length).toBeGreaterThan(0);
+    expect(leaderboard.getLeaderboard('g1', 'deadbeat').items.map((i) => i.userId)).toContain(
       'p3_deadbeat',
     );
-    expect(leveling.getLeaderboard('g1', 'hustle').items[0]?.userId).toBe('p1');
-    expect(leveling.getLeaderboard('g1', 'gambling_profit').items[0]?.userId).toBe('p1');
-    expect(leveling.getLeaderboard('g1', 'gambling_loss').items[0]?.userId).toBe('p2');
-    expect(leveling.getLeaderboard('g1', 'rpg').items[0]?.userId).toBe('p1');
+    expect(leaderboard.getLeaderboard('g1', 'hustle').items[0]?.userId).toBe('p1');
+    expect(leaderboard.getLeaderboard('g1', 'gambling_profit').items[0]?.userId).toBe('p1');
+    expect(leaderboard.getLeaderboard('g1', 'gambling_loss').items[0]?.userId).toBe('p2');
+    expect(leaderboard.getLeaderboard('g1', 'rpg').items[0]?.userId).toBe('p1');
 
     db.close();
   });

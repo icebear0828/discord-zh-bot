@@ -40,7 +40,9 @@ export const fortuneCommand: CommandDefinition = {
           name: `${cfg.currencyEmoji} 运势彩头`,
           value: res.alreadyDrawn
             ? `今日首抽已领 **+${res.record.bonusCoins}** ${cfg.currencyName}（当前余额 ${res.balance}）`
-            : `首次抽签获赠 **+${res.record.bonusCoins}** ${cfg.currencyName}！（当前余额 ${res.balance}）`,
+            : (res.garnished ?? 0) > 0
+              ? `首次抽签获赠 **+${res.record.bonusCoins}** ${cfg.currencyName}（逾期强扣 **${res.garnished}** 抵债，当前余额 ${res.balance}）`
+              : `首次抽签获赠 **+${res.record.bonusCoins}** ${cfg.currencyName}！（当前余额 ${res.balance}）`,
         },
       )
       .setTimestamp();

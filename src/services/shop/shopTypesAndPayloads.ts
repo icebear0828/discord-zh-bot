@@ -178,10 +178,6 @@ export type UseInventoryResult =
       activeBoostExpiresAt?: number;
     };
 
-export interface TitlePayload {
-  titleText: string;
-}
-
 export interface BoostPayload {
   multiplier: number;
   durationSec: number;

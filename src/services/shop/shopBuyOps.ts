@@ -3,6 +3,7 @@ import { CREDIT_SCORE_MAX, getCreditTier } from '../creditLoan/creditTiersAndFla
 import { getDateKey } from '../economy/economyTypesAndDates.js';
 import { DEFAULT_RPG_CONFIG, generateShopRpgLoot, getRpgRealmInfo } from '../rpgService.js';
 import { applyPetXp, unlockRelationshipMilestoneTitles } from '../socialPetService.js';
+import { grantTitleRecord, hasOwnedTitle, normalizeTitleText } from '../titleService.js';
 import { openMysteryBoxInTx } from './mysteryBoxEngine.js';
 import {
   parseCpAffinityPayload,
@@ -17,7 +18,6 @@ import {
   type RpgSupplyResult,
   type ShopOpsContext,
   type StatBoostOutcome,
-  type TitlePayload,
 } from './shopTypesAndPayloads.js';
 
 type BuyOkExtras = Partial<
@@ -93,13 +93,7 @@ export function buyItemOp(
     }
 
     if (item.type === 'title' && item.titleText) {
-      const owned = ctx.shopRepo.findInventoryByTypeAndName(
-        guildId,
-        userId,
-        'title',
-        item.titleText,
-      );
-      if (owned) {
+      if (hasOwnedTitle(ctx.shopRepo, guildId, userId, item.titleText)) {
         return { ok: false, reason: 'already_owned' };
       }
     }
@@ -336,24 +330,15 @@ export function buyItemOp(
     }
 
     if (item.type === 'title' && item.titleText) {
-      const payload: TitlePayload = { titleText: item.titleText };
-      const inv = ctx.shopRepo.addInventoryItem({
-        guildId,
-        userId,
-        itemType: 'title',
-        itemName: item.titleText,
-        payloadJson: JSON.stringify(payload),
-        quantity: 1,
-        acquiredAt: nowMs,
-      });
+      const granted = grantTitleRecord(ctx.shopRepo, guildId, userId, item.titleText, nowMs);
       ctx.profileRepo.save({
         ...profile,
         coins: nextCoins,
-        equippedTitle: item.titleText,
+        equippedTitle: granted.title,
       });
       return makeBuyOk(item, finalPrice, nextCoins, {
-        equippedTitle: item.titleText,
-        addedInventory: inv,
+        equippedTitle: granted.title,
+        addedInventory: granted.item,
       });
     }
 
@@ -401,8 +386,8 @@ export function buyCustomTitleOp(
   rawTitle: string,
   nowMs = Date.now(),
 ): BuyResult {
-  const cleanTitle = rawTitle.trim();
-  if (cleanTitle.length < 1 || cleanTitle.length > 20) {
+  const cleanTitle = normalizeTitleText(rawTitle);
+  if (!cleanTitle) {
     return { ok: false, reason: 'invalid_title' };
   }
 
@@ -421,32 +406,22 @@ export function buyCustomTitleOp(
       return { ok: false, reason: 'insufficient_funds', finalPrice };
     }
 
-    const owned = ctx.shopRepo.findInventoryByTypeAndName(guildId, userId, 'title', cleanTitle);
-    if (owned) {
+    if (hasOwnedTitle(ctx.shopRepo, guildId, userId, cleanTitle)) {
       return { ok: false, reason: 'already_owned' };
     }
 
     ctx.shopRepo.decrementStock(guildId, item.id);
     const nextCoins = profile.coins - finalPrice;
-    const payload: TitlePayload = { titleText: cleanTitle };
-    const inv = ctx.shopRepo.addInventoryItem({
-      guildId,
-      userId,
-      itemType: 'title',
-      itemName: cleanTitle,
-      payloadJson: JSON.stringify(payload),
-      quantity: 1,
-      acquiredAt: nowMs,
-    });
+    const granted = grantTitleRecord(ctx.shopRepo, guildId, userId, cleanTitle, nowMs);
     ctx.profileRepo.save({
       ...profile,
       coins: nextCoins,
-      equippedTitle: cleanTitle,
+      equippedTitle: granted.title,
     });
 
     return makeBuyOk(item, finalPrice, nextCoins, {
-      equippedTitle: cleanTitle,
-      addedInventory: inv,
+      equippedTitle: granted.title,
+      addedInventory: granted.item,
     });
   })();
 }

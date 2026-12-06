@@ -119,8 +119,8 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
     ctx.repos.profile.addCoins('g1', 'u1', 2000);
     ctx.repos.profile.addCoins('g1', 'u2', 1500);
     ctx.services.economy.deposit('g1', 'u1', 500);
-    ctx.services.fun.grantTitle('g1', 'u1', '黄金矿工');
-    ctx.services.fun.equipTitle('g1', 'u1', '黄金矿工');
+    ctx.services.title.grantTitle('g1', 'u1', '黄金矿工');
+    ctx.services.title.equipTitle('g1', 'u1', '黄金矿工');
 
     // Add > 25 shop items and inventory items with extra-long text to test truncation & capping
     const longText = '超长商品描述'.repeat(30);
