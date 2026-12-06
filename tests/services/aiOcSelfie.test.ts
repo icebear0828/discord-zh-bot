@@ -478,11 +478,20 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     });
     expect(allowedR18.nsfw).toBe(true);
     expect(allowedR18.spoiler).toBe(true);
-    expect(allowedR18.prompt.startsWith('nsfw, 1girl, solo,')).toBe(true);
+    expect(allowedR18.prompt.startsWith('0.66::artist:toosaka asagi::')).toBe(true);
+    expect(allowedR18.prompt).toContain('colored lineart, thin lineart, clean lineart, detailed, sharp focus, nsfw, 1girl, solo,');
+    expect(allowedR18.prompt).toContain('A bright airy anime illustration with delicate colored lineart and soft translucent cel shading');
+    expect(allowedR18.prompt).toContain('Clear morning sunlight from the right side window casts faint lavender-pink shadows');
+    expect(allowedR18.prompt).toContain('1.25::half-closed eyes, heart-shaped pupils, watery eyes');
+    expect(allowedR18.qualityToggle).toBe(true);
+    expect(allowedR18.ucPreset).toBe(0);
     expect(allowedR18.prompt).not.toContain('rating:explicit');
     expect(allowedR18.prompt).toContain('-1.5::censored, mosaic censoring, bar censor::');
     expect(allowedR18.negativePrompt).toContain('mosaic censoring');
-    expect(allowedR18.charCaptions[0]?.char_caption).toContain(oc.appearance);
+    expect(allowedR18.charCaptions[0]?.char_caption).toContain('sparkling eyes, detailed eyes, long eyelashes');
+    expect(allowedR18.charCaptions[0]?.char_caption).toContain('fine hair strands');
+    expect(allowedR18.charCaptions[0]?.char_caption).toContain('very pale white skin, subtle dewy sheen on collarbone and breasts, sweat, shiny wet skin');
+    expect(allowedR18.charCaptions[0]?.char_caption).not.toMatch(/\b(?:slender figure|medium breasts|small breasts)\b/i);
     expect(allowedR18.charCaptions[0]?.char_caption).toContain('smooth dewy skin');
     expect(allowedR18.charCaptions[0]?.char_caption).toContain('open white lace lingerie');
     // Custom outfit should not include default silhouetteGuard
@@ -837,7 +846,11 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     });
     expect(nsfwDuo.nsfw).toBe(true);
     expect(nsfwDuo.spoiler).toBe(true);
-    expect(nsfwDuo.prompt.startsWith('nsfw, 1girl, 1boy,')).toBe(true);
+    expect(nsfwDuo.prompt.startsWith('0.58::artist:toosaka asagi::')).toBe(true);
+    expect(nsfwDuo.prompt).toContain('colored lineart, thin lineart, clean lineart, detailed, sharp focus, nsfw, 1girl, 1boy,');
+    expect(nsfwDuo.prompt).toContain('0.22::artist:hews::');
+    expect(nsfwDuo.qualityToggle).toBe(true);
+    expect(nsfwDuo.ucPreset).toBe(0);
     expect(nsfwDuo.prompt).not.toContain('rating:explicit');
     expect(nsfwDuo.prompt).toContain('censored, mosaic censoring, bar censor');
     expect(nsfwDuo.charCaptions).toHaveLength(2);

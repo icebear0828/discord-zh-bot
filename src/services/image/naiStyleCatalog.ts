@@ -36,6 +36,10 @@ export interface NaiStylePresetChoice {
   readonly tailGuardBright: string;
   readonly extraUcTerms: string;
   readonly stripBaseUcTerms?: readonly string[];
+  readonly artistFirst?: boolean;
+  readonly lineHeadTags?: string;
+  readonly qualityToggle?: boolean;
+  readonly ucPreset?: number;
 }
 
 export const NAI_STYLE_PRESET_CHOICES: readonly NaiStylePresetChoice[] = [
@@ -159,9 +163,9 @@ export const NAI_STYLE_PRESET_CHOICES: readonly NaiStylePresetChoice[] = [
     cfgRescaleWarm: 0.12,
     cfgRescaleBright: 0.12,
     ucPrefixWarm:
-      '0.65::tan, tanlines, orange skin, dark skin, peach skin, yellow skin::, 0.70::flat color, simple shading, white skin, colorless skin::, 0.80::impasto, thick painting, oil painting (medium), realistic, 3d, photorealistic, greasy skin, shiny plastic skin::, 0.70::overexposed, blown highlights, washed out, milky fog, dark room, gloomy, harsh spotlight::',
+      '0.85::closed mouth, angry, serious, sad, ugly face, distorted face, cross-eyed, crazy eyes::, 0.65::tan, tanlines, orange skin, dark skin, peach skin, yellow skin::, 0.70::flat color, simple shading, white skin, colorless skin::, 0.80::impasto, thick painting, oil painting (medium), realistic, 3d, photorealistic, greasy skin, shiny plastic skin::, 0.70::overexposed, blown highlights, washed out, milky fog, dark room, gloomy, harsh spotlight::',
     ucPrefixBright:
-      '0.65::tan, tanlines, orange skin, dark skin, peach skin, yellow skin::, 0.70::flat color, simple shading, white skin, colorless skin::, 0.80::impasto, thick painting, oil painting (medium), realistic, 3d, photorealistic, greasy skin, shiny plastic skin::, 0.70::overexposed, blown highlights, washed out, milky fog, dark room, gloomy, harsh spotlight::',
+      '0.85::closed mouth, angry, serious, sad, ugly face, distorted face, cross-eyed, crazy eyes::, 0.65::tan, tanlines, orange skin, dark skin, peach skin, yellow skin::, 0.70::flat color, simple shading, white skin, colorless skin::, 0.80::impasto, thick painting, oil painting (medium), realistic, 3d, photorealistic, greasy skin, shiny plastic skin::, 0.70::overexposed, blown highlights, washed out, milky fog, dark room, gloomy, harsh spotlight::',
     tailGuardWarm: '-1.5::backlighting, dark room, night::',
     tailGuardBright: '-1.5::backlighting, dark room, night::',
     extraUcTerms: '',
@@ -175,6 +179,10 @@ export const NAI_STYLE_PRESET_CHOICES: readonly NaiStylePresetChoice[] = [
       'washed out',
       'harsh spotlight',
     ],
+    artistFirst: true,
+    lineHeadTags: 'colored lineart, thin lineart, clean lineart, detailed, sharp focus',
+    qualityToggle: true,
+    ucPreset: 0,
   },
   {
     id: 'style_02b',
@@ -260,22 +268,19 @@ export interface SelfieAutoStyleSpec {
   tailGuard: string;
   extraUcTerms: string;
   stripBaseUcTerms?: readonly string[];
+  artistFirst?: boolean;
+  lineHeadTags?: string;
+  qualityToggle?: boolean;
+  ucPreset?: number;
 }
 
-const BAIHUJI_OC_PROFILE_ID = 'crimson_camellia';
-
-// Baihuji-specialized Style 08 V5 (A2): Ashima face-lock aligned with SFW 4A while preserving full Style 08 bright-cel watery-flesh DNA
-const STYLE08_BAIHUJI_BOUDOIR_ARTIST =
-  '0.56::artist:ashima (roro046)::, 0.28::artist:toosaka asagi::, 0.22::artist:tiv::, 0.40::artist:mignon::, 0.24::artist:kairunoburogu::, year 2024';
-
-const STYLE08_BAIHUJI_HARDCORE_ARTIST =
-  '0.56::artist:ashima (roro046)::, 0.26::artist:toosaka asagi::, 0.20::artist:tiv::, 0.38::artist:mignon::, 0.28::artist:kairunoburogu::, 0.20::artist:hews::, year 2024';
+const STYLE08_FACE_EXPRESSION_UC_RE =
+  /0\.85::closed mouth, angry, serious, sad, ugly face, distorted face, cross-eyed, crazy eyes::,\s*/i;
 
 /**
  * Resolve verified artist string & exposure gear for OC selfies:
  * - SFW -> Style 4A (Ashima x Dino x Ask cold-porcelain silky luster)
- * - R18 -> Style 08 V5 (stock Toosaka x Tiv x Mignon x Kairu [+0.22 Hews] by default;
- *          Baihuji `crimson_camellia` uses A2 Ashima face-locked Style 08 variant)
+ * - R18 -> Stock Style 08 V5 (Toosaka x Tiv x Mignon x Kairu [+0.22 Hews], cfg=0.12, quality_toggle=true, uc_preset=0)
  */
 export function resolveSelfieAutoStyleSpec(params: {
   nsfw: boolean;
@@ -283,28 +288,30 @@ export function resolveSelfieAutoStyleSpec(params: {
   hasHardcoreExplicit: boolean;
   brightDaylightScene: boolean;
   nightScene?: boolean;
+  omitFaceExpressionUc?: boolean;
   ocProfileId?: string;
 }): SelfieAutoStyleSpec {
   if (params.nsfw) {
     const preset = STYLE_MAP.get('style_08')!;
     const useHardcore = Boolean(params.isDuo || params.hasHardcoreExplicit);
-    const isBaihuji = params.ocProfileId?.trim() === BAIHUJI_OC_PROFILE_ID;
-    const artistString = isBaihuji
-      ? useHardcore
-        ? STYLE08_BAIHUJI_HARDCORE_ARTIST
-        : STYLE08_BAIHUJI_BOUDOIR_ARTIST
-      : useHardcore && preset.hardcoreArtistString
-        ? preset.hardcoreArtistString
-        : preset.artistString;
+    const artistString =
+      useHardcore && preset.hardcoreArtistString ? preset.hardcoreArtistString : preset.artistString;
     const tailGuard = params.nightScene ? '-1.5::backlighting::' : preset.tailGuardWarm;
+    const ucPrefix = params.omitFaceExpressionUc
+      ? preset.ucPrefixWarm.replace(STYLE08_FACE_EXPRESSION_UC_RE, '')
+      : preset.ucPrefixWarm;
     return {
       presetId: 'style_08',
       artistString,
       cfgRescale: preset.cfgRescaleWarm,
-      ucPrefix: preset.ucPrefixWarm,
+      ucPrefix,
       tailGuard,
       extraUcTerms: preset.extraUcTerms,
       ...(preset.stripBaseUcTerms ? { stripBaseUcTerms: preset.stripBaseUcTerms } : {}),
+      ...(preset.artistFirst ? { artistFirst: true } : {}),
+      ...(preset.lineHeadTags ? { lineHeadTags: preset.lineHeadTags } : {}),
+      ...(preset.qualityToggle !== undefined ? { qualityToggle: preset.qualityToggle } : {}),
+      ...(preset.ucPreset !== undefined ? { ucPreset: preset.ucPreset } : {}),
     };
   }
 
@@ -333,6 +340,8 @@ export function applyNaiStylePresetToPrompt(params: {
   prompt: string;
   negativePrompt: string;
   cfgRescale?: number;
+  qualityToggle?: boolean;
+  ucPreset?: number;
 } {
   const preset = resolveNaiStylePreset(params.styleId);
   if (!preset || preset.id === 'none') {
@@ -359,13 +368,20 @@ export function applyNaiStylePresetToPrompt(params: {
 
   const alreadyHasArtist = EXISTING_ARTIST_TAG_RE.test(promptText);
   let nextPrompt = promptText;
+  if (preset.lineHeadTags && !/\bcolored\s+lineart\b/i.test(nextPrompt)) {
+    nextPrompt = `${preset.lineHeadTags}, ${nextPrompt}`;
+  }
   if (tailGuard && !nextPrompt.includes(tailGuard)) {
     const trimmed = nextPrompt.replace(/,+\s*$/, '');
     nextPrompt = `${trimmed},\n${tailGuard},`;
   }
   if (chosenArtist && !alreadyHasArtist) {
-    const trimmed = nextPrompt.replace(/,+\s*$/, '');
-    nextPrompt = `${trimmed},\n\n${chosenArtist}`;
+    if (preset.artistFirst) {
+      nextPrompt = `${chosenArtist},\n${nextPrompt}`;
+    } else {
+      const trimmed = nextPrompt.replace(/,+\s*$/, '');
+      nextPrompt = `${trimmed},\n\n${chosenArtist}`;
+    }
   }
 
   const baseNegForMerge = preset.stripBaseUcTerms?.length
@@ -390,5 +406,7 @@ export function applyNaiStylePresetToPrompt(params: {
     prompt: nextPrompt,
     negativePrompt: nextNeg,
     ...(cfgRescale > 0 ? { cfgRescale } : {}),
+    ...(preset.qualityToggle !== undefined ? { qualityToggle: preset.qualityToggle } : {}),
+    ...(preset.ucPreset !== undefined ? { ucPreset: preset.ucPreset } : {}),
   };
 }

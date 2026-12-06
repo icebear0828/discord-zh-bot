@@ -408,24 +408,28 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
     });
     expect(missionaryCompiled.framing).toBe('lower');
     expect(missionaryCompiled.charCaptions).toHaveLength(2);
+    expect(missionaryCompiled.prompt.startsWith('0.58::artist:toosaka asagi::')).toBe(true);
     expect(missionaryCompiled.prompt).toContain('from above');
     expect(missionaryCompiled.prompt).toContain('missionary');
     expect(missionaryCompiled.prompt).toContain('penetration');
-    expect(missionaryCompiled.prompt).toContain('0.56::artist:ashima (roro046)::');
-    expect(missionaryCompiled.prompt).toContain('0.26::artist:toosaka asagi::');
+    expect(missionaryCompiled.prompt).not.toContain('artist:ashima');
     expect(missionaryCompiled.prompt).toContain('artist:kairunoburogu');
-    expect(missionaryCompiled.prompt).toContain('0.20::artist:hews::');
+    expect(missionaryCompiled.prompt).toContain('0.22::artist:hews::');
     expect(missionaryCompiled.cfgRescale).toBeCloseTo(0.12, 2);
+    expect(missionaryCompiled.qualityToggle).toBe(true);
+    expect(missionaryCompiled.ucPreset).toBe(0);
     expect(missionaryCompiled.prompt).toContain('colored lineart, thin lineart, clean lineart');
     expect(missionaryCompiled.prompt).not.toContain('sparkling eyes');
+    expect(missionaryCompiled.prompt).not.toContain('heart-shaped pupils');
     expect(missionaryCompiled.prompt).not.toContain('light oak headboard');
     expect(missionaryCompiled.prompt).not.toContain('dim cozy bedroom');
     expect(missionaryCompiled.negativePrompt).toContain(
       '0.70::overexposed, blown highlights, washed out, milky fog, dark room, gloomy, harsh spotlight::',
     );
+    expect(missionaryCompiled.negativePrompt).not.toContain('closed mouth');
     expect(missionaryCompiled.negativePrompt).not.toMatch(/2::[^:]*\bflat color\b/);
 
-    // Non-Baihuji OC (e.g. baimaoji_sister) stays on stock Style 08 V5 without Ashima override
+    // Companion OC (e.g. baimaoji_sister) uses the same full Style 08 V5 T1 engine
     const sisterCompiled = compileOcSelfiePrompt({
       oc: { ...TEST_OC, id: 'baimaoji_sister' },
       activeOutfit: CAMELLIA_OUTFIT,
@@ -434,7 +438,7 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
       allowNsfw: true,
       allowTrustedSpecIntent: true,
     });
-    expect(sisterCompiled.prompt).toContain('0.58::artist:toosaka asagi::');
+    expect(sisterCompiled.prompt.startsWith('0.58::artist:toosaka asagi::')).toBe(true);
     expect(sisterCompiled.prompt).toContain('0.22::artist:hews::');
     expect(sisterCompiled.prompt).not.toContain('artist:ashima');
 

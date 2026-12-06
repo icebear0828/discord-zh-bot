@@ -82,13 +82,18 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
       isDuo: false,
       hasHardcoreExplicit: false,
       brightDaylightScene: false,
+      ocProfileId: 'crimson_camellia',
     });
     expect(r18Boudoir.presetId).toBe('style_08');
     expect(r18Boudoir.artistString).toBe(
       '0.66::artist:toosaka asagi::, 0.26::artist:tiv::, 0.44::artist:mignon::, 0.24::artist:kairunoburogu::, year 2024',
     );
     expect(r18Boudoir.artistString).not.toContain('artist:hews');
+    expect(r18Boudoir.artistString).not.toContain('artist:ashima');
     expect(r18Boudoir.cfgRescale).toBeCloseTo(0.12, 2);
+    expect(r18Boudoir.qualityToggle).toBe(true);
+    expect(r18Boudoir.ucPreset).toBe(0);
+    expect(r18Boudoir.ucPrefix).toContain('0.85::closed mouth, angry, serious, sad');
     expect(r18Boudoir.ucPrefix).toContain('0.65::tan, tanlines, orange skin');
     expect(r18Boudoir.ucPrefix).toContain('0.70::flat color, simple shading, white skin, colorless skin::');
     expect(r18Boudoir.ucPrefix).toContain('0.80::impasto, thick painting, oil painting (medium)');
@@ -102,7 +107,7 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
       isDuo: true,
       hasHardcoreExplicit: true,
       brightDaylightScene: false,
-      ocProfileId: 'baimaoji_sister',
+      ocProfileId: 'crimson_camellia',
     });
     expect(r18Hardcore.presetId).toBe('style_08');
     expect(r18Hardcore.artistString).toBe(
@@ -110,34 +115,8 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
     );
     expect(r18Hardcore.artistString).not.toContain('artist:ashima');
     expect(r18Hardcore.cfgRescale).toBeCloseTo(0.12, 2);
-
-    // Baihuji (`crimson_camellia`) uses the Ashima face-locked Style 08 A2 specialized string
-    const baihujiBoudoir = resolveSelfieAutoStyleSpec({
-      nsfw: true,
-      isDuo: false,
-      hasHardcoreExplicit: false,
-      brightDaylightScene: false,
-      ocProfileId: 'crimson_camellia',
-    });
-    expect(baihujiBoudoir.presetId).toBe('style_08');
-    expect(baihujiBoudoir.artistString).toBe(
-      '0.56::artist:ashima (roro046)::, 0.28::artist:toosaka asagi::, 0.22::artist:tiv::, 0.40::artist:mignon::, 0.24::artist:kairunoburogu::, year 2024',
-    );
-    expect(baihujiBoudoir.artistString).not.toContain('artist:hews');
-    expect(baihujiBoudoir.cfgRescale).toBeCloseTo(0.12, 2);
-
-    const baihujiHardcore = resolveSelfieAutoStyleSpec({
-      nsfw: true,
-      isDuo: true,
-      hasHardcoreExplicit: true,
-      brightDaylightScene: false,
-      ocProfileId: 'crimson_camellia',
-    });
-    expect(baihujiHardcore.presetId).toBe('style_08');
-    expect(baihujiHardcore.artistString).toBe(
-      '0.56::artist:ashima (roro046)::, 0.26::artist:toosaka asagi::, 0.20::artist:tiv::, 0.38::artist:mignon::, 0.28::artist:kairunoburogu::, 0.20::artist:hews::, year 2024',
-    );
-    expect(baihujiHardcore.cfgRescale).toBeCloseTo(0.12, 2);
+    expect(r18Hardcore.qualityToggle).toBe(true);
+    expect(r18Hardcore.ucPreset).toBe(0);
   });
 
   it('injects artist string, tail guard, UC tokens, and switches hardcore variant without duplicating existing artist tags', () => {
@@ -177,17 +156,20 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
     expect(r18Hard.prompt).toContain('artist:hews');
     expect(r18Hard.cfgRescale).toBeCloseTo(0.2, 2);
 
-    // Style 08 V5 boudoir vs hardcore (+hews) & strips conflicting 2:: flat color/3d overrides from base UC
+    // Style 08 V5 places artist string + colored lineart head tags at line 1-2, sets qualityToggle/ucPreset, & strips conflicting 2:: overrides
     const style08Boudoir = applyNaiStylePresetToPrompt({
       styleId: 'style_08',
       finalPrompt: 'nsfw, 1girl, solo, unbuttoned shirt, bare breasts, nipples, sunlit bedroom,',
       finalNegativePrompt:
         '2::extra characters, flat color, simple shading, 3d, realistic, photorealistic, anime screencap::, lowres, overexposed, washed out, harsh spotlight',
     });
-    expect(style08Boudoir.prompt).toContain('0.66::artist:toosaka asagi::');
+    expect(style08Boudoir.prompt.startsWith('0.66::artist:toosaka asagi::')).toBe(true);
+    expect(style08Boudoir.prompt).toContain('colored lineart, thin lineart, clean lineart, detailed, sharp focus,');
     expect(style08Boudoir.prompt).not.toContain('artist:hews');
     expect(style08Boudoir.prompt).toContain('-1.5::backlighting, dark room, night::');
     expect(style08Boudoir.cfgRescale).toBeCloseTo(0.12, 2);
+    expect(style08Boudoir.qualityToggle).toBe(true);
+    expect(style08Boudoir.ucPreset).toBe(0);
     expect(style08Boudoir.negativePrompt).toContain(
       '0.70::flat color, simple shading, white skin, colorless skin::',
     );
@@ -208,9 +190,11 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
       finalNegativePrompt: '2::extra characters, flat color::, lowres',
       charCount: 2,
     });
-    expect(style08Hardcore.prompt).toContain('0.58::artist:toosaka asagi::');
+    expect(style08Hardcore.prompt.startsWith('0.58::artist:toosaka asagi::')).toBe(true);
     expect(style08Hardcore.prompt).toContain('0.22::artist:hews::');
     expect(style08Hardcore.cfgRescale).toBeCloseTo(0.12, 2);
+    expect(style08Hardcore.qualityToggle).toBe(true);
+    expect(style08Hardcore.ucPreset).toBe(0);
     expect(style08Hardcore.negativePrompt).not.toContain('extra characters');
 
     // Explicit night prompt with style_08 omits conflicting `dark room, night` from tailGuard

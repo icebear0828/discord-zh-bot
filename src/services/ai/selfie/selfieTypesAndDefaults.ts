@@ -108,6 +108,8 @@ export interface CompiledOcSelfiePrompt {
   steps: number;
   scale: number;
   cfgRescale: number;
+  qualityToggle?: boolean;
+  ucPreset?: number;
   nsfw: boolean;
   spoiler: boolean;
   framing: OcSelfieFraming;

@@ -57,6 +57,10 @@ async function generateAndVerifySelfiePng(params: {
     steps: selfiePrompt.steps,
     scale: selfiePrompt.scale,
     cfgRescale: selfiePrompt.cfgRescale,
+    ...(selfiePrompt.qualityToggle !== undefined
+      ? { qualityToggle: selfiePrompt.qualityToggle }
+      : {}),
+    ...(selfiePrompt.ucPreset !== undefined ? { ucPreset: selfiePrompt.ucPreset } : {}),
     spoiler: selfiePrompt.spoiler,
   });
   if (!img.ok) {

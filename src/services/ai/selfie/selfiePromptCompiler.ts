@@ -23,6 +23,42 @@ import { applyGarmentModsToCostume, composeOcAppearanceForOutfit, filterConflict
 import { extractAnimalSpeciesWord, extractGuardInnerTerms, hasExplicitDuoIntent, hasExplicitUserNsfwIntent, inferGenderSubject, removeExtraCharactersFromUc, sanitizeFieldTags } from './selfieTagParser.js';
 import { selectCatalogPose } from './selfiePoseSelector.js';
 
+const STYLE08_CHAR_FACE_SKIN_ANCHORS =
+  'sparkling eyes, detailed eyes, long eyelashes, fine hair strands, very pale white skin, subtle dewy sheen on collarbone and breasts, sweat, shiny wet skin,';
+
+const STYLE08_CHAR_LOWER_SKIN_ANCHORS = 'very pale white skin, subtle dewy sheen, sweat, shiny wet skin,';
+
+const STYLE08_EXPRESSION_WEIGHT_BLOCK =
+  '1.25::half-closed eyes, heart-shaped pupils, watery eyes, tears, heavy blush, full-face blush, sweat, sweat drops on face, wet hair strands on cheeks, parted lips, panting::';
+
+const R18_BUST_OR_SLENDER_CONSTRAINT_RE =
+  /,?\s*\b(?:athletic\s+)?(?:slender\s+figure|medium\s+breasts|small\s+breasts|flat\s+chest)\b/gi;
+
+function stripR18BustConstraints(raw: string): string {
+  return raw
+    .replace(R18_BUST_OR_SLENDER_CONSTRAINT_RE, '')
+    .replace(/,\s*,+/g, ',')
+    .replace(/^,\s*|\s*,\s*$/g, '');
+}
+
+function inferStyle08HairLineTone(appearance: string): string {
+  const lower = appearance.toLowerCase();
+  if (/\b(?:silver|white|platinum)\b/.test(lower)) return 'periwinkle-silver';
+  if (/\b(?:blonde|golden|flaxen|yellow)\b/.test(lower)) return 'pale-gold';
+  if (/\b(?:pink|rose)\b/.test(lower)) return 'soft-rose';
+  if (/\b(?:brown|chestnut|auburn|brunette)\b/.test(lower)) return 'chestnut-brown';
+  if (/\b(?:red|crimson|scarlet)\b/.test(lower)) return 'crimson-rose';
+  if (/\b(?:black|dark|navy|violet|purple|blue)\b/.test(lower)) return 'cool-indigo';
+  return 'silky';
+}
+
+function lowercaseSentenceLead(sentence: string): string {
+  const cleaned = sentence.trim().replace(/[.,]+$/, '').trim();
+  if (!cleaned) return '';
+  if (/^(?:POV|NAI)\b/.test(cleaned)) return cleaned;
+  return cleaned.charAt(0).toLowerCase() + cleaned.slice(1);
+}
+
 /**
  * Deterministically compile a `SelfieSkillSpec` + `AiOcProfile` into a verified
  * NovelAI V5 OC Pipeline payload (4-part Base Prompt + Character Captions + Scene UC).
@@ -149,6 +185,9 @@ export function compileOcSelfiePrompt(params: {
     );
   const shouldStripHeadwear = explicitRemoveHeadwear || (effectiveNsfw && !explicitKeepHeadwear);
 
+  const isStyle08Engine = Boolean(
+    effectiveNsfw && style === 'anime' && framing !== 'chibi' && framing !== 'sticker_pack',
+  );
   const baseEffectiveAppearance = composeOcAppearanceForOutfit(
     oc,
     usingCustomOutfit ? undefined : selectedPresetOutfit,
@@ -157,7 +196,11 @@ export function compileOcSelfiePrompt(params: {
   const nsfwBodyAnchors =
     selectedPresetOutfit.bodyAnchors || oc.bodyAnchors || DEFAULT_NSFW_BODY_ANCHORS;
   const effectiveAppearance = effectiveNsfw
-    ? normalizeOcAppearance(`${baseEffectiveAppearance} ${nsfwBodyAnchors}`)
+    ? isStyle08Engine
+      ? normalizeOcAppearance(
+          `${stripR18BustConstraints(baseEffectiveAppearance)}, ${stripR18BustConstraints(nsfwBodyAnchors)}, ${STYLE08_CHAR_FACE_SKIN_ANCHORS}`,
+        )
+      : normalizeOcAppearance(`${baseEffectiveAppearance} ${nsfwBodyAnchors}`)
     : baseEffectiveAppearance;
   const subjectGender = inferGenderSubject(effectiveAppearance);
   const countTag =
@@ -238,9 +281,13 @@ export function compileOcSelfiePrompt(params: {
     (framing === 'full' || framing === 'upper' || isLowerCloseUp) &&
     /\b(?:bottomless|pussy|completely\s+nude|no\s+panties)\b/i.test(selectedCostumeLine);
 
-  const effectiveCharAppearance = isLowerCloseUp
+  const rawLowerAppearance = isLowerCloseUp
     ? buildLowerBodyCharacterAppearance(effectiveAppearance, effectiveNsfw)
     : effectiveAppearance;
+  const effectiveCharAppearance =
+    isLowerCloseUp && isStyle08Engine
+      ? normalizeOcAppearance(`${rawLowerAppearance} ${STYLE08_CHAR_LOWER_SKIN_ANCHORS}`)
+      : rawLowerAppearance;
   const fullWithPantiesAsideCostume =
     !isLowerCloseUp && shotPantyMode === 'aside'
       ? ensureTrailingComma(
@@ -359,9 +406,11 @@ export function compileOcSelfiePrompt(params: {
         : (spec.angle ?? selectedPose?.defaultAngle);
   const angleTag = effectiveAngle ? OC_CAMERA_ANGLE_TAGS[effectiveAngle] : undefined;
 
-  const upperFramingTag = effectiveNsfw
-    ? `cowboy shot, thighs, ${angleTag ?? 'three-quarter view'}`
-    : `cowboy shot, upper body, ${angleTag ?? 'three-quarter view'}`;
+  const upperFramingTag = isStyle08Engine
+    ? `close-up, upper body, thighs, pov, ${angleTag ?? 'three-quarter view'}`
+    : effectiveNsfw
+      ? `cowboy shot, thighs, ${angleTag ?? 'three-quarter view'}`
+      : `cowboy shot, upper body, ${angleTag ?? 'three-quarter view'}`;
   const lowerAngleSegment = hasFromBehindInAction
     ? [isDuo ? 'from behind' : '', angleTag ?? ''].filter(Boolean).join(', ')
     : (angleTag ?? 'straight on');
@@ -383,10 +432,10 @@ export function compileOcSelfiePrompt(params: {
   };
 
   const styleTagsMap: Record<OcSelfieStyle, string> = {
-    anime: effectiveNsfw
+    anime: isStyle08Engine
       ? isLowerCloseUp
-        ? 'colored lineart, thin lineart, clean lineart, very pale rosy-white skin, subtle dewy sheen, sweat, shiny wet skin, crisp morning side sunlight, soft airy daylight, detailed, sharp focus'
-        : 'colored lineart, thin lineart, clean lineart, sparkling eyes, detailed eyes, long eyelashes, fine hair strands, very pale rosy-white skin, subtle dewy sheen, sweat, shiny wet skin, crisp morning side sunlight, soft airy daylight, detailed, sharp focus'
+        ? 'very pale rosy-white skin, subtle dewy sheen, sweat, shiny wet skin, crisp morning side sunlight, soft airy daylight, detailed, sharp focus'
+        : 'sparkling eyes, detailed eyes, long eyelashes, fine hair strands, very pale rosy-white skin, subtle dewy sheen, sweat, shiny wet skin, crisp morning side sunlight, soft airy daylight, detailed, sharp focus'
       : isLowerCloseUp
         ? 'warm directional lighting, soft golden rim lighting, luminous dewy skin luster, sharp focus'
         : 'warm directional lighting, soft golden rim lighting, detailed eyes, luminous skin luster, sharp focus',
@@ -418,9 +467,13 @@ export function compileOcSelfiePrompt(params: {
             : 'topless, bare breasts, nipples, bottomless, spread legs, 1.2::open pussy, pink pussy::, hairless, uncensored'
         : 'topless, bare breasts, nipples'
       : '';
-  const soloEffectiveAction = nudityActionPrefix
+  const soloBaseAction = nudityActionPrefix
     ? `${nudityActionPrefix}, ${sanitizedAction}`
     : sanitizedAction;
+  const soloEffectiveAction =
+    isStyle08Engine && !isLowerCloseUp && !isDuo && !/\bheart-shaped pupils\b/i.test(soloBaseAction)
+      ? `${soloBaseAction}, ${STYLE08_EXPRESSION_WEIGHT_BLOCK}`
+      : soloBaseAction;
   const line2 =
     framing === 'sticker_pack'
       ? `${framingTagsMap.sticker_pack},`
@@ -450,6 +503,31 @@ export function compileOcSelfiePrompt(params: {
   } else {
     const nounPhrase = subjectGender === 'boy' ? 'The boy' : 'The girl';
     sentenceBlock = `${nounPhrase} poses naturally (${sanitizedAction}) in ${sanitizedScene},`;
+  }
+
+  const nightScene =
+    /\b(?:night|nighttime|midnight|moonlight|starry\s+sky|evening\s+sky|city\s+lights|twilight)\b/i.test(
+      sanitizedScene,
+    );
+  if (isStyle08Engine) {
+    const bodySentence = lowercaseSentenceLead(sentenceBlock);
+    const hasLightOakRoom =
+      !isLowerCloseUp &&
+      !nightScene &&
+      /\b(?:bedroom|headboard|bedsheets)\b/i.test(sanitizedScene) &&
+      !/\blight oak headboard\b/i.test(bodySentence);
+    const roomAnchorPrefix = hasLightOakRoom
+      ? 'with a light oak headboard behind her and a sunlit wooden window on the right, '
+      : '';
+    const lineA = `A bright airy anime illustration with delicate colored lineart and soft translucent cel shading, ${roomAnchorPrefix}${bodySentence},`;
+    const hairLineTone = inferStyle08HairLineTone(effectiveAppearance);
+    const lightLead = nightScene
+      ? 'Soft atmospheric side light casts faint lavender-pink shadows'
+      : 'Clear morning sunlight from the right side window casts faint lavender-pink shadows';
+    const lineB = isLowerCloseUp
+      ? `${lightLead} across her very pale rosy-white skin and a subtle dewy water-light sheen along her hips and wet thighs,`
+      : `${lightLead} across her very pale rosy-white skin, many fine hair strands drawn with thin ${hairLineTone} lines and white highlight streaks, and a subtle dewy water-light sheen along her flushed cheeks, bare breasts, slender waist, and glistening thighs,`;
+    sentenceBlock = `${lineA}\n${lineB}`;
   }
 
   // Part 4: Trailing negative weight guards (silhouette + pose + framing + style + animal + anti-censor)
@@ -550,6 +628,9 @@ export function compileOcSelfiePrompt(params: {
   }
   if (effectiveNsfw) {
     neg15Terms.push(ANTI_CENSOR_NEG15_TERMS);
+    if (isStyle08Engine && isDuo && !isYuriDuo) {
+      neg15Terms.push('dark-skinned male, male head');
+    }
   }
 
   if (style === 'watercolor') {
@@ -575,10 +656,6 @@ export function compileOcSelfiePrompt(params: {
     /\b(?:sunlit|sunny|beach|ocean|seaside|daylight|corridor|terrace|conservatory)\b/i.test(
       sanitizedScene,
     );
-  const nightScene =
-    /\b(?:night|nighttime|midnight|moonlight|starry\s+sky|evening\s+sky|city\s+lights|twilight)\b/i.test(
-      sanitizedScene,
-    );
   const hasHardcoreExplicit = Boolean(
     effectiveNsfw &&
       (hasExplicitBottomlessCue ||
@@ -593,6 +670,7 @@ export function compileOcSelfiePrompt(params: {
         hasHardcoreExplicit,
         brightDaylightScene,
         nightScene,
+        omitFaceExpressionUc: isLowerCloseUp,
         ocProfileId: oc.id,
       })
     : undefined;
@@ -625,7 +703,11 @@ export function compileOcSelfiePrompt(params: {
 
   const trailingGuardLine = negBlocks.length > 0 ? `${negBlocks.join(', ')},` : '';
 
-  const promptLines = [line1, line2, '', sentenceBlock];
+  const effectiveLine1 = autoStyleSpec?.lineHeadTags ? `${autoStyleSpec.lineHeadTags}, ${line1}` : line1;
+  const promptLines =
+    autoStyleSpec?.artistFirst && autoStyleSpec.artistString
+      ? [`${autoStyleSpec.artistString},`, effectiveLine1, line2, '', sentenceBlock]
+      : [effectiveLine1, line2, '', sentenceBlock];
   if (trailingGuardLine) {
     promptLines.push(trailingGuardLine);
   }
@@ -635,9 +717,13 @@ export function compileOcSelfiePrompt(params: {
       subjectGender === 'boy' ? 'boy' : subjectGender === 'character' ? 'other' : 'girl';
     const rawPrimaryActions =
       sanitizedExplicitAction || selectedPose?.actionTags || 'crotch focus, spread thighs';
-    const primaryActions = nudityActionPrefix
+    const basePrimaryActions = nudityActionPrefix
       ? `${nudityActionPrefix}, ${rawPrimaryActions}`
       : rawPrimaryActions;
+    const primaryActions =
+      isStyle08Engine && !isLowerCloseUp && !/\bheart-shaped pupils\b/i.test(basePrimaryActions)
+        ? `${basePrimaryActions}, ${STYLE08_EXPRESSION_WEIGHT_BLOCK}`
+        : basePrimaryActions;
     const partnerPrefix = isYuriDuo ? 'girl' : 'boy, faceless male';
     const partnerActions =
       sanitizedPartnerAction || selectedPose?.partnerActionTags || 'holding girl gently, mutual#hug';
@@ -648,7 +734,7 @@ export function compileOcSelfiePrompt(params: {
     );
   }
 
-  if (autoStyleSpec?.artistString) {
+  if (autoStyleSpec?.artistString && !autoStyleSpec.artistFirst) {
     promptLines.push('', autoStyleSpec.artistString);
   }
 
@@ -691,6 +777,10 @@ export function compileOcSelfiePrompt(params: {
     steps: 28,
     scale: 5.0,
     cfgRescale: autoStyleSpec?.cfgRescale ?? 0,
+    ...(autoStyleSpec?.qualityToggle !== undefined
+      ? { qualityToggle: autoStyleSpec.qualityToggle }
+      : {}),
+    ...(autoStyleSpec?.ucPreset !== undefined ? { ucPreset: autoStyleSpec.ucPreset } : {}),
     nsfw: effectiveNsfw,
     spoiler: Boolean(forceSpoiler || effectiveNsfw),
     framing,

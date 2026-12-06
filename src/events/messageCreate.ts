@@ -336,6 +336,10 @@ async function executeAiTask(task: QueuedAiTask): Promise<void> {
         steps: res.selfiePrompt.steps,
         scale: res.selfiePrompt.scale,
         cfgRescale: res.selfiePrompt.cfgRescale,
+        ...(res.selfiePrompt.qualityToggle !== undefined
+          ? { qualityToggle: res.selfiePrompt.qualityToggle }
+          : {}),
+        ...(res.selfiePrompt.ucPreset !== undefined ? { ucPreset: res.selfiePrompt.ucPreset } : {}),
         spoiler: res.selfiePrompt.spoiler,
         isAdmin: isMessageAuthorBotAdmin(message, cfg),
       });

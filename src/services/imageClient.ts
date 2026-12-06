@@ -67,6 +67,8 @@ export interface ImageGenerateRequest {
   cfgRescale?: number;
   sampler?: string;
   noiseSchedule?: string;
+  qualityToggle?: boolean;
+  ucPreset?: number;
   seed?: number;
   charCaptions?: readonly NaiCharCaption[];
   useCoords?: boolean;
@@ -262,6 +264,12 @@ export class ImageClient {
       request.cfgRescale > 0
     ) {
       payload['cfg_rescale'] = Number(Math.max(0, Math.min(1.0, request.cfgRescale)).toFixed(2));
+    }
+    if (request.qualityToggle !== undefined) {
+      payload['quality_toggle'] = request.qualityToggle;
+    }
+    if (request.ucPreset !== undefined && Number.isInteger(request.ucPreset) && request.ucPreset >= 0) {
+      payload['uc_preset'] = request.ucPreset;
     }
     if (request.seed !== undefined && Number.isInteger(request.seed) && request.seed >= 0) {
       payload['seed'] = request.seed;

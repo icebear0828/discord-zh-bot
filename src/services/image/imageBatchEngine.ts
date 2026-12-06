@@ -166,6 +166,8 @@ export async function runGenerateBatch(
       let finalNegativePrompt = userNeg;
       let finalCharCaptions: NaiCharCaption[] = input.charCaptions ? [...input.charCaptions] : [];
       let finalUseCoords = Boolean(input.useCoords);
+      let effectiveQualityToggle: boolean | undefined;
+      let effectiveUcPreset: number | undefined;
       const rawCharPrompt = input.rawCharacterPrompt?.trim().slice(0, MAX_CHAR_PROMPT_LENGTH);
 
       try {
@@ -206,6 +208,12 @@ export async function runGenerateBatch(
             styled.cfgRescale !== undefined
           ) {
             effectiveCfgRescale = styled.cfgRescale;
+          }
+          if (styled.qualityToggle !== undefined) {
+            effectiveQualityToggle = styled.qualityToggle;
+          }
+          if (styled.ucPreset !== undefined) {
+            effectiveUcPreset = styled.ucPreset;
           }
         }
       } catch (err) {
@@ -250,6 +258,10 @@ export async function runGenerateBatch(
             steps,
             scale,
             cfgRescale: effectiveCfgRescale,
+            ...(effectiveQualityToggle !== undefined
+              ? { qualityToggle: effectiveQualityToggle }
+              : {}),
+            ...(effectiveUcPreset !== undefined ? { ucPreset: effectiveUcPreset } : {}),
             seed: itemSeed ?? undefined,
             charCaptions: finalCharCaptions.length > 0 ? finalCharCaptions : undefined,
             useCoords: finalUseCoords ? true : undefined,
@@ -468,6 +480,8 @@ export async function runGenerateOcSelfie(
           steps,
           scale,
           cfgRescale,
+          ...(input.qualityToggle !== undefined ? { qualityToggle: input.qualityToggle } : {}),
+          ...(input.ucPreset !== undefined ? { ucPreset: input.ucPreset } : {}),
           charCaptions: finalCharCaptions.length > 0 ? finalCharCaptions : undefined,
           useCoords: false,
           galleryMeta: {

@@ -17,6 +17,8 @@ export interface GenerateOcSelfieInput {
   steps?: number;
   scale?: number;
   cfgRescale?: number;
+  qualityToggle?: boolean;
+  ucPreset?: number;
   spoiler?: boolean;
   isAdmin?: boolean;
 }
