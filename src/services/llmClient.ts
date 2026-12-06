@@ -43,6 +43,13 @@ export interface LlmImageUrlPart {
 export type LlmContentPart = LlmTextPart | LlmImageUrlPart;
 type LlmMessageContent = string | LlmContentPart[];
 
+export interface LlmGoogleThoughtExtra {
+  google?: {
+    thoughtSignature?: string;
+    thought_signature?: string;
+  };
+}
+
 export interface LlmSyntheticToolCall {
   id: string;
   type: 'function';
@@ -51,11 +58,9 @@ export interface LlmSyntheticToolCall {
     arguments: string;
   };
   signature?: string;
-  extra_content?: {
-    google?: {
-      thoughtSignature?: string;
-    };
-  };
+  thoughtSignature?: string;
+  thought_signature?: string;
+  extra_content?: LlmGoogleThoughtExtra;
 }
 
 export interface LlmToolDefinition {
@@ -73,6 +78,8 @@ export interface LlmChatMessage {
   name?: string;
   tool_call_id?: string;
   thoughtSignature?: string;
+  thought_signature?: string;
+  extra_content?: LlmGoogleThoughtExtra;
   tool_calls?: LlmSyntheticToolCall[];
 }
 
@@ -115,6 +122,10 @@ export interface LlmChatRequest {
   buildRefusalRetryOverride?: (
     refusalRetryIndex: number,
   ) => LlmChatRequestOverride | Promise<LlmChatRequestOverride | undefined> | undefined;
+  buildThoughtSignatureFallbackOverride?: () =>
+    | LlmChatRequestOverride
+    | Promise<LlmChatRequestOverride | undefined>
+    | undefined;
 }
 
 export interface LlmChatResponse {
@@ -210,6 +221,11 @@ export function parseRetryAfterMs(
   nowMs = Date.now(),
 ): number | null {
   return parseRetryAfterHeaderMs(headerValue, nowMs);
+}
+
+export function isThoughtSignatureBadRequest(status: number, bodyText: string): boolean {
+  if (status !== 400) return false;
+  return /thought[_-]?signature/i.test(bodyText);
 }
 
 function mapHttpError(
@@ -511,6 +527,8 @@ export class LlmClient {
     );
     const useStream = request.stream ?? true;
     let refusalRetriesUsed = 0;
+    let thoughtSigFallbackUsed = false;
+    let pendingThoughtSigOverride: LlmChatRequestOverride | undefined;
     let accumulatedUsage: LlmUsage | undefined;
 
     return runGatewayRetryLoop<LlmChatResponse>(
@@ -524,9 +542,11 @@ export class LlmClient {
       },
       async ({ attempt }): Promise<GatewayAttemptOutcome<LlmChatResponse>> => {
         const retryOverride =
-          refusalRetriesUsed > 0 && request.buildRefusalRetryOverride
-            ? await request.buildRefusalRetryOverride(refusalRetriesUsed)
-            : undefined;
+          pendingThoughtSigOverride !== undefined
+            ? pendingThoughtSigOverride
+            : refusalRetriesUsed > 0 && request.buildRefusalRetryOverride
+              ? await request.buildRefusalRetryOverride(refusalRetriesUsed)
+              : undefined;
         const controller = new AbortController();
         let timedOut = false;
         let ttfbTimer: NodeJS.Timeout | undefined = setTimeout(() => {
@@ -540,15 +560,27 @@ export class LlmClient {
             (refusalRetriesUsed > 0 && request.refusalRetryMessages
               ? request.refusalRetryMessages
               : request.messages);
-          const activeTools = retryOverride?.tools ?? request.tools;
-          const activeToolChoice = retryOverride?.toolChoice ?? request.toolChoice;
-          const activeUser = retryOverride?.user ?? request.user;
+          const activeTools =
+            retryOverride && 'tools' in retryOverride ? retryOverride.tools : request.tools;
+          const activeToolChoice =
+            retryOverride && 'toolChoice' in retryOverride
+              ? retryOverride.toolChoice
+              : request.toolChoice;
+          const activeUser =
+            retryOverride && 'user' in retryOverride ? retryOverride.user : request.user;
           const activeOmitSampling = Boolean(
-            retryOverride?.omitSamplingParams ?? request.omitSamplingParams,
+            retryOverride && 'omitSamplingParams' in retryOverride
+              ? retryOverride.omitSamplingParams
+              : request.omitSamplingParams,
           );
-          const activeExpectedTool = retryOverride?.expectedToolOutput ?? request.expectedToolOutput;
+          const activeExpectedTool =
+            retryOverride && 'expectedToolOutput' in retryOverride
+              ? retryOverride.expectedToolOutput
+              : request.expectedToolOutput;
           const activeTransformOutput =
-            retryOverride?.transformOutputText ?? request.transformOutputText;
+            retryOverride && 'transformOutputText' in retryOverride
+              ? retryOverride.transformOutputText
+              : request.transformOutputText;
 
           const res = await this.fetchFn(url, {
             method: 'POST',
@@ -586,6 +618,22 @@ export class LlmClient {
           if (!res.ok) {
             const bodyText = await res.text().catch(() => '');
             const httpErr = mapHttpError(res.status, bodyText, attempt, accumulatedUsage);
+            if (
+              !thoughtSigFallbackUsed &&
+              request.buildThoughtSignatureFallbackOverride &&
+              isThoughtSignatureBadRequest(res.status, bodyText)
+            ) {
+              thoughtSigFallbackUsed = true;
+              const fallbackOverride = await request.buildThoughtSignatureFallbackOverride();
+              if (fallbackOverride) {
+                pendingThoughtSigOverride = fallbackOverride;
+                return {
+                  kind: 'retry',
+                  maxDelayMs: 50,
+                  lastError: httpErr,
+                };
+              }
+            }
             if (isRetryableGatewayStatus(res.status, bodyText)) {
               const isRateLimit = res.status === 429;
               const retryAfterMs = isRateLimit
@@ -675,6 +723,7 @@ export class LlmClient {
             });
             if (refusalRetriesUsed < effectiveRefusalCap) {
               refusalRetriesUsed += 1;
+              pendingThoughtSigOverride = undefined;
               return {
                 kind: 'retry',
                 maxDelayMs: EMPTY_RESPONSE_MAX_DELAY_MS,
@@ -700,6 +749,22 @@ export class LlmClient {
           }
           if (err instanceof SseUpstreamError) {
             const sseErr = mapHttpError(err.status, err.bodyText, attempt, accumulatedUsage);
+            if (
+              !thoughtSigFallbackUsed &&
+              request.buildThoughtSignatureFallbackOverride &&
+              isThoughtSignatureBadRequest(err.status, err.bodyText)
+            ) {
+              thoughtSigFallbackUsed = true;
+              const fallbackOverride = await request.buildThoughtSignatureFallbackOverride();
+              if (fallbackOverride) {
+                pendingThoughtSigOverride = fallbackOverride;
+                return {
+                  kind: 'retry',
+                  maxDelayMs: 50,
+                  lastError: sseErr,
+                };
+              }
+            }
             if (isRetryableGatewayStatus(err.status, err.bodyText)) {
               return {
                 kind: 'retry',

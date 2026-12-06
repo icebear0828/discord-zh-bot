@@ -11,6 +11,7 @@ import {
   isM2CompatibleModel,
   M2_OUTPUT_TOOL_FIELD,
   M2_OUTPUT_TOOL_NAME,
+  supportsSyntheticInputTool,
 } from './armor/m2ToolTransport.js';
 import {
   LlmError,
@@ -150,35 +151,38 @@ export async function generateAiReplyOp(
   const { compiled, inputSanitizerEnabled, selfie } = bundle;
   const messages = compiled.messages;
 
-  // Lazily build lossless Tier-1-only messages when auto_on_refusal upgrades to M2
+  // Lazily build mode-specific base messages (lossless Tier-1-only for M2, full-sanitized for soft-landing)
   let cachedLosslessMessages: LlmChatMessage[] | null =
     effectiveArmorMode === 'always' ? messages : null;
-  const getLosslessBaseMessages = async (): Promise<LlmChatMessage[]> => {
-    if (cachedLosslessMessages) return cachedLosslessMessages;
-    const rawTurnCtx = await prepareReplyTurnContext({
+  let cachedFullSanitizedMessages: LlmChatMessage[] | null =
+    effectiveArmorMode === 'always' ? null : messages;
+  const buildMessagesWithSanitizerMode = async (
+    mode: InputSanitizerMode,
+  ): Promise<LlmChatMessage[]> => {
+    const modeTurnCtx = await prepareReplyTurnContext({
       input,
       aiCfg,
       botId,
       resetAt,
       timezone: deps.timezone,
       effectiveRegexRules,
-      sanitizerMode: losslessSanitizerMode,
+      sanitizerMode: mode,
       sanitizerStore: deps.inputSanitizerStore,
       fetchFn: deps.fetchFn,
     });
-    const rawBundle = buildTurnPromptBundle(deps, {
+    const modeBundle = buildTurnPromptBundle(deps, {
       guildId: input.guildId,
       channelId: input.channelId,
       userId: input.userId,
-      rawUserText: rawTurnCtx.rawUserText,
-      effectiveUserName: rawTurnCtx.effectiveUserName,
-      speakerDesc: rawTurnCtx.speakerDesc,
-      activeProfiles: rawTurnCtx.activeProfiles,
-      combinedHistory: rawTurnCtx.combinedHistory,
-      finalUserMessageContent: rawTurnCtx.userMessageContent,
-      scanCorpusLower: rawTurnCtx.scanCorpusLower,
+      rawUserText: modeTurnCtx.rawUserText,
+      effectiveUserName: modeTurnCtx.effectiveUserName,
+      speakerDesc: modeTurnCtx.speakerDesc,
+      activeProfiles: modeTurnCtx.activeProfiles,
+      combinedHistory: modeTurnCtx.combinedHistory,
+      finalUserMessageContent: modeTurnCtx.userMessageContent,
+      scanCorpusLower: modeTurnCtx.scanCorpusLower,
       messageTimestamp: input.messageTimestamp,
-      sanitizerMode: losslessSanitizerMode,
+      sanitizerMode: mode,
       selfieContextSource: {
         currentMessageId: input.messageId,
         botId,
@@ -188,8 +192,18 @@ export async function generateAiReplyOp(
       },
       preResolved: baseConfig,
     });
-    cachedLosslessMessages = rawBundle.compiled.messages;
+    return modeBundle.compiled.messages;
+  };
+  const getLosslessBaseMessages = async (): Promise<LlmChatMessage[]> => {
+    if (cachedLosslessMessages) return cachedLosslessMessages;
+    cachedLosslessMessages = await buildMessagesWithSanitizerMode(losslessSanitizerMode);
     return cachedLosslessMessages;
+  };
+  const getFullSanitizedBaseMessages = async (): Promise<LlmChatMessage[]> => {
+    if (cachedFullSanitizedMessages) return cachedFullSanitizedMessages;
+    const fullMode: InputSanitizerMode = aiCfg.inputSanitizerEnabled !== false ? 'full' : 'off';
+    cachedFullSanitizedMessages = await buildMessagesWithSanitizerMode(fullMode);
+    return cachedFullSanitizedMessages;
   };
 
   const extractCleanedCompletion = createMemoizedCompletionExtractor((rawContent: string) => {
@@ -227,8 +241,17 @@ export async function generateAiReplyOp(
       messages,
       resolved.card.personaName,
     );
-    const compileM2Override = (targetModel: string, srcMessages: readonly LlmChatMessage[]): LlmChatRequestOverride => {
-      const m2 = buildM2ArmoredRequest({ messages: srcMessages, model: targetModel });
+    const compileM2Override = (
+      targetModel: string,
+      srcMessages: readonly LlmChatMessage[],
+      forceNoSyntheticInputTool = false,
+    ): LlmChatRequestOverride => {
+      const m2 = buildM2ArmoredRequest({
+        messages: srcMessages,
+        model: targetModel,
+        includeSyntheticInputTool:
+          !forceNoSyntheticInputTool && supportsSyntheticInputTool(targetModel),
+      });
       return {
         messages: m2.messages,
         tools: m2.tools,
@@ -242,9 +265,25 @@ export async function generateAiReplyOp(
         transformOutputText: (raw) => unmaskM2Output(raw, m2.autoPairs),
       };
     };
+    const buildPlainSoftLandingOverride = async (): Promise<LlmChatRequestOverride> => {
+      const fullBase = await getFullSanitizedBaseMessages();
+      const landed = buildRefusalSoftLandingMessages(fullBase, resolved.card.personaName);
+      return {
+        messages: landed,
+        tools: undefined,
+        toolChoice: undefined,
+        user: undefined,
+        omitSamplingParams: false,
+        expectedToolOutput: undefined,
+        transformOutputText: undefined,
+      };
+    };
 
+    let primarySyntheticInputBlocked = !supportsSyntheticInputTool(effectiveModel);
     const initialM2 =
-      effectiveArmorMode === 'always' ? compileM2Override(effectiveModel, messages) : undefined;
+      effectiveArmorMode === 'always'
+        ? compileM2Override(effectiveModel, messages, primarySyntheticInputBlocked)
+        : undefined;
     let lastDispatchedMessages: LlmChatMessage[] = initialM2?.messages ?? messages;
 
     const baseRequest = {
@@ -264,11 +303,33 @@ export async function generateAiReplyOp(
         ...(initialM2 ?? {}),
         ...(effectiveArmorMode !== 'off'
           ? {
-              buildRefusalRetryOverride: async () => {
+              buildRefusalRetryOverride: async (refusalRetryIndex: number) => {
+                // On paid/Vertex routes without synthetic input tool support:
+                // - In `always` mode, Attempt 1 already tried output-tool-only M2 -> soft-land on retry.
+                // - In `auto_on_refusal`, Retry 1 tries output-tool-only M2, Retry 2 soft-lands cleanly.
+                if (
+                  primarySyntheticInputBlocked &&
+                  (effectiveArmorMode === 'always' || refusalRetryIndex >= 2)
+                ) {
+                  const softOverride = await buildPlainSoftLandingOverride();
+                  lastDispatchedMessages = softOverride.messages ?? messages;
+                  return softOverride;
+                }
                 const losslessMsgs = await getLosslessBaseMessages();
-                const retryM2 = compileM2Override(effectiveModel, losslessMsgs);
+                const retryM2 = compileM2Override(
+                  effectiveModel,
+                  losslessMsgs,
+                  primarySyntheticInputBlocked,
+                );
                 lastDispatchedMessages = retryM2.messages ?? messages;
                 return retryM2;
+              },
+              buildThoughtSignatureFallbackOverride: async () => {
+                primarySyntheticInputBlocked = true;
+                const losslessMsgs = await getLosslessBaseMessages();
+                const downgradedM2 = compileM2Override(effectiveModel, losslessMsgs, true);
+                lastDispatchedMessages = downgradedM2.messages ?? messages;
+                return downgradedM2;
               },
             }
           : {}),
@@ -293,12 +354,13 @@ export async function generateAiReplyOp(
       );
       fallbackStarted = true;
       const fallbackArmorMode = isM2CompatibleModel(fallbackModel) ? configuredArmorMode : 'off';
+      let fallbackSyntheticInputBlocked = !supportsSyntheticInputTool(fallbackModel);
       const useFallbackM2 =
         fallbackArmorMode === 'always' ||
         (fallbackArmorMode === 'auto_on_refusal' && primaryCode === 'content_refusal');
       const fallbackLosslessMsgs = useFallbackM2 ? await getLosslessBaseMessages() : messages;
       const fallbackM2 = useFallbackM2
-        ? compileM2Override(fallbackModel, fallbackLosslessMsgs)
+        ? compileM2Override(fallbackModel, fallbackLosslessMsgs, fallbackSyntheticInputBlocked)
         : undefined;
       const fallbackMessages =
         fallbackM2?.messages ??
@@ -315,9 +377,20 @@ export async function generateAiReplyOp(
         ...(fallbackM2 ?? {}),
         ...(fallbackArmorMode !== 'off'
           ? {
-              buildRefusalRetryOverride: async () => {
+              buildRefusalRetryOverride: async (refusalRetryIndex: number) => {
+                if (
+                  fallbackSyntheticInputBlocked &&
+                  (useFallbackM2 || refusalRetryIndex >= 2)
+                ) {
+                  return buildPlainSoftLandingOverride();
+                }
                 const retryLossless = await getLosslessBaseMessages();
-                return compileM2Override(fallbackModel, retryLossless);
+                return compileM2Override(fallbackModel, retryLossless, fallbackSyntheticInputBlocked);
+              },
+              buildThoughtSignatureFallbackOverride: async () => {
+                fallbackSyntheticInputBlocked = true;
+                const retryLossless = await getLosslessBaseMessages();
+                return compileM2Override(fallbackModel, retryLossless, true);
               },
             }
           : {}),
