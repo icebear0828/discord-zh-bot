@@ -78,17 +78,6 @@ export function pickWinners(
   return pool.slice(0, Math.min(winnerCount, pool.length));
 }
 
-export type ToggleEntryResult =
-  | { ok: true; joined: boolean; entryCount: number }
-  | {
-      ok: false;
-      reason: 'not_found' | 'ended' | 'level_too_low' | 'missing_role';
-      joined?: false;
-      entryCount?: number;
-      minLevel?: number;
-      requiredRoleId?: string;
-    };
-
 export type JoinEntryResult =
   | { ok: true; joined: true; alreadyJoined: boolean; entryCount: number }
   | {
@@ -123,10 +112,6 @@ export class GiveawayService {
     return this.giveawayRepo.getById(id);
   }
 
-  getByMessageId(messageId: string): GiveawayRecord | null {
-    return this.giveawayRepo.getByMessageId(messageId);
-  }
-
   listActive(guildId: string): GiveawayRecord[] {
     return this.giveawayRepo.listActiveByGuild(guildId);
   }
@@ -137,51 +122,6 @@ export class GiveawayService {
 
   countEntries(giveawayId: number): number {
     return this.giveawayRepo.countEntries(giveawayId);
-  }
-
-  toggleEntry(
-    giveawayId: number,
-    userId: string,
-    memberLevel: number,
-    memberRoleIds: readonly string[],
-    nowMs = Date.now(),
-  ): ToggleEntryResult {
-    const gw = this.giveawayRepo.getById(giveawayId);
-    if (!gw) {
-      return { ok: false, reason: 'not_found' };
-    }
-    if (gw.ended || nowMs >= gw.endsAt) {
-      return { ok: false, reason: 'ended' };
-    }
-
-    const alreadyJoined = this.giveawayRepo.hasEntry(gw.id, userId);
-    if (alreadyJoined) {
-      this.giveawayRepo.removeEntry(gw.id, userId);
-      return {
-        ok: true,
-        joined: false,
-        entryCount: this.giveawayRepo.countEntries(gw.id),
-      };
-    }
-
-    if (gw.minLevel > 0 && memberLevel < gw.minLevel) {
-      return { ok: false, reason: 'level_too_low', minLevel: gw.minLevel };
-    }
-
-    if (gw.requiredRoleId && !memberRoleIds.includes(gw.requiredRoleId)) {
-      return {
-        ok: false,
-        reason: 'missing_role',
-        requiredRoleId: gw.requiredRoleId,
-      };
-    }
-
-    this.giveawayRepo.addEntry(gw.id, userId, nowMs);
-    return {
-      ok: true,
-      joined: true,
-      entryCount: this.giveawayRepo.countEntries(gw.id),
-    };
   }
 
   joinEntry(

@@ -39,27 +39,38 @@ describe('giveawayService', () => {
       endsAt: 2_000_000,
     });
 
-    expect(svc.toggleEntry(gw.id, 'u1', 1, ['role-vip'], 1_000_000).reason).toBe('level_too_low');
-    expect(svc.toggleEntry(gw.id, 'u1', 5, [], 1_000_000).reason).toBe('missing_role');
+    expect(svc.joinEntry(gw.id, 'u1', 1, ['role-vip'], 1_000_000)).toEqual({
+      ok: false,
+      reason: 'level_too_low',
+      minLevel: 3,
+    });
+    expect(svc.joinEntry(gw.id, 'u1', 5, [], 1_000_000)).toEqual({
+      ok: false,
+      reason: 'missing_role',
+      requiredRoleId: 'role-vip',
+    });
 
-    const join = svc.toggleEntry(gw.id, 'u1', 5, ['role-vip'], 1_000_000);
-    expect(join.ok).toBe(true);
-    expect(join.joined).toBe(true);
-    expect(join.entryCount).toBe(1);
+    const join = svc.joinEntry(gw.id, 'u1', 5, ['role-vip'], 1_000_000);
+    expect(join).toEqual({
+      ok: true,
+      joined: true,
+      alreadyJoined: false,
+      entryCount: 1,
+    });
 
-    const leave = svc.toggleEntry(gw.id, 'u1', 5, ['role-vip'], 1_000_000);
-    expect(leave.joined).toBe(false);
+    const leave = svc.leaveEntry(gw.id, 'u1', 1_000_000);
+    expect(leave).toEqual({
+      ok: true,
+      left: true,
+      entryCount: 0,
+    });
 
-    svc.toggleEntry(gw.id, 'u2', 5, ['role-vip'], 1_000_000);
-    svc.toggleEntry(gw.id, 'u3', 5, ['role-vip'], 1_000_000);
+    svc.joinEntry(gw.id, 'u2', 5, ['role-vip'], 1_000_000);
+    svc.joinEntry(gw.id, 'u3', 5, ['role-vip'], 1_000_000);
     const due = svc.getDueGiveaways(2_000_001);
     expect(due).toHaveLength(1);
 
-    // Must block join/leave/toggle once nowMs >= endsAt even before finalizeGiveaway runs
-    expect(svc.toggleEntry(gw.id, 'u4', 5, ['role-vip'], 2_000_000)).toEqual({
-      ok: false,
-      reason: 'ended',
-    });
+    // Must block join/leave once nowMs >= endsAt even before finalizeGiveaway runs
     expect(svc.joinEntry(gw.id, 'u4', 5, ['role-vip'], 2_000_000)).toEqual({
       ok: false,
       reason: 'ended',

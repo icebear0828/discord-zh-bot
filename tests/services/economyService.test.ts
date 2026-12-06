@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SLOTS_VIP_KEYWORDS,
   MAX_SOLO_GAMBLE_BET,
-  ROB_ADMIN_PERSONA_RULES,
-  ROB_ADMIN_PERSONA_STORIES,
   ROB_ATTACKER_MIN_ASSETS,
   ROB_EASTER_EGG_FINE_RATE,
   SLOTS_VIP_ICE_JACKPOT_CHANCE,
-  type RobAdminPersonaKey,
 } from '../../src/config/economyConstants.js';
+import {
+  ROB_ADMIN_PERSONA_RULES,
+  ROB_ADMIN_PERSONA_STORIES,
+  type RobAdminPersonaKey,
+} from '../../src/services/economy/robAdminPersonas.js';
 import { createDatabase } from '../../src/db/database.js';
 import { ChaosRepo } from '../../src/db/repositories/chaosRepo.js';
 import { CreditLoanRepo } from '../../src/db/repositories/creditLoanRepo.js';

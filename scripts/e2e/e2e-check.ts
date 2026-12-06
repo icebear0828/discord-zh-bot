@@ -1,5 +1,5 @@
 import { REST, Routes } from 'discord.js';
-import { loadEnv } from '../config/env.js';
+import { loadEnv } from '../../src/config/env.js';
 
 interface BotUserResponse {
   id: string;

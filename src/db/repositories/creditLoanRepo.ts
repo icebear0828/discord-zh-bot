@@ -35,7 +35,6 @@ import {
   getLoanByIdQuery,
   getOrCreateGamblingStatsQuery,
   getOrCreateHustleStatsQuery,
-  listDueOrOverdueLoansQuery,
   listOpenLoansQuery,
   listUserLoansQuery,
   recordGamblingDeltaQuery,
@@ -165,10 +164,6 @@ export class CreditLoanRepo {
 
   listOpenLoans(guildId?: string): Loan[] {
     return listOpenLoansQuery(this.db, guildId);
-  }
-
-  listDueOrOverdueLoans(nowMs: number, guildId?: string): Loan[] {
-    return listDueOrOverdueLoansQuery(this.db, nowMs, guildId);
   }
 
   updateLoan(loan: Loan): void {

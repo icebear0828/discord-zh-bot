@@ -58,16 +58,6 @@ CREATE TABLE IF NOT EXISTS rpg_items (
 CREATE INDEX IF NOT EXISTS idx_rpg_items_owner
   ON rpg_items (guild_id, user_id, equipped, slot);
 
-CREATE TABLE IF NOT EXISTS rpg_runs (
-  guild_id TEXT NOT NULL,
-  user_id TEXT NOT NULL,
-  chapter INTEGER NOT NULL,
-  floor INTEGER NOT NULL,
-  state_json TEXT NOT NULL,
-  updated_at INTEGER NOT NULL,
-  PRIMARY KEY (guild_id, user_id)
-);
-
 CREATE TABLE IF NOT EXISTS rpg_trials (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   guild_id TEXT NOT NULL,

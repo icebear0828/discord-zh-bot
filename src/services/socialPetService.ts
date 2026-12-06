@@ -16,7 +16,6 @@ import {
   createPetBattleOp,
   declinePetBattleOp,
   expireDuePetBattlesOp,
-  expirePetBattleIfDueOp,
   type PetArenaState,
 } from './socialPet/petArenaPvpOps.js';
 import {
@@ -36,7 +35,6 @@ import {
   declineProposalOp,
   dissolveRelationshipOp,
   expireDueProposalsOp,
-  expireProposalIfDueOp,
 } from './socialPet/relationshipOps.js';
 import type {
   AcceptPetBattleResult,
@@ -150,10 +148,6 @@ export class SocialPetService {
 
   declineProposal(proposalId: number, actorId: string, nowMs = Date.now()): DeclineProposalResult {
     return declineProposalOp(this.deps, proposalId, actorId, nowMs);
-  }
-
-  expireProposalIfDue(proposalId: number, nowMs = Date.now()): RelationshipProposal | null {
-    return expireProposalIfDueOp(this.deps, proposalId, nowMs);
   }
 
   expireDueProposals(nowMs = Date.now()): RelationshipProposal[] {
@@ -285,10 +279,6 @@ export class SocialPetService {
     nowMs = Date.now(),
   ): DeclinePetBattleResult {
     return declinePetBattleOp(this.deps, battleId, actorId, nowMs);
-  }
-
-  expirePetBattleIfDue(battleId: number, nowMs = Date.now()): PetBattle | null {
-    return expirePetBattleIfDueOp(this.deps, battleId, nowMs);
   }
 
   expireDuePetBattles(nowMs = Date.now()): PetBattle[] {

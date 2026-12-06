@@ -2,25 +2,15 @@ import {
   DEFAULT_NAI_POSITIVE_PROMPT,
   IMAGE_MODEL_V45_FULL,
   IMAGE_MODEL_V5_FULL,
-} from '../config/defaults.js';
-import { loadEnv } from '../config/env.js';
-import { createDatabase } from '../db/database.js';
-import { GuildConfigRepo } from '../db/repositories/guildConfigRepo.js';
-import { ImageRepo } from '../db/repositories/imageRepo.js';
-import { ImageClient } from '../services/imageClient.js';
-import { DefaultImagePromptProcessor } from '../services/imagePromptProcessor.js';
-import { ImageService } from '../services/imageService.js';
-
-const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
-function assertPngBuffer(buf: Buffer, label: string): void {
-  if (buf.length < 10_000) {
-    throw new Error(`[${label}] 返回图片体积异常过小 (${buf.length} bytes)`);
-  }
-  if (!buf.subarray(0, 8).equals(PNG_MAGIC)) {
-    throw new Error(`[${label}] 返回内容不是合法 PNG 文件头`);
-  }
-}
+} from '../../src/config/defaults.js';
+import { loadEnv } from '../../src/config/env.js';
+import { createDatabase } from '../../src/db/database.js';
+import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
+import { ImageRepo } from '../../src/db/repositories/imageRepo.js';
+import { ImageClient } from '../../src/services/imageClient.js';
+import { DefaultImagePromptProcessor } from '../../src/services/imagePromptProcessor.js';
+import { ImageService } from '../../src/services/imageService.js';
+import { assertPngBuffer } from './pngAssert.js';
 
 async function runImageE2E(): Promise<void> {
   const env = loadEnv();

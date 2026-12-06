@@ -5,11 +5,16 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+User=c
+Group=c
 WorkingDirectory=/opt/zh-discord-bot
 ExecStart=/usr/bin/node /opt/zh-discord-bot/dist/index.js
 Restart=always
 RestartSec=5
+MemoryMax=1G
 Environment=NODE_ENV=production
+Environment=NODE_OPTIONS=--max-old-space-size=512
+SyslogIdentifier=zh-discord-bot
 
 [Install]
 WantedBy=multi-user.target

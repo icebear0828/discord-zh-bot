@@ -90,7 +90,7 @@ export function createRouletteOp(
   })();
 }
 
-export function expireRouletteIfDueOp(
+function expireRouletteIfDueOp(
   deps: ChaosOpsDeps,
   gameId: number,
   nowMs = Date.now(),

@@ -139,24 +139,6 @@ export class TicketService {
     }
   }
 
-  createTicket(
-    guildId: string,
-    channelId: string,
-    creatorId: string,
-    subject: string,
-    nowMs = Date.now(),
-  ): TicketRecord {
-    const ticketNumber = this.configRepo.incrementTicketCounter(guildId);
-    return this.ticketRepo.create({
-      guildId,
-      channelId,
-      ticketNumber,
-      creatorId,
-      subject,
-      createdAt: nowMs,
-    });
-  }
-
   getByChannel(channelId: string): TicketRecord | null {
     return this.ticketRepo.getByChannel(channelId);
   }

@@ -1,6 +1,6 @@
 # 原生中文轻量 Discord 多功能社群 Bot
 
-零 Docker、零外置数据库（单进程 TypeScript ESM + `discord.js` v14 + SQLite WAL 单文件 `data/bot.db`），内置 **33 个斜杠指令**、**15 大可开关模块**与 **51 张 SQLite 数据表**，完整支持 Discord 客户端原生中文本地化、AI 预设/角色卡群聊与 OC 自拍、NovelAI V5/V4.5 独立绘图工作台、西幻 RPG 2.0、信用借贷及多实例伴生守护。
+零 Docker、零外置数据库（单进程 TypeScript ESM + `discord.js` v14 + SQLite WAL 单文件 `data/bot.db`），内置 **33 个斜杠指令**、**15 大可开关模块**与 **50 张 SQLite 数据表**，完整支持 Discord 客户端原生中文本地化、AI 预设/角色卡群聊与 OC 自拍、NovelAI V5/V4.5 独立绘图工作台、西幻 RPG 2.0、信用借贷及多实例伴生守护。
 
 > 📘 完整系统分层、交互树、`customId` 路由与数据库说明请查看：**[架构与运维文档 (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md)**
 
@@ -11,7 +11,7 @@
 - **🤖 AI 群聊陪聊与 OC 自设拍照（`ai` 模块）**：
   - **预设与角色卡解耦热加载**：`data/ai-packs/{presets,cards}/` 支持导入 SillyTavern 预设与 V2/V3 角色卡（含蓝绿灯世界书、局部正则、`@D0` 深度注入、`<think>` CoT 剥离、多模态识图与频道级独立沙盒覆盖）。
   - **三级长期记忆与输入软化**：支持 `guild` / `channel` / `user` 三级记忆、出场人物关系档案、外置可热更输入软化词包（`input-sanitizer.json`）及按日切分的本地 JSONL 对话归档（`AI_CHAT_ARCHIVE_DIR`）。
-  - **OC 自设拍照与每日 OOTD**：聊图解耦架构，支持 `portrait` / `upper` / `lower` / `full` 智能四档取景、三模式衣柜轮换（`ootd` / `ootd_nsfw` / `ootd_all` + 单套锁定）、301 组分级姿势库、指定频道剧情自动跟图，以及同频道多 Bot 实例上下文防串台隔离与角色卡 OC 亲和绑定。
+  - **OC 自设拍照与每日 OOTD**：聊图解耦架构，支持 `portrait` / `upper` / `lower` / `full` 智能四档取景、三模式衣柜轮换（`ootd` / `ootd_nsfw` / `ootd_all` + 单套锁定）、323 组分级姿势库、指定频道剧情自动跟图，以及同频道多 Bot 实例上下文防串台隔离与角色卡 OC 亲和绑定。
 - **🎨 独立 AI 绘图与垫图工作台（`imageGen` 模块）**：
   - 与群聊及星币经济完全解耦，提供 `/画图`（`/draw`）与 `/改图`（`/img2img`）可视化工作台，支持 NovelAI V5 / V4.5 一键切换、8 项精选画风预设、多角色坐标/网格提示词、`1~5` 张串行防风控批量出图、比例重绘与一键细节精修。
 - **🗡️ 西幻冒险 RPG 2.0（`/冒险` · `rpg` 模块）**：
@@ -92,7 +92,7 @@ pnpm run e2e:selfie  # 群聊 OC 自设拍照全链路 E2E 校验
 
 ## 第三步：生产环境部署与一键发布
 
-### 方式 A：systemd 服务 + `pnpm run ship` 原子发布（推荐）
+### systemd 服务 + `pnpm run ship` 原子发布（推荐）
 
 首次在 VPS `/opt/zh-discord-bot` 部署并启用服务：
 
@@ -116,16 +116,6 @@ pnpm run ship
 ```
 
 如需在同一台机器挂载第二个伴生 Bot 实例（如对比不同模型或独立角色），只需创建 `/opt/zh-discord-bot/.env.<name>`（指定独立 `DISCORD_TOKEN`、`DB_PATH`、`AI_CHAT_ARCHIVE_DIR`、`LLM_MODEL`）并新增 `zh-discord-bot-<name>.service` 设置 `Environment=ENV_FILE=/opt/zh-discord-bot/.env.<name>`。
-
-### 方式 B：PM2 守护
-
-```bash
-npm install -g pm2
-pnpm run build
-pm2 start ecosystem.config.cjs
-pm2 save
-pm2 startup
-```
 
 ---
 

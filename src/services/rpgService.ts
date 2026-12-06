@@ -220,10 +220,6 @@ export class RpgService {
     this.awakenLegacyDataInTx();
   }
 
-  awakenLegacyData(): { awakenedItems: number; backfilledCharacters: number } {
-    return this.awakenLegacyDataInTx();
-  }
-
   private awakenLegacyDataInTx(): { awakenedItems: number; backfilledCharacters: number } {
     return this.db.transaction(() => {
       let awakenedItems = 0;

@@ -9,11 +9,32 @@ describe('ticketService', () => {
     const db = createDatabase(':memory:');
     const configRepo = new GuildConfigRepo(db);
     const ticketRepo = new TicketRepo(db);
-    const svc = new TicketService(configRepo, ticketRepo);
+    const svc = new TicketService(configRepo, ticketRepo, db);
 
-    const t1 = svc.createTicket('g1', 'ch-1', 'u1', '充值问题');
+    const slot1 = svc.reserveTicketSlot('g1', 'u1');
+    expect(slot1.ok).toBe(true);
+    if (!slot1.ok) throw new Error('expected slot1 ok');
+    const t1 = svc.finalizeReservedTicket({
+      guildId: 'g1',
+      channelId: 'ch-1',
+      creatorId: 'u1',
+      subject: '充值问题',
+      ticketNumber: slot1.ticketNumber,
+      reservationId: slot1.reservationId,
+    });
     expect(t1.ticketNumber).toBe(1);
-    const t2 = svc.createTicket('g1', 'ch-2', 'u1', '举报玩家');
+
+    const slot2 = svc.reserveTicketSlot('g1', 'u1');
+    expect(slot2.ok).toBe(true);
+    if (!slot2.ok) throw new Error('expected slot2 ok');
+    const t2 = svc.finalizeReservedTicket({
+      guildId: 'g1',
+      channelId: 'ch-2',
+      creatorId: 'u1',
+      subject: '举报玩家',
+      ticketNumber: slot2.ticketNumber,
+      reservationId: slot2.reservationId,
+    });
     expect(t2.ticketNumber).toBe(2);
 
     expect(svc.canOpenTicket('g1', 'u1')).toEqual({

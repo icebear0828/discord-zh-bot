@@ -337,7 +337,7 @@ export function declinePetBattleOp(
   })();
 }
 
-export function expirePetBattleIfDueOp(
+function expirePetBattleIfDueOp(
   deps: SocialPetOpsDeps,
   battleId: number,
   nowMs = Date.now(),

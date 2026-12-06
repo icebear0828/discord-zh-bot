@@ -186,6 +186,27 @@ function makeMember(userId: string, opts?: { roleIds?: string[]; admin?: boolean
   };
 }
 
+function createTestTicket(
+  ctx: AppContext,
+  guildId: string,
+  channelId: string,
+  creatorId: string,
+  subject: string,
+) {
+  const slot = ctx.services.ticket.reserveTicketSlot(guildId, creatorId);
+  if (!slot.ok) {
+    throw new Error(`Unexpected ticket slot limit: ${slot.openCount}/${slot.maxOpen}`);
+  }
+  return ctx.services.ticket.finalizeReservedTicket({
+    guildId,
+    channelId,
+    creatorId,
+    subject,
+    ticketNumber: slot.ticketNumber,
+    reservationId: slot.reservationId,
+  });
+}
+
 describe('ticketHandler & /ticket command', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -209,7 +230,7 @@ describe('ticketHandler & /ticket command', () => {
     });
     ctx.repos.guildConfig.updateAdminUsers('g1', ['bot-admin-1']);
 
-    const ticket = ctx.services.ticket.createTicket('g1', 'ticket-ch-1', 'creator-1', '支付问题');
+    const ticket = createTestTicket(ctx, 'g1', 'ticket-ch-1', 'creator-1', '支付问题');
 
     const closeBtnEdit = vi.fn(async () => undefined);
     const channelSend = vi.fn(async () => ({ id: 'notice-1' }));
@@ -427,7 +448,7 @@ describe('ticketHandler & /ticket command', () => {
   it('allows adminUserIds in /ticket slash command via checkMemberIsBotAdmin', async () => {
     const ctx = createCtx();
     ctx.repos.guildConfig.updateAdminUsers('g1', ['admin-user-99']);
-    ctx.services.ticket.createTicket('g1', 'tk-ch', 'creator-1', '问题');
+    createTestTicket(ctx, 'g1', 'tk-ch', 'creator-1', '问题');
 
     const editPerm = vi.fn(async () => undefined);
     const reply = vi.fn(async () => undefined);
@@ -744,7 +765,7 @@ describe('messageCreate isolation, world event guards, and AI safety/rate-limits
     const ctx = createCtx(llmClient);
 
     // Create a ticket channel
-    ctx.services.ticket.createTicket('g1', 'ticket-ch', 'u1', '私密工单');
+    createTestTicket(ctx, 'g1', 'ticket-ch', 'u1', '私密工单');
 
     // Spy on leveling throwing an error & worldEvent tryAutoSpawnOnMessage
     vi.spyOn(ctx.services.leveling, 'awardMessageXp').mockImplementation(() => {

@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadEnv } from '../config/env.js';
-import { createDatabase } from '../db/database.js';
-import { AiMemoryRepo } from '../db/repositories/aiMemoryRepo.js';
-import { GuildConfigRepo } from '../db/repositories/guildConfigRepo.js';
-import { AiPackStore, createBuiltinDefaultPreset } from '../services/aiPackStore.js';
-import { AiChatArchiveWriter, AiService } from '../services/aiService.js';
-import { LlmClient } from '../services/llmClient.js';
+import { loadEnv } from '../../src/config/env.js';
+import { createDatabase } from '../../src/db/database.js';
+import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
+import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
+import { AiPackStore, createBuiltinDefaultPreset } from '../../src/services/aiPackStore.js';
+import { AiChatArchiveWriter, AiService } from '../../src/services/aiService.js';
+import { LlmClient } from '../../src/services/llmClient.js';
 
 // 1x1 transparent PNG (67 bytes) for real Vision API E2E check
 const TINY_PNG_BASE64 =

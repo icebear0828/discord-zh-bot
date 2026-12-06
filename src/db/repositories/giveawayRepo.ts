@@ -104,13 +104,6 @@ export class GiveawayRepo {
     return row ? mapGiveaway(row) : null;
   }
 
-  getByMessageId(messageId: string): GiveawayRecord | null {
-    const row = this.db
-      .prepare('SELECT * FROM giveaways WHERE message_id = ?')
-      .get(messageId) as GiveawayRow | undefined;
-    return row ? mapGiveaway(row) : null;
-  }
-
   listActiveByGuild(guildId: string): GiveawayRecord[] {
     const rows = this.db
       .prepare('SELECT * FROM giveaways WHERE guild_id = ? AND ended = 0 ORDER BY ends_at ASC')

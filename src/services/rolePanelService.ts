@@ -103,17 +103,6 @@ export class RolePanelService {
     };
   }
 
-  getPanelById(panelId: number): { panel: RolePanel; options: RolePanelOption[] } | null {
-    const panel = this.rolePanelRepo.getById(panelId);
-    if (!panel) {
-      return null;
-    }
-    return {
-      panel,
-      options: this.rolePanelRepo.listOptions(panel.id),
-    };
-  }
-
   listPanels(guildId: string): RolePanel[] {
     return this.rolePanelRepo.listByGuild(guildId);
   }

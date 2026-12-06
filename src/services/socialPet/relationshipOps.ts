@@ -227,7 +227,7 @@ export function declineProposalOp(
   })();
 }
 
-export function expireProposalIfDueOp(
+function expireProposalIfDueOp(
   deps: SocialPetOpsDeps,
   proposalId: number,
   nowMs = Date.now(),

@@ -17,7 +17,6 @@ import {
   DUEL_BOUNTY_MIN_BET,
   DUEL_BOUNTY_MIN_BET_RATIO,
   DUEL_TTL_MS,
-  ECONOMY_CONSTANTS,
   MAX_SOLO_GAMBLE_BET,
   MONITOR_RETENTION_MS,
   PET_BOSS_BONUS_CAP,
@@ -554,6 +553,5 @@ describe('Wave 1 persistence repositories & economy constants', () => {
     expect(SHOP_MYSTERY_BOX_MIN_PRICE).toBe(100);
     expect(PREDICTION_LOCKED_EXPIRE_MS).toBe(72 * 3600_000);
     expect(MONITOR_RETENTION_MS).toBe(14 * 86_400_000);
-    expect(ECONOMY_CONSTANTS.MAX_SOLO_GAMBLE_BET).toBe(MAX_SOLO_GAMBLE_BET);
   });
 });

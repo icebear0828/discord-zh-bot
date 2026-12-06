@@ -302,10 +302,6 @@ export class WorldEventRepo {
       .run(messageId, predictionId);
   }
 
-  bindPredictionMessageId(predictionId: number, messageId: string, channelId?: string): void {
-    this.bindPredictionMessage(predictionId, messageId, channelId);
-  }
-
   getPredictionById(predictionId: number): Prediction | null {
     const row = this.db
       .prepare('SELECT * FROM predictions WHERE id = ?')
@@ -491,10 +487,6 @@ export class WorldEventRepo {
     this.db
       .prepare('UPDATE world_events SET message_id = ? WHERE id = ?')
       .run(messageId, eventId);
-  }
-
-  bindWorldEventMessageId(eventId: number, messageId: string, channelId?: string): void {
-    this.bindWorldEventMessage(eventId, messageId, channelId);
   }
 
   getWorldEventById(eventId: number): WorldEvent | null {

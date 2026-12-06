@@ -1,37 +1,17 @@
 import path from 'node:path';
-import { loadEnv } from '../config/env.js';
-import { createDatabase } from '../db/database.js';
-import { AiMemoryRepo } from '../db/repositories/aiMemoryRepo.js';
-import { GuildConfigRepo } from '../db/repositories/guildConfigRepo.js';
-import { ImageRepo } from '../db/repositories/imageRepo.js';
-import { listOcOutfits, type CompiledOcSelfiePrompt } from '../services/aiOcSelfie.js';
-import { AiPackStore } from '../services/aiPackStore.js';
-import { AiService } from '../services/aiService.js';
-import { ImageClient } from '../services/imageClient.js';
-import { DefaultImagePromptProcessor } from '../services/imagePromptProcessor.js';
-import { ImageService } from '../services/imageService.js';
-import { LlmClient } from '../services/llmClient.js';
-
-const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
-function inspectPng(buf: Buffer, label: string): { width: number; height: number } {
-  if (buf.length < 10_000) {
-    throw new Error(`[${label}] PNG 体积过小 (${buf.length} bytes)`);
-  }
-  if (!buf.subarray(0, 8).equals(PNG_MAGIC)) {
-    throw new Error(`[${label}] 不是合法 PNG 签名`);
-  }
-  const ihdrType = buf.subarray(12, 16).toString('ascii');
-  if (ihdrType !== 'IHDR') {
-    throw new Error(`[${label}] 缺少 IHDR chunk (${ihdrType})`);
-  }
-  const width = buf.readUInt32BE(16);
-  const height = buf.readUInt32BE(20);
-  if (width * height > 1_048_576) {
-    throw new Error(`[${label}] 超出 Opus 0-Anlas 分辨率上限: ${width}x${height}`);
-  }
-  return { width, height };
-}
+import { loadEnv } from '../../src/config/env.js';
+import { createDatabase } from '../../src/db/database.js';
+import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
+import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
+import { ImageRepo } from '../../src/db/repositories/imageRepo.js';
+import { listOcOutfits, type CompiledOcSelfiePrompt } from '../../src/services/aiOcSelfie.js';
+import { AiPackStore } from '../../src/services/aiPackStore.js';
+import { AiService } from '../../src/services/aiService.js';
+import { ImageClient } from '../../src/services/imageClient.js';
+import { DefaultImagePromptProcessor } from '../../src/services/imagePromptProcessor.js';
+import { ImageService } from '../../src/services/imageService.js';
+import { LlmClient } from '../../src/services/llmClient.js';
+import { inspectPng } from './pngAssert.js';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

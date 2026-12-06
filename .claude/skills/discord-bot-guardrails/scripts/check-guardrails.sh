@@ -96,35 +96,46 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Check 3: Duplicate local helper definitions in menuHandler.ts vs menuHelpers.ts
+# Check 3: Duplicate local helper definitions in interaction handlers vs menuHelpers.ts
 # ---------------------------------------------------------------------------
 HELPERS_FILE="$TARGET_DIR/src/interactions/menuHelpers.ts"
-HANDLER_FILE="$TARGET_DIR/src/interactions/menuHandler.ts"
 
-if [ ! -f "$HELPERS_FILE" ] || [ ! -f "$HANDLER_FILE" ]; then
-  echo "[WARN] Check 3 (duplicate-helpers): menuHelpers.ts or menuHandler.ts not found"
+if [ ! -f "$HELPERS_FILE" ]; then
+  echo "[WARN] Check 3 (duplicate-helpers): menuHelpers.ts not found"
   WARN_COUNT=$((WARN_COUNT + 1))
 else
-  EXPORTED_HELPER_NAMES="$(
-    sed -nE 's/^export[[:space:]]+(async[[:space:]]+)?function[[:space:]]+([A-Za-z0-9_]+)[[:space:]]*\(.*/\2/p' "$HELPERS_FILE" \
-      | sort -u
-  )"
-  DUP_HITS=""
-  while IFS= read -r fn_name; do
-    [ -z "$fn_name" ] && continue
-    match="$(grep -nE "^(export[[:space:]]+)?(async[[:space:]]+)?function[[:space:]]+${fn_name}[[:space:]]*\(" "$HANDLER_FILE" || true)"
-    if [ -n "$match" ]; then
-      DUP_HITS+="${HANDLER_FILE}:${match}"$'\n'
-    fi
-  done <<< "$EXPORTED_HELPER_NAMES"
+  HANDLER_FILES=()
+  for f in "$TARGET_DIR"/src/interactions/*Handler.ts "$TARGET_DIR"/src/interactions/menu/handlers/*.ts; do
+    [ -f "$f" ] || continue
+    [ "$f" = "$HELPERS_FILE" ] && continue
+    HANDLER_FILES+=("$f")
+  done
 
-  if [ -z "$DUP_HITS" ]; then
-    echo "[PASS] Check 3 (duplicate-helpers): No duplicate menuHelpers functions defined in menuHandler.ts"
-    PASS_COUNT=$((PASS_COUNT + 1))
-  else
-    echo "[WARN] Check 3 (duplicate-helpers): Local functions in menuHandler.ts duplicate exports from menuHelpers.ts:"
-    print_hits "$DUP_HITS" 25
+  if [ "${#HANDLER_FILES[@]}" -eq 0 ]; then
+    echo "[WARN] Check 3 (duplicate-helpers): No interaction handler files found"
     WARN_COUNT=$((WARN_COUNT + 1))
+  else
+    EXPORTED_HELPER_NAMES="$(
+      sed -nE 's/^export[[:space:]]+(async[[:space:]]+)?function[[:space:]]+([A-Za-z0-9_]+)[[:space:]]*\(.*/\2/p' "$HELPERS_FILE" \
+        | sort -u
+    )"
+    DUP_HITS=""
+    while IFS= read -r fn_name; do
+      [ -z "$fn_name" ] && continue
+      match="$(grep -nH -E "^(export[[:space:]]+)?(async[[:space:]]+)?function[[:space:]]+${fn_name}[[:space:]]*\(" "${HANDLER_FILES[@]}" || true)"
+      if [ -n "$match" ]; then
+        DUP_HITS+="${match}"$'\n'
+      fi
+    done <<< "$EXPORTED_HELPER_NAMES"
+
+    if [ -z "$DUP_HITS" ]; then
+      echo "[PASS] Check 3 (duplicate-helpers): No duplicate menuHelpers functions defined across ${#HANDLER_FILES[@]} interaction handler files"
+      PASS_COUNT=$((PASS_COUNT + 1))
+    else
+      echo "[WARN] Check 3 (duplicate-helpers): Local functions in interaction handlers duplicate exports from menuHelpers.ts:"
+      print_hits "$DUP_HITS" 25
+      WARN_COUNT=$((WARN_COUNT + 1))
+    fi
   fi
 fi
 

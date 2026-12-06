@@ -176,12 +176,12 @@ describe('env & database schema', () => {
           'gambling_stats',
           'rpg_characters',
           'rpg_items',
-          'rpg_runs',
           'rpg_trials',
           'rpg_duels',
           'rpg_raids',
         ]),
       );
+      expect(names).not.toContain('rpg_runs');
 
       db.close();
     } finally {
@@ -1004,6 +1004,27 @@ describe('env & database schema', () => {
     rpgRepo.bindTrialMessage(trial.id, 'msg-t-1');
     expect(rpgRepo.getPendingTrialForUser('g1', 'legacy-hero')?.messageId).toBe('msg-t-1');
     expect(rpgRepo.listDuePendingTrials(160_000)).toHaveLength(1);
+
+    db.close();
+  });
+
+  it('preserves legacy rpg_runs table and its rows when initSchema runs on an existing DB', () => {
+    const db = new Database(':memory:');
+    db.exec(`
+      CREATE TABLE rpg_runs (guild_id TEXT);
+      INSERT INTO rpg_runs (guild_id) VALUES ('g-legacy');
+    `);
+
+    initSchema(db);
+    initSchema(db);
+
+    const tables = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'rpg_runs'")
+      .all() as Array<{ name: string }>;
+    expect(tables).toHaveLength(1);
+
+    const rows = db.prepare('SELECT guild_id FROM rpg_runs').all() as Array<{ guild_id: string }>;
+    expect(rows).toEqual([{ guild_id: 'g-legacy' }]);
 
     db.close();
   });

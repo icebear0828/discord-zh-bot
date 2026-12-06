@@ -27,10 +27,6 @@ export class InviteService {
 
   constructor(private readonly inviteRepo: InviteRepo) {}
 
-  hasGuildCache(guildId: string): boolean {
-    return this.cache.has(guildId);
-  }
-
   syncGuildInvites(guildId: string, invites: readonly InviteSnapshotItem[]): void {
     const guildMap = new Map<string, CachedInviteEntry>();
     for (const inv of invites) {

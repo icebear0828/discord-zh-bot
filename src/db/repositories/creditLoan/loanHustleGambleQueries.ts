@@ -133,32 +133,6 @@ export function listOpenLoansQuery(db: Database.Database, guildId?: string): Loa
   return rows.map(mapLoan);
 }
 
-export function listDueOrOverdueLoansQuery(
-  db: Database.Database,
-  nowMs: number,
-  guildId?: string,
-): Loan[] {
-  if (guildId) {
-    const rows = db
-      .prepare(
-        `SELECT * FROM loans
-         WHERE guild_id = ? AND (status = 'overdue' OR (status = 'active' AND due_at < ?))
-         ORDER BY due_at ASC, id ASC`,
-      )
-      .all(guildId, nowMs) as LoanSqlRow[];
-    return rows.map(mapLoan);
-  }
-
-  const rows = db
-    .prepare(
-      `SELECT * FROM loans
-       WHERE status = 'overdue' OR (status = 'active' AND due_at < ?)
-       ORDER BY due_at ASC, id ASC`,
-    )
-    .all(nowMs) as LoanSqlRow[];
-  return rows.map(mapLoan);
-}
-
 export function updateLoanQuery(db: Database.Database, loan: Loan): void {
   db.prepare(
     `UPDATE loans SET

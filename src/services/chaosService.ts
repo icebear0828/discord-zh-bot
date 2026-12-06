@@ -44,7 +44,6 @@ import {
 import {
   cancelRouletteOp,
   createRouletteOp,
-  expireRouletteIfDueOp,
   joinRouletteOp,
   leaveRouletteOp,
   processTimedOutRoulettesOp,
@@ -148,15 +147,6 @@ export class ChaosService {
     return useCursePropOp(this.deps, guildId, actorId, targetId, nowMs);
   }
 
-  applyCurse(
-    guildId: string,
-    actorId: string,
-    targetId: string,
-    nowMs = Date.now(),
-  ): UseCursePropResult {
-    return this.useCurseProp(guildId, actorId, targetId, nowMs);
-  }
-
   // Bounties
   placeBounty(
     guildId: string,
@@ -202,10 +192,6 @@ export class ChaosService {
 
   listActiveRoulettes(guildId: string, limit = 10): RouletteGame[] {
     return this.chaosRepo.listActiveRoulettes(guildId, limit);
-  }
-
-  expireRouletteIfDue(gameId: number, nowMs = Date.now()): RouletteGame | null {
-    return expireRouletteIfDueOp(this.deps, gameId, nowMs);
   }
 
   joinRoulette(gameId: number, userId: string, nowMs = Date.now()): JoinRouletteResult {
