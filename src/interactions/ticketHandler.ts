@@ -9,17 +9,16 @@ import {
   TextInputBuilder,
   TextInputStyle,
   type ButtonInteraction,
-  type GuildMember,
   type ModalSubmitInteraction,
   type OverwriteResolvable,
   type TextChannel,
 } from 'discord.js';
-import { checkMemberIsBotAdmin } from '../commands/guards.js';
-import type { GuildConfig } from '../config/defaults.js';
-import type { TicketRecord } from '../db/repositories/ticketRepo.js';
 import type { AppContext } from '../core/context.js';
 import { createErrorEmbed, createInfoEmbed, createSuccessEmbed } from '../ui/embeds.js';
-import { fetchSendableChannel } from './menuHelpers.js';
+import {
+  checkTicketPermissions,
+  closeTicketChannelWithSummary,
+} from './sharedActions/ticketAndGiveawayActions.js';
 
 const ticketCloseMessageIds = new Map<number, string>();
 
@@ -28,17 +27,6 @@ export function formatBlockquote(text: string): string {
     .split(/\r?\n/)
     .map((line) => `> ${line}`)
     .join('\n');
-}
-
-function canCloseTicket(member: GuildMember, cfg: GuildConfig, ticket: TicketRecord): boolean {
-  if (member.id === ticket.creatorId) {
-    return true;
-  }
-  if (checkMemberIsBotAdmin(member, cfg)) {
-    return true;
-  }
-  const memberRoles = [...member.roles.cache.keys()];
-  return cfg.ticket.staffRoleIds.some((roleId) => memberRoles.includes(roleId));
 }
 
 function buildDisabledCloseRow(): ActionRowBuilder<ButtonBuilder> {
@@ -123,7 +111,7 @@ export async function handleTicketButton(
     }
 
     const cfg = ctx.repos.guildConfig.getOrCreate(interaction.guildId);
-    if (!canCloseTicket(interaction.member, cfg, ticket)) {
+    if (!checkTicketPermissions(interaction.member, cfg, ticket).canClose) {
       await interaction.reply({
         embeds: [
           createErrorEmbed('🔒 权限不足', '只有工单创建者、客服身份组或 Bot 管理员可以关闭此工单。'),
@@ -186,7 +174,7 @@ export async function handleTicketButton(
     }
 
     const cfg = ctx.repos.guildConfig.getOrCreate(interaction.guildId);
-    if (!canCloseTicket(interaction.member, cfg, ticket)) {
+    if (!checkTicketPermissions(interaction.member, cfg, ticket).canClose) {
       await interaction.update({
         embeds: [
           createErrorEmbed('🔒 权限不足', '只有工单创建者、客服身份组或 Bot 管理员可以关闭此工单。'),
@@ -197,62 +185,27 @@ export async function handleTicketButton(
     }
 
     await interaction.deferUpdate();
-    ctx.services.ticket.closeTicket(interaction.channelId, interaction.user.id);
-
-    const ch = interaction.channel;
-    const sourceMsgId = ticketCloseMessageIds.get(ticket.id);
+    const sourceMsgId = ticketCloseMessageIds.get(ticket.id) ?? null;
     ticketCloseMessageIds.delete(ticket.id);
 
-    if (sourceMsgId && ch && ch.isTextBased()) {
-      const sourceMsg = await ch.messages.fetch(sourceMsgId).catch(() => null);
-      if (sourceMsg) {
-        await sourceMsg.edit({ components: [buildDisabledCloseRow()] }).catch(() => undefined);
-      }
-    }
-
-    await interaction.editReply({
-      embeds: [createSuccessEmbed('🔒 已确认关闭', '本工单已标记关闭，频道将在 5 秒后删除。')],
-      components: [],
+    await closeTicketChannelWithSummary({
+      ctx,
+      cfg,
+      ticket,
+      channelId: interaction.channelId,
+      actorUser: interaction.user,
+      guild: interaction.guild,
+      channel: interaction.channel,
+      sourceMessageId: sourceMsgId,
+      disabledCloseRow: buildDisabledCloseRow(),
+      onAcknowledge: async () => {
+        await interaction.editReply({
+          embeds: [createSuccessEmbed('🔒 已确认关闭', '本工单已标记关闭，频道将在 5 秒后删除。')],
+          components: [],
+        });
+      },
+      postChannelCloseNotice: true,
     });
-
-    if (ch && ch.isSendable()) {
-      await ch
-        .send({
-          embeds: [
-            createSuccessEmbed(
-              '🔒 工单即将关闭',
-              `本工单已由 <@${interaction.user.id}> 标记关闭，频道将在 5 秒后删除。`,
-            ),
-          ],
-        })
-        .catch(() => undefined);
-    }
-
-    if (cfg.ticket.logChannelId) {
-      const logCh = await fetchSendableChannel(interaction.guild, cfg.ticket.logChannelId);
-      if (logCh) {
-        await logCh
-          .send({
-            embeds: [
-              createSuccessEmbed(
-                `🎫 工单 #${String(ticket.ticketNumber).padStart(4, '0')} 已关闭`,
-                [
-                  `主题：**${ticket.subject}**`,
-                  `创建人：<@${ticket.creatorId}>`,
-                  `关闭人：<@${interaction.user.id}>`,
-                ].join('\n'),
-              ),
-            ],
-          })
-          .catch(() => undefined);
-      }
-    }
-
-    if (ch && ch.type === ChannelType.GuildText) {
-      setTimeout(() => {
-        void (ch as TextChannel).delete(`工单由 ${interaction.user.tag} 关闭`).catch(() => undefined);
-      }, 5000);
-    }
   }
 }
 

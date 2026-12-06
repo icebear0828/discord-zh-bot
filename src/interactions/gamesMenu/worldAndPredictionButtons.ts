@@ -6,9 +6,6 @@ import type { MenuActor, MenuFeedback, MenuView } from '../../ui/menuShared.js';
 import {
   buildPredictionCard,
   buildPredictionsListView,
-  buildWorldBossCard,
-  buildWorldChestCard,
-  formatBossAttackLog,
 } from '../../ui/worldEventMenuBuilder.js';
 import { dispatchByAction, type ActionRouteTable } from '../menu/subRouter.js';
 import {
@@ -18,6 +15,13 @@ import {
   parsePositiveInt,
   sendPublicBroadcast,
 } from '../menuHelpers.js';
+import {
+  checkWorldAndEconomyModules,
+  executeAttackWorldBoss,
+  executeCancelPrediction,
+  executeClaimWorldChest,
+  executeLockPrediction,
+} from '../sharedActions/gamesAndDuelActions.js';
 import { repostWorldEventCard, spawnAndPostWorldEvent } from './gamesLaunchHelpers.js';
 import { buildCreatePredictionModal, buildPredBetModal } from './gamesModalBuilders.js';
 
@@ -57,9 +61,7 @@ async function handlePredictionControl({
   const section = parts[1];
   const predId = Number(parts[2]);
   if (!Number.isInteger(predId) || predId <= 0) return false;
-  const disabledMsg =
-    checkModuleDisabled(ctx, guildId, 'worldEvents', '吃瓜与世界事件') ??
-    checkModuleDisabled(ctx, guildId, 'economy', '经济系统');
+  const disabledMsg = checkWorldAndEconomyModules(ctx, guildId);
   if (disabledMsg) {
     return updateMenu(
       interaction,
@@ -73,36 +75,36 @@ async function handlePredictionControl({
   const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
 
   if (section === 'pred_lock') {
-    const res = ctx.services.worldEvent.lockPrediction(predId, actor.id, Boolean(actor.isAdmin));
-    const feedback: MenuFeedback = res.ok
-      ? { type: 'success', text: '🔒 已提前封盘，接下来可从下方下拉菜单宣布胜出结果。' }
-      : { type: 'error', text: '封盘失败：仅开盘人或 Bot 管理员可对开放中盘口封盘。' };
+    const res = executeLockPrediction(ctx, guildId, predId, actor.id, Boolean(actor.isAdmin));
     if (res.ok) {
       await editChannelMessage(
         interaction.client,
-        res.summary.prediction.channelId,
-        res.summary.prediction.messageId,
-        buildPredictionCard(res.summary, cfg),
+        res.channelId,
+        res.messageId,
+        res.cardPayload,
         interaction.guild,
       );
     }
+    const feedback: MenuFeedback = res.ok
+      ? { type: 'success', text: '🔒 已提前封盘，接下来可从下方下拉菜单宣布胜出结果。' }
+      : { type: 'error', text: res.errorText };
     return updateMenu(interaction, ctx, guildId, actor, { page: 'pred_detail', predictionId: predId }, feedback);
   }
 
   if (section === 'pred_cancel') {
-    const res = ctx.services.worldEvent.cancelPrediction(predId, actor.id, Boolean(actor.isAdmin));
-    const feedback: MenuFeedback = res.ok
-      ? { type: 'success', text: `❌ 盘口已作废，全部 **${res.refunds.length}** 位下注人已全额退币！` }
-      : { type: 'error', text: '作废失败：仅开盘人或 Bot 管理员可操作未结算盘口。' };
+    const res = executeCancelPrediction(ctx, guildId, predId, actor.id, Boolean(actor.isAdmin));
     if (res.ok) {
       await editChannelMessage(
         interaction.client,
-        res.summary.prediction.channelId,
-        res.summary.prediction.messageId,
-        buildPredictionCard(res.summary, cfg),
+        res.channelId,
+        res.messageId,
+        res.cardPayload,
         interaction.guild,
       );
     }
+    const feedback: MenuFeedback = res.ok
+      ? { type: 'success', text: `❌ 盘口已作废，全部 **${res.refundCount}** 位下注人已全额退币！` }
+      : { type: 'error', text: res.errorText };
     return updateMenu(interaction, ctx, guildId, actor, { page: 'pred_detail', predictionId: predId }, feedback);
   }
 
@@ -154,21 +156,19 @@ async function handleWorldEventSection({
   const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
 
   if (action === 'claim_chest') {
-    const disabledMsg =
-      checkModuleDisabled(ctx, guildId, 'worldEvents', '吃瓜与世界事件') ??
-      checkModuleDisabled(ctx, guildId, 'economy', '经济系统');
+    const disabledMsg = checkWorldAndEconomyModules(ctx, guildId);
     if (disabledMsg) {
       return updateMenu(interaction, ctx, guildId, actor, { page: 'world_status' }, { type: 'error', text: disabledMsg });
     }
     const eventId = Number(parts[3]);
     if (!Number.isInteger(eventId) || eventId <= 0) return false;
-    const res = ctx.services.worldEvent.claimChest(eventId, actor.id);
+    const res = executeClaimWorldChest(ctx, guildId, eventId, actor.id);
     if (res.ok) {
       await editChannelMessage(
         interaction.client,
-        res.event.channelId,
-        res.event.messageId,
-        buildWorldChestCard(res.event, res.participants, cfg.economy),
+        res.channelId,
+        res.messageId,
+        res.cardPayload,
         interaction.guild,
       );
       return updateMenu(
@@ -183,20 +183,14 @@ async function handleWorldEventSection({
         },
       );
     }
-    if (res.reason === 'expired') {
-      ctx.services.worldEvent.expireWorldEventIfDue(eventId);
-    }
-    if (res.reason === 'expired' || res.reason === 'not_active') {
-      const detail = ctx.services.worldEvent.getWorldEventDetail(eventId);
-      if (detail && detail.event.status !== 'active') {
-        await editChannelMessage(
-          interaction.client,
-          detail.event.channelId,
-          detail.event.messageId,
-          buildWorldChestCard(detail.event, detail.participants, cfg.economy),
-          interaction.guild,
-        );
-      }
+    if (res.staleCard) {
+      await editChannelMessage(
+        interaction.client,
+        res.staleCard.channelId,
+        res.staleCard.messageId,
+        res.staleCard.payload,
+        interaction.guild,
+      );
     }
     return updateMenu(
       interaction,
@@ -204,20 +198,12 @@ async function handleWorldEventSection({
       guildId,
       actor,
       { page: 'world_status' },
-      {
-        type: 'error',
-        text:
-          res.reason === 'already_claimed'
-            ? '你已经领过这只宝箱啦！'
-            : '手慢一步，宝箱已被抢空或已消失！',
-      },
+      { type: 'error', text: res.errorText },
     );
   }
 
   if (action === 'boss_hit') {
-    const disabledMsg =
-      checkModuleDisabled(ctx, guildId, 'worldEvents', '吃瓜与世界事件') ??
-      checkModuleDisabled(ctx, guildId, 'economy', '经济系统');
+    const disabledMsg = checkWorldAndEconomyModules(ctx, guildId);
     if (disabledMsg) {
       return updateMenu(interaction, ctx, guildId, actor, { page: 'world_status' }, { type: 'error', text: disabledMsg });
     }
@@ -225,45 +211,40 @@ async function handleWorldEventSection({
     const mode: BossAttackMode = parts[4] === 'heavy' ? 'heavy' : 'normal';
     if (!Number.isInteger(eventId) || eventId <= 0) return false;
 
-    const res = ctx.services.worldEvent.attackBoss(eventId, actor.id, mode);
+    const res = executeAttackWorldBoss(ctx, guildId, eventId, actor.id, mode);
     if (!res.ok) {
-      if (res.reason === 'expired') {
-        ctx.services.worldEvent.expireWorldEventIfDue(eventId);
+      if (res.staleCard) {
+        await editChannelMessage(
+          interaction.client,
+          res.staleCard.channelId,
+          res.staleCard.messageId,
+          res.staleCard.payload,
+          interaction.guild,
+        );
       }
-      if (res.reason === 'expired' || res.reason === 'not_active') {
-        const detail = ctx.services.worldEvent.getWorldEventDetail(eventId);
-        if (detail && detail.event.status !== 'active') {
-          await editChannelMessage(
-            interaction.client,
-            detail.event.channelId,
-            detail.event.messageId,
-            buildWorldBossCard(detail.event, detail.participants, cfg.economy),
-            interaction.guild,
-          );
-        }
-      }
-      const text =
-        res.reason === 'cooldown'
-          ? `技能冷却中，还需等待 **${res.retryAfterSec ?? 1}** 秒！`
-          : '世界 Boss 已结束或已撤退！';
-      return updateMenu(interaction, ctx, guildId, actor, { page: 'world_status' }, { type: 'error', text });
+      return updateMenu(
+        interaction,
+        ctx,
+        guildId,
+        actor,
+        { page: 'world_status' },
+        { type: 'error', text: res.errorText },
+      );
     }
 
-    const logText = formatBossAttackLog(actor.id, mode, res, cfg.economy);
     await editChannelMessage(
       interaction.client,
-      res.event.channelId,
-      res.event.messageId,
-      buildWorldBossCard(res.event, res.participants, cfg.economy, logText, res.rewards),
+      res.channelId,
+      res.messageId,
+      res.cardPayload,
       interaction.guild,
     );
 
-    const mvpBonus = Math.floor(res.event.rewardPool * 0.25);
     const fb: MenuFeedback = res.missed
       ? { type: 'info', text: '💨 蓄力重击空大了！稍后再来补刀！' }
       : {
           type: 'success',
-          text: `${res.crit ? '💥 暴击！' : '⚔️ 命中！'}造成 **${res.damage}** 伤害${res.petName ? `（🐾 ${res.petName}助战+${res.petBonus}）` : ''}${res.killed ? `\n🏆 恭喜你拿下尾刀绝杀！额外获得 25% 尾刀奖 **+${mvpBonus}** ${cfg.economy.currencyName}！` : ''}`,
+          text: `${res.crit ? '💥 暴击！' : '⚔️ 命中！'}造成 **${res.damage}** 伤害${res.petName ? `（🐾 ${res.petName}助战+${res.petBonus}）` : ''}${res.killed ? `\n🏆 恭喜你拿下尾刀绝杀！额外获得 25% 尾刀奖 **+${res.mvpBonus}** ${cfg.economy.currencyName}！` : ''}`,
         };
     return updateMenu(interaction, ctx, guildId, actor, { page: 'world_status' }, fb);
   }
@@ -342,9 +323,7 @@ const WORLD_AND_PRED_ROUTES: ActionRouteTable<WorldButtonInput> = {
       const optIdx = Number(parts[3]);
       if (!Number.isInteger(predId) || !Number.isInteger(optIdx)) return false;
 
-      const disabledMsg =
-        checkModuleDisabled(ctx, guildId, 'worldEvents', '吃瓜与世界事件') ??
-        checkModuleDisabled(ctx, guildId, 'economy', '经济系统');
+      const disabledMsg = checkWorldAndEconomyModules(ctx, guildId);
       if (disabledMsg) {
         return updateMenu(
           interaction,
@@ -401,9 +380,7 @@ const WORLD_AND_PRED_ROUTES: ActionRouteTable<WorldButtonInput> = {
 
     modal: async ({ interaction, ctx, guildId, actor, parts }) => {
       if (parts[2] !== 'pred_create') return false;
-      const disabledMsg =
-        checkModuleDisabled(ctx, guildId, 'worldEvents', '吃瓜与世界事件') ??
-        checkModuleDisabled(ctx, guildId, 'economy', '经济系统');
+      const disabledMsg = checkWorldAndEconomyModules(ctx, guildId);
       if (disabledMsg) {
         return updateMenu(interaction, ctx, guildId, actor, { page: 'predictions' }, { type: 'error', text: disabledMsg });
       }

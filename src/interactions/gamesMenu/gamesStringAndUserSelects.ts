@@ -5,11 +5,10 @@ import type {
 import type { AppContext } from '../../core/context.js';
 import { PROP_CATALOG, getPropPrice } from '../../services/chaosService.js';
 import { PET_SPECIES_MAP } from '../../services/socialPetService.js';
-import { buildNumberBombCard, buildRouletteCard } from '../../ui/chaosMenuBuilder.js';
+import { buildNumberBombCard } from '../../ui/chaosMenuBuilder.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import type { MenuActor, MenuFeedback, MenuView } from '../../ui/menuShared.js';
 import { buildCpDissolveConfirmView } from '../../ui/socialPetMenuBuilder.js';
-import { buildPredictionCard } from '../../ui/worldEventMenuBuilder.js';
 import { buildBombGuessModal } from '../chaosHandler.js';
 import { dispatchByAction, type ActionRouteTable } from '../menu/subRouter.js';
 import {
@@ -17,6 +16,12 @@ import {
   editChannelMessage,
   sendPublicBroadcast,
 } from '../menuHelpers.js';
+import {
+  checkChaosAndEconomyModules,
+  checkWorldAndEconomyModules,
+  executeJoinRoulette,
+  executeSettlePrediction,
+} from '../sharedActions/gamesAndDuelActions.js';
 import { isValidPropKey, launchCpProposal } from './gamesLaunchHelpers.js';
 import {
   buildBountyTargetModal,
@@ -82,22 +87,20 @@ const STRING_SELECT_ROUTES: ActionRouteTable<StringSelectInput> = {
     },
 
     roulette_join: async ({ interaction, ctx, guildId, actor, selected }) => {
-      const disabledMsg =
-        checkModuleDisabled(ctx, guildId, 'socialGames', '整蛊与博弈') ??
-        checkModuleDisabled(ctx, guildId, 'economy', '经济系统');
+      const disabledMsg = checkChaosAndEconomyModules(ctx, guildId);
       if (disabledMsg) {
         return updateMenu(interaction, ctx, guildId, actor, { page: 'roulette' }, { type: 'error', text: disabledMsg });
       }
       const gameId = Number(selected);
       if (!Number.isInteger(gameId) || gameId <= 0) return true;
       const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
-      const res = ctx.services.chaos.joinRoulette(gameId, actor.id);
+      const res = executeJoinRoulette(ctx, guildId, gameId, actor.id);
       if (res.ok) {
         await editChannelMessage(
           interaction.client,
-          res.game.channelId,
-          res.game.messageId,
-          buildRouletteCard(res.game, cfg),
+          res.channelId,
+          res.messageId,
+          res.cardPayload,
           interaction.guild,
         );
         return updateMenu(
@@ -108,31 +111,21 @@ const STRING_SELECT_ROUTES: ActionRouteTable<StringSelectInput> = {
           { page: 'roulette' },
           {
             type: 'success',
-            text: `🪑 已成功加入轮盘 **#${gameId}**！扣除入场费 **${res.game.entryFee}** ${cfg.currencyName}，当前现金 **${res.balance}** ${cfg.currencyName}。`,
+            text: `🪑 已成功加入轮盘 **#${gameId}**！扣除入场费 **${res.entryFee}** ${cfg.currencyName}，当前现金 **${res.balance}** ${cfg.currencyName}。`,
           },
         );
       }
 
-      const latest = ctx.services.chaos.getRoulette(gameId);
-      if (latest && latest.status !== 'recruiting') {
+      if (res.staleCard) {
         await editChannelMessage(
           interaction.client,
-          latest.channelId,
-          latest.messageId,
-          buildRouletteCard(latest, cfg),
+          res.staleCard.channelId,
+          res.staleCard.messageId,
+          res.staleCard.payload,
           interaction.guild,
         );
       }
-      const msgMap: Record<typeof res.reason, string> = {
-        not_found: '找不到该轮盘房间。',
-        not_recruiting: '该轮盘局已经开局或已结束！',
-        expired: '该轮盘招募已超时自动解散，入场费已原路退回。',
-        already_joined: '你已经在这桌轮盘局里啦！',
-        room_full: '该轮盘房间已满员！',
-        insufficient_funds: `你的口袋现金不足以支付本桌入场费（${cfg.currencyName}）。`,
-        deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清逾期欠款前禁止参加轮盘！',
-      };
-      return updateMenu(interaction, ctx, guildId, actor, { page: 'roulette' }, { type: 'error', text: msgMap[res.reason] });
+      return updateMenu(interaction, ctx, guildId, actor, { page: 'roulette' }, { type: 'error', text: res.errorText });
     },
 
     bomb_pick: async ({ interaction, ctx, guildId, actor, selected }) => {
@@ -195,9 +188,7 @@ const STRING_SELECT_ROUTES: ActionRouteTable<StringSelectInput> = {
       const winningOption = Number(selected);
       if (!Number.isInteger(predId) || !Number.isInteger(winningOption)) return true;
 
-      const disabledMsg =
-        checkModuleDisabled(ctx, guildId, 'worldEvents', '吃瓜与世界事件') ??
-        checkModuleDisabled(ctx, guildId, 'economy', '经济系统');
+      const disabledMsg = checkWorldAndEconomyModules(ctx, guildId);
       if (disabledMsg) {
         return updateMenu(
           interaction,
@@ -209,41 +200,30 @@ const STRING_SELECT_ROUTES: ActionRouteTable<StringSelectInput> = {
         );
       }
 
-      const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
-      const res = ctx.services.worldEvent.settlePrediction(
+      const res = executeSettlePrediction(
+        ctx,
+        guildId,
         predId,
         actor.id,
         Boolean(actor.isAdmin),
         winningOption,
       );
       if (!res.ok) {
-        const msgMap: Record<typeof res.reason, string> = {
-          not_found: '找不到该盘口。',
-          no_permission: '结算失败：仅开盘人或 Bot 管理员可操作。',
-          not_locked: '结算失败：请先封盘（锁定押注）后再宣布胜出结果！',
-          invalid_status: '该盘口已结算或已作废。',
-          invalid_option: '无效的胜出选项。',
-        };
         return updateMenu(
           interaction,
           ctx,
           guildId,
           actor,
           { page: 'pred_detail', predictionId: predId },
-          { type: 'error', text: msgMap[res.reason] },
+          { type: 'error', text: res.errorText },
         );
       }
 
-      const winLabel = res.summary.prediction.options[res.winningOption] ?? '';
-      const note = res.refundedNoWinner
-        ? `🏆 胜方：**${winLabel}**（无人押中，已全额退币）`
-        : `🏆 胜方：**${winLabel}** ｜ 奖池 **${res.totalPool}** ${cfg.currencyName} 已派发给 **${res.payouts.length}** 位赢家！`;
-
       await editChannelMessage(
         interaction.client,
-        res.summary.prediction.channelId,
-        res.summary.prediction.messageId,
-        buildPredictionCard(res.summary, cfg, note),
+        res.channelId,
+        res.messageId,
+        res.cardPayload,
         interaction.guild,
       );
       return updateMenu(
@@ -252,7 +232,7 @@ const STRING_SELECT_ROUTES: ActionRouteTable<StringSelectInput> = {
         guildId,
         actor,
         { page: 'pred_detail', predictionId: predId },
-        { type: 'success', text: `结算完成！${note}` },
+        { type: 'success', text: `结算完成！${res.note}` },
       );
     },
 

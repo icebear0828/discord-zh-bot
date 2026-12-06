@@ -4,7 +4,7 @@ import type {
   StringSelectMenuInteraction,
 } from 'discord.js';
 import type { AppContext } from '../../core/context.js';
-import { computeRoleDiff } from '../../services/rolePanelService.js';
+import { applyRolePanelDiff } from '../sharedActions/shopAndRoleActions.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import type { MenuActor, MenuFeedback, MenuView } from '../../ui/menuShared.js';
 import { dispatchByAction, type ActionRouteTable } from '../menu/subRouter.js';
@@ -183,57 +183,30 @@ const STRING_SELECT_ROUTES: ActionRouteTable<StringSelectInput> = {
         return true;
       }
 
-      const panelRoleIds = data.options.map((o) => o.roleId);
-      const currentRoles = [...member.roles.cache.keys()];
-      const diff = computeRoleDiff(
-        panelRoleIds,
-        currentRoles,
-        interaction.values,
-        'select',
-        data.panel.selectionMode,
-      );
-
-      try {
-        if (diff.toRemove.length > 0) {
-          await member.roles.remove(diff.toRemove, `菜单自助身份组 #${panelId}`);
-        }
-        if (diff.toAdd.length > 0) {
-          await member.roles.add(diff.toAdd, `菜单自助身份组 #${panelId}`);
-        }
-      } catch {
+      const res = await applyRolePanelDiff({
+        ctx,
+        guildId,
+        panelId,
+        member,
+        selectedRoleIds: interaction.values,
+        trigger: 'select',
+        reason: `菜单自助身份组 #${panelId}`,
+      });
+      if (!res.ok) {
         await safeEditOrFollowUp(
           interaction,
-          buildMenuMessage(
-            ctx,
-            guildId,
-            actor,
-            { page: 'self_roles', panelId },
-            {
-              type: 'error',
-              text: '身份组更新失败：机器人缺少「管理身份组」权限，或 Bot 身份组排序低于目标身份组。',
-            },
-          ),
+          buildMenuMessage(ctx, guildId, actor, { page: 'self_roles', panelId }, {
+            type: 'error',
+            text: res.errorText,
+          }),
         );
         return true;
       }
 
-      const removeSet = new Set(diff.toRemove);
-      const nextRoleIds = [
-        ...new Set([...currentRoles.filter((id) => !removeSet.has(id)), ...diff.toAdd]),
-      ];
-      const nextActor: MenuActor = { ...actor, roleIds: nextRoleIds };
-
-      const changeParts: string[] = [];
-      if (diff.toAdd.length > 0) {
-        changeParts.push(`✅ 已领取：${diff.toAdd.map((r) => `<@&${r}>`).join('、')}`);
-      }
-      if (diff.toRemove.length > 0) {
-        changeParts.push(`➖ 已移除：${diff.toRemove.map((r) => `<@&${r}>`).join('、')}`);
-      }
-      const feedback: MenuFeedback =
-        changeParts.length > 0
-          ? { type: 'success', text: changeParts.join('\n') }
-          : { type: 'info', text: '你的身份组配置未发生变更。' };
+      const nextActor: MenuActor = { ...actor, roleIds: res.nextRoleIds };
+      const feedback: MenuFeedback = res.summaryText
+        ? { type: 'success', text: res.summaryText }
+        : { type: 'info', text: '你的身份组配置未发生变更。' };
 
       await safeEditOrFollowUp(
         interaction,

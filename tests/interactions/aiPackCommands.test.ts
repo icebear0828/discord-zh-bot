@@ -344,6 +344,40 @@ describe('/ai preset, card & debug slash commands', () => {
     await aiCommand.execute(clearOverrideCmd.interaction, ctx);
     expect(ctx.services.ai.resolveEffectiveBinding('g1', 'c_lab').isChannelOverridden).toBe(false);
 
+    // 7. Preset & card list + use via unified executeAiPackGroup
+    const listPresetCmd = makeCmdInteraction({
+      userId: 'admin1',
+      isAdmin: true,
+      channelId: 'c_lab',
+      group: 'preset',
+      sub: 'list',
+    });
+    await aiCommand.execute(listPresetCmd.interaction, ctx);
+    const lpPayload = (listPresetCmd.reply.mock.calls[0] as unknown as [ReplyPayload])[0];
+    expect(lpPayload.embeds?.[0]?.toJSON().title).toContain('破限预设库');
+
+    const listCardCmd = makeCmdInteraction({
+      userId: 'admin1',
+      isAdmin: true,
+      channelId: 'c_lab',
+      group: 'card',
+      sub: 'list',
+    });
+    await aiCommand.execute(listCardCmd.interaction, ctx);
+    const lcPayload = (listCardCmd.reply.mock.calls[0] as unknown as [ReplyPayload])[0];
+    expect(lcPayload.embeds?.[0]?.toJSON().title).toContain('角色人设卡库');
+
+    const useCardGuild = makeCmdInteraction({
+      userId: 'admin1',
+      isAdmin: true,
+      channelId: 'c_lab',
+      group: 'card',
+      sub: 'use',
+      strings: { id: 'rinne', scope: 'guild' },
+    });
+    await aiCommand.execute(useCardGuild.interaction, ctx);
+    expect(ctx.repos.guildConfig.getOrCreate('g1').ai.activeCardId).toBe('rinne');
+
     ctx.db.close();
   });
 });

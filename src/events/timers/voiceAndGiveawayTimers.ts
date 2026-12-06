@@ -1,8 +1,7 @@
 import type { Client } from 'discord.js';
 import { MONITOR_RETENTION_MS } from '../../config/economyConstants.js';
-import { buildGiveawayMessage } from '../../commands/giveaways/giveaway.js';
 import type { AppContext } from '../../core/context.js';
-import { fetchSendableChannel } from '../../interactions/menuHelpers.js';
+import { finalizeAndAnnounceGiveaway } from '../../interactions/sharedActions/ticketAndGiveawayActions.js';
 import { sendLevelUpNotice, syncLevelRewardRoles } from './levelUpNotifier.js';
 
 export function runVoiceXpTick(readyClient: Client, ctx: AppContext): void {
@@ -43,28 +42,13 @@ export async function runGiveawayTick(readyClient: Client, ctx: AppContext): Pro
     const due = ctx.services.giveaway.getDueGiveaways();
     for (const item of due) {
       try {
-        const finalized = ctx.services.giveaway.finalizeGiveaway(item.id);
-        if (!finalized) continue;
-
-        const guild = readyClient.guilds.cache.get(finalized.guildId);
-        const ch = await fetchSendableChannel(
-          guild ?? readyClient,
-          finalized.channelId,
-          guild ? readyClient : null,
-        );
-        if (!ch) continue;
-
-        const entryCount = ctx.services.giveaway.countEntries(finalized.id);
-        const msg = await ch.messages.fetch(finalized.messageId).catch(() => null);
-        if (msg) {
-          await msg.edit(buildGiveawayMessage(finalized, entryCount)).catch(() => undefined);
-        }
-
-        const announceText =
-          finalized.winners.length > 0
-            ? `🎉 恭喜 ${finalized.winners.map((w) => `<@${w}>`).join('、')} 在抽奖 **#${finalized.id}「${finalized.prize}」** 中获奖！`
-            : `抽奖 **#${finalized.id}「${finalized.prize}」** 已结束，因无人参与流拍。`;
-        await ch.send(announceText).catch(() => undefined);
+        await finalizeAndAnnounceGiveaway({
+          ctx,
+          giveawayId: item.id,
+          mode: 'finalize',
+          client: readyClient,
+          guild: readyClient.guilds.cache.get(item.guildId) ?? null,
+        });
       } catch (itemErr) {
         console.error(`[timer:giveaway:item:${item.id}]`, itemErr);
       }

@@ -6,6 +6,7 @@ import {
   type APIMessageActionRowComponent,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
+  type Interaction,
   type StringSelectMenuInteraction,
 } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
@@ -29,9 +30,8 @@ import { levelAdminCommand } from '../../src/commands/leveling/levelAdmin.js';
 import { rankCommand } from '../../src/commands/leveling/rank.js';
 import { BLACKJACK_TTL_MS, SHOP_MYSTERY_BOX_MIN_PRICE } from '../../src/config/economyConstants.js';
 import type { AppContext } from '../../src/core/context.js';
-import { handleBlackjackButton } from '../../src/interactions/blackjackHandler.js';
 import { handleHelpSelect } from '../../src/interactions/helpHandler.js';
-import { handleLeaderboardButton } from '../../src/interactions/leaderboardHandler.js';
+import { routeInteraction } from '../../src/interactions/router.js';
 import { BlackjackManager, type Card } from '../../src/services/blackjackService.js';
 import { totalXpForLevel } from '../../src/services/levelingService.js';
 import { COLORS } from '../../src/ui/embeds.js';
@@ -170,6 +170,7 @@ function createButtonMock(opts: {
   const user = opts.user ?? makeUser('u1', '小明');
   const replies: MockPayload[] = [];
   const updates: MockPayload[] = [];
+  const edits: MockPayload[] = [];
   const channelSends: MockPayload[] = [];
 
   const interaction = {
@@ -177,6 +178,23 @@ function createButtonMock(opts: {
     channelId: 'c1',
     customId: opts.customId,
     user,
+    replied: false,
+    deferred: false,
+    inCachedGuild: () => true,
+    isChatInputCommand: () => false,
+    isButton: () => true,
+    isStringSelectMenu: () => false,
+    isUserSelectMenu: () => false,
+    isRoleSelectMenu: () => false,
+    isChannelSelectMenu: () => false,
+    isModalSubmit: () => false,
+    isRepliable: () => true,
+    member: {
+      id: user.id,
+      displayName: user.displayName,
+      permissions: { has: () => false },
+      roles: { cache: new Map<string, { id: string }>() },
+    },
     channel: {
       isSendable: () => true,
       send: vi.fn(async (payload: MockPayload) => {
@@ -193,9 +211,16 @@ function createButtonMock(opts: {
     update: vi.fn(async (payload: MockPayload) => {
       updates.push(payload);
     }),
-  } as unknown as ButtonInteraction;
+    deferUpdate: vi.fn(async () => undefined),
+    editReply: vi.fn(async (payload: MockPayload) => {
+      edits.push(payload);
+    }),
+    followUp: vi.fn(async (payload: MockPayload) => {
+      replies.push(payload);
+    }),
+  } as unknown as ButtonInteraction & Interaction;
 
-  return { interaction, replies, updates, channelSends };
+  return { interaction, replies, updates, edits, channelSends };
 }
 
 function createSelectMock(opts: { customId: string; values: string[]; user?: MockUser }) {
@@ -209,19 +234,36 @@ function createSelectMock(opts: { customId: string; values: string[]; user?: Moc
     customId: opts.customId,
     values: opts.values,
     user,
+    replied: false,
+    deferred: false,
+    inCachedGuild: () => true,
+    isChatInputCommand: () => false,
+    isButton: () => false,
+    isStringSelectMenu: () => true,
+    isUserSelectMenu: () => false,
+    isRoleSelectMenu: () => false,
+    isChannelSelectMenu: () => false,
+    isModalSubmit: () => false,
+    isRepliable: () => true,
+    member: {
+      id: user.id,
+      displayName: user.displayName,
+      permissions: { has: () => false },
+      roles: { cache: new Map<string, { id: string }>() },
+    },
     reply: vi.fn(async (payload: MockPayload) => {
       replies.push(payload);
     }),
     update: vi.fn(async (payload: MockPayload) => {
       updates.push(payload);
     }),
-  } as unknown as StringSelectMenuInteraction;
+  } as unknown as StringSelectMenuInteraction & Interaction;
 
   return { interaction, replies, updates };
 }
 
 describe('solo commands & handlers visibility, persistence, and governance', () => {
-  it('runs /二十一点 privately, resumes active game, blocks non-owner, and posts public battle report on completion', async () => {
+  it('runs /二十一点 privately via unified menu:bj:* view, resumes active game, isolates players, and posts public battle report on completion', async () => {
     const ctx = createCtx();
     ctx.repos.profile.addCoins('g1', 'u1', 1000);
 
@@ -237,13 +279,17 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
     const started = ctx.services.blackjack.startGame('g1', 'u1', 200, deck, Date.now());
     expect(started.ok).toBe(true);
 
-    // Re-running /二十一点 resumes active game Ephemerally instead of returning an error
+    // Re-running /二十一点 resumes active game Ephemerally via buildBlackjackView (2 rows: game + nav)
     const resumeMock = createCommandMock({ integers: { bet: 100 } });
     await blackjackCommand.execute(resumeMock.interaction, ctx);
     expect(resumeMock.replies).toHaveLength(1);
     expect(resumeMock.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
     expect(resumeMock.replies[0]?.embeds?.[0]?.toJSON().description).toContain('恢复当前牌局');
-    expect(resumeMock.replies[0]?.components?.length).toBe(1);
+    expect(resumeMock.replies[0]?.components?.length).toBe(2);
+    const row0Ids = (resumeMock.replies[0]?.components?.[0]?.toJSON().components ?? []).map((c) =>
+      'custom_id' in c ? c.custom_id : '',
+    );
+    expect(row0Ids).toEqual(['menu:bj:hit', 'menu:bj:stand', 'menu:bj:double']);
     expect(resumeMock.channelSends).toHaveLength(0);
     const activeDealerField = resumeMock.replies[0]?.embeds?.[0]?.toJSON().fields?.find(
       (f) => f.name === '🎩 庄家手牌',
@@ -253,21 +299,21 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
     expect(activeDealerField?.value).not.toContain('♦7');
     expect(activeDealerField?.value).not.toContain('17');
 
-    // Non-owner clicking button is rejected Ephemerally
-    const hijacker = createButtonMock({
-      customId: 'bj:stand:u1',
+    // Another user clicking menu:bj:stand only inspects their own session (cannot touch u1's game)
+    const otherUser = createButtonMock({
+      customId: 'menu:bj:stand',
       user: makeUser('u2', '路人'),
     });
-    await handleBlackjackButton(hijacker.interaction, ctx);
-    expect(hijacker.replies).toHaveLength(1);
-    expect(hijacker.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
-    expect(hijacker.updates).toHaveLength(0);
+    await routeInteraction(otherUser.interaction, ctx);
+    expect(otherUser.updates).toHaveLength(1);
+    expect(otherUser.updates[0]?.embeds?.[0]?.toJSON().description).toContain('当前没有进行中的牌局');
+    expect(ctx.services.blackjack.getActiveGame('g1', 'u1')).not.toBeNull();
 
-    // Owner clicks Stand -> Ephemeral update removes buttons & distinguishes 返还 vs 净盈亏, AND sends public report
-    const standBtn = createButtonMock({ customId: 'bj:stand:u1' });
-    await handleBlackjackButton(standBtn.interaction, ctx);
+    // Owner clicks menu:bj:stand -> Ephemeral update settles & distinguishes 返还 vs 净盈亏, AND sends public report
+    const standBtn = createButtonMock({ customId: 'menu:bj:stand' });
+    await routeInteraction(standBtn.interaction, ctx);
     expect(standBtn.updates).toHaveLength(1);
-    expect(standBtn.updates[0]?.components).toEqual([]);
+    expect(standBtn.updates[0]?.components?.length).toBe(2);
     const finalDealerField = standBtn.updates[0]?.embeds?.[0]?.toJSON().fields?.find(
       (f) => f.name === '🎩 庄家手牌',
     );
@@ -296,13 +342,17 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
     await expect(blackjackCommand.execute(natMock.interaction, ctx)).resolves.toBeUndefined();
     expect(natMock.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
 
-    // Expired game on button click clears stale buttons gracefully
+    // Expired game on menu:bj:hit resets back to bet selection cleanly
     const oldStart = Date.now() - BLACKJACK_TTL_MS - 5000;
     ctx.services.blackjack.startGame('g1', 'u1', 50, deck, oldStart);
-    const expiredBtn = createButtonMock({ customId: 'bj:hit:u1' });
-    await handleBlackjackButton(expiredBtn.interaction, ctx);
+    const expiredBtn = createButtonMock({ customId: 'menu:bj:hit' });
+    await routeInteraction(expiredBtn.interaction, ctx);
     expect(expiredBtn.updates).toHaveLength(1);
-    expect(expiredBtn.updates[0]?.components).toEqual([]);
+    expect(expiredBtn.updates[0]?.embeds?.[0]?.toJSON().description).toContain('当前没有进行中的牌局');
+    const betRowIds = (expiredBtn.updates[0]?.components?.[0]?.toJSON().components ?? []).map((c) =>
+      'custom_id' in c ? c.custom_id : '',
+    );
+    expect(betRowIds).toContain('menu:bj_start:50');
 
     ctx.db.close();
   });
@@ -363,7 +413,7 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
     await rankCommand.execute(rankOk.interaction, ctx);
     expect(rankOk.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
     expect(
-      rankOk.replies[0]?.embeds?.[0]?.toJSON().fields?.some((f) => f.name.includes('关系 / 出战宠物')),
+      rankOk.replies[0]?.embeds?.[0]?.toJSON().fields?.some((f) => f.name.includes('社交与宠物')),
     ).toBe(true);
 
     const invBot = createCommandMock({ users: { user: makeUser('b1', 'Bot', true) } });
@@ -506,46 +556,40 @@ describe('solo commands & handlers visibility, persistence, and governance', () 
     ctx.db.close();
   });
 
-  it('protects /排行榜 and /帮助 against hijacking, supports lb:share, and checks module switches', async () => {
+  it('serves /排行榜 via unified menu:rank:* / menu:lb_select / menu:share:lb:* views, checks module switches, and protects /帮助', async () => {
     const ctx = createCtx();
     ctx.repos.profile.addCoins('g1', 'u1', 500);
 
-    // /排行榜 default Ephemeral with ownerId embedded in customIds
+    // /排行榜 default Ephemeral using unified menu leaderboard controls
     const lbCmd = createCommandMock({ strings: { type: 'xp' } });
     await leaderboardCommand.execute(lbCmd.interaction, ctx);
     expect(lbCmd.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
     const row2Btns = lbCmd.replies[0]?.components?.[1]?.toJSON().components ?? [];
-    const shareBtn = row2Btns.find((c) => 'custom_id' in c && c.custom_id?.startsWith('lb:share:'));
-    expect(shareBtn && 'custom_id' in shareBtn ? shareBtn.custom_id : '').toBe('lb:share:xp:1:u1');
-
-    // Non-owner clicking lb button is rejected Ephemeral
-    const lbHijack = createButtonMock({
-      customId: 'lb:coins:1:tab:u1',
-      user: makeUser('u2', '路人'),
-    });
-    await handleLeaderboardButton(lbHijack.interaction, ctx);
-    expect(lbHijack.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
-    expect(lbHijack.updates).toHaveLength(0);
+    const shareBtn = row2Btns.find((c) => 'custom_id' in c && c.custom_id?.startsWith('menu:share:lb:'));
+    expect(shareBtn && 'custom_id' in shareBtn ? shareBtn.custom_id : '').toBe('menu:share:lb:xp:1');
+    const selectCompLb = lbCmd.replies[0]?.components?.[2]?.toJSON().components[0];
+    expect(selectCompLb && 'custom_id' in selectCompLb ? selectCompLb.custom_id : '').toBe('menu:lb_select');
 
     // Module switch check blocks coins leaderboard when economy disabled
     const cfg = ctx.repos.guildConfig.getOrCreate('g1');
     ctx.repos.guildConfig.updateModules('g1', { ...cfg.modules, economy: false });
-    const lbDisabled = createButtonMock({ customId: 'lb:coins:1:tab:u1' });
-    await handleLeaderboardButton(lbDisabled.interaction, ctx);
-    expect(lbDisabled.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
-    expect(lbDisabled.replies[0]?.embeds?.[0]?.toJSON().title).toContain('模块未开启');
+    const lbDisabled = createButtonMock({ customId: 'menu:rank:coins:1' });
+    await routeInteraction(lbDisabled.interaction, ctx);
+    expect(lbDisabled.updates).toHaveLength(1);
+    expect(lbDisabled.updates[0]?.embeds?.[0]?.toJSON().description).toContain('已关闭');
 
     // Share button sends public leaderboard with no interactive buttons
-    const lbShare = createButtonMock({ customId: 'lb:share:xp:1:u1' });
-    await handleLeaderboardButton(lbShare.interaction, ctx);
+    const lbShare = createButtonMock({ customId: 'menu:share:lb:xp:1' });
+    await routeInteraction(lbShare.interaction, ctx);
     expect(lbShare.channelSends).toHaveLength(1);
     expect(lbShare.channelSends[0]?.allowedMentions).toEqual({ parse: [] });
-    expect(lbShare.replies[0]?.flags).toBe(MessageFlags.Ephemeral);
+    expect(lbShare.edits).toHaveLength(1);
 
-    // Legacy customId without ownerId remains compatible
-    const lbLegacy = createButtonMock({ customId: 'lb:xp:1', user: makeUser('u2') });
-    await handleLeaderboardButton(lbLegacy.interaction, ctx);
-    expect(lbLegacy.updates).toHaveLength(1);
+    // Select menu routes cleanly via menu:lb_select
+    const lbSelect = createSelectMock({ customId: 'menu:lb_select', values: ['xp'], user: makeUser('u2') });
+    await routeInteraction(lbSelect.interaction, ctx);
+    expect(lbSelect.updates).toHaveLength(1);
+    expect(lbSelect.updates[0]?.embeds?.[0]?.toJSON().title).toContain('经验');
 
     // /帮助 Ephemeral + ownerId anti-hijack + legacy compat
     const helpCmd = createCommandMock();

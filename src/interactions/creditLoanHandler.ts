@@ -8,7 +8,7 @@ import {
   type ModalSubmitInteraction,
   type UserSelectMenuInteraction,
 } from 'discord.js';
-import { buildLeaderboardMessage } from '../commands/leveling/leaderboard.js';
+import { buildLeaderboardView } from '../ui/menu/rankAndLeaderboardViews.js';
 import type { CreditReviewKind } from '../db/repositories/creditLoanRepo.js';
 import type {
   RepayLoanResult,
@@ -331,7 +331,7 @@ export async function handleCreditLoanButton(
     }
     if (action === 'hustle_lb') {
       await interaction.reply({
-        ...buildLeaderboardMessage(ctx, guildId, 'hustle', 1),
+        ...buildLeaderboardView(ctx, guildId, 'hustle', 1, undefined),
         flags: MessageFlags.Ephemeral,
       });
       return;

@@ -1,17 +1,11 @@
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
 import { MAX_COIN_AMOUNT } from '../../config/economyConstants.js';
-import {
-  applyWinnerNicknameRename,
-} from '../../interactions/duelArenaHandler.js';
-import { MAX_CUSTOM_WAGER_LEN } from '../../services/duelArenaService.js';
-import {
-  buildRouletteDuelCard,
-  buildRpsDuelCard,
-} from '../../ui/duelArenaBuilder.js';
 import type { AppContext, CommandDefinition } from '../../core/context.js';
+import { applyWinnerNicknameRename } from '../../interactions/duelArenaHandler.js';
+import { createAndAnnounceOpenDuel } from '../../interactions/sharedActions/gamesAndDuelActions.js';
+import { MAX_CUSTOM_WAGER_LEN } from '../../services/duelArenaService.js';
 import { createErrorEmbed, createSuccessEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
-import { buildDuelMessage } from '../../ui/menuBuilder.js';
 import { requireGuildMember, requireModuleEnabled } from '../guards.js';
 
 export const duelCommand: CommandDefinition = {
@@ -242,7 +236,6 @@ export const duelCommand: CommandDefinition = {
     if (!guildCtx) return;
 
     const sub = interaction.options.getSubcommand(true);
-    const cfg = ctx.repos.guildConfig.getOrCreate(guildCtx.guildId).economy;
 
     if (sub === 'rename') {
       const target = interaction.options.getUser('target', true);
@@ -297,49 +290,42 @@ export const duelCommand: CommandDefinition = {
     if (sub === 'dice') {
       if (!(await requireModuleEnabled(interaction, ctx, 'economy', '经济系统'))) return;
       const bet = interaction.options.getInteger('bet', true);
-      const res = ctx.services.multiplayer.createDuel(
-        guildCtx.guildId,
-        interaction.channelId,
-        interaction.user.id,
-        opponent.id,
+      const res = createAndAnnounceOpenDuel(ctx, {
+        kind: 'dice',
+        guildId: guildCtx.guildId,
+        channelId: interaction.channelId,
+        challengerId: interaction.user.id,
+        opponentId: opponent.id,
         bet,
-      );
+      });
       if (!res.ok) {
-        const msgMap: Record<typeof res.reason, string> = {
-          self_target: '不能向自己发起决斗！',
-          invalid_bet: `赌注必须在 1 ~ ${MAX_COIN_AMOUNT.toLocaleString()} 之间。`,
-          insufficient_funds: `你的口袋现金不足以支付 **${bet}** ${cfg.currencyName} 赌注。`,
-          deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清欠款前禁止参与带赌注决斗！',
-        };
         await interaction.reply({
-          embeds: [createErrorEmbed('❌ 发起失败', msgMap[res.reason])],
+          embeds: [createErrorEmbed('❌ 发起失败', res.errorText)],
           flags: MessageFlags.Ephemeral,
         });
         return;
       }
 
       const reply = await interaction.reply({
-        allowedMentions: { users: [opponent.id] },
-        content: `⚔️ <@${opponent.id}>，你收到了一条骰子决斗挑战！`,
-        ...buildDuelMessage(res.duel, cfg),
+        ...res.publicPayload,
         withResponse: true,
       });
       const msgId = reply.resource?.message?.id;
       if (msgId) {
-        ctx.services.multiplayer.bindDuelMessage(res.duel.id, msgId);
+        res.bindMessage(msgId);
       }
       return;
     }
 
     if (!(await requireModuleEnabled(interaction, ctx, 'socialGames', '整蛊与博弈'))) return;
-    const arena = ctx.services.duelArena;
 
     if (sub === 'rps') {
       const renameHours = interaction.options.getInteger('rename_hours') ?? 24;
       const bet = interaction.options.getInteger('bet') ?? 0;
       if (bet > 0 && !(await requireModuleEnabled(interaction, ctx, 'economy', '经济系统'))) return;
 
-      const res = arena.createRpsDuel({
+      const res = createAndAnnounceOpenDuel(ctx, {
+        kind: 'rps',
         guildId: guildCtx.guildId,
         channelId: interaction.channelId,
         challengerId: interaction.user.id,
@@ -348,29 +334,20 @@ export const duelCommand: CommandDefinition = {
         bet,
       });
       if (!res.ok) {
-        const msgMap: Record<typeof res.reason, string> = {
-          self_target: '不能向自己发起决斗！',
-          invalid_bet: `附加赌注必须在 0 ~ ${MAX_COIN_AMOUNT.toLocaleString()} 之间。`,
-          invalid_rename_hours: '改名时长仅支持 1 / 6 / 24 小时。',
-          insufficient_funds: `你的口袋现金不足以支付 **${bet}** ${cfg.currencyName} 赌注。`,
-          deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清欠款前禁止发起带赌注决斗！',
-        };
         await interaction.reply({
-          embeds: [createErrorEmbed('❌ 发起失败', msgMap[res.reason])],
+          embeds: [createErrorEmbed('❌ 发起失败', res.errorText)],
           flags: MessageFlags.Ephemeral,
         });
         return;
       }
 
       const reply = await interaction.reply({
-        allowedMentions: { users: [opponent.id] },
-        content: `✊✌️🖐️ <@${opponent.id}>，你收到了一条石头剪刀布 Bo5 决斗挑战！`,
-        ...buildRpsDuelCard(res.duel, cfg),
+        ...res.publicPayload,
         withResponse: true,
       });
       const msgId = reply.resource?.message?.id;
       if (msgId) {
-        arena.bindRpsMessage(res.duel.id, msgId);
+        res.bindMessage(msgId);
       }
       return;
     }
@@ -384,7 +361,8 @@ export const duelCommand: CommandDefinition = {
 
       if (bet > 0 && !(await requireModuleEnabled(interaction, ctx, 'economy', '经济系统'))) return;
 
-      const res = arena.createRouletteDuel({
+      const res = createAndAnnounceOpenDuel(ctx, {
+        kind: 'roulette',
         guildId: guildCtx.guildId,
         channelId: interaction.channelId,
         challengerId: interaction.user.id,
@@ -396,33 +374,20 @@ export const duelCommand: CommandDefinition = {
         customWager,
       });
       if (!res.ok) {
-        const msgMap: Record<typeof res.reason, string> = {
-          self_target: '不能向自己发起 1v1 俄罗斯轮盘！',
-          invalid_bullets: '实弹数必须为 1~3 发。',
-          invalid_bet: `赌注必须在 0 ~ ${MAX_COIN_AMOUNT.toLocaleString()} 之间。`,
-          invalid_rename_hours: '改名时长仅支持 0/1/6/24 小时。',
-          invalid_timeout_minutes: '禁言时长仅支持 0/5/10/30 分钟。',
-          invalid_custom_wager: `文字赌约不得超过 ${MAX_CUSTOM_WAGER_LEN} 字。`,
-          no_stake: `请至少选择一项赌注（${cfg.currencyName}、改名时长、禁言时长或文字赌约）！`,
-          insufficient_funds: `你的口袋现金不足以支付 **${bet}** ${cfg.currencyName} 赌注。`,
-          deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清欠款前禁止发起带赌注轮盘！',
-        };
         await interaction.reply({
-          embeds: [createErrorEmbed('❌ 发起失败', msgMap[res.reason])],
+          embeds: [createErrorEmbed('❌ 发起失败', res.errorText)],
           flags: MessageFlags.Ephemeral,
         });
         return;
       }
 
       const reply = await interaction.reply({
-        allowedMentions: { users: [opponent.id] },
-        content: `🔫 <@${opponent.id}>，你收到了一条 1v1 俄罗斯轮盘生死赌局挑战！`,
-        ...buildRouletteDuelCard(res.duel, cfg),
+        ...res.publicPayload,
         withResponse: true,
       });
       const msgId = reply.resource?.message?.id;
       if (msgId) {
-        arena.bindRouletteDuelMessage(res.duel.id, msgId);
+        res.bindMessage(msgId);
       }
     }
   },

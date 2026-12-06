@@ -13,6 +13,11 @@ import {
 import type { AppContext, CommandDefinition } from '../../core/context.js';
 import { createErrorEmbed, createInfoEmbed, createSuccessEmbed } from '../../ui/embeds.js';
 import { SUPER_ADMIN_DENIED_FEEDBACK } from '../../interactions/menuHelpers.js';
+import {
+  executeAdminGrantAllCoins,
+  executeAdminGrantCoins,
+  executeAdminRandomRedPacket,
+} from '../../interactions/sharedActions/adminEconomyActions.js';
 import { applyZh } from '../../ui/localization.js';
 import { checkMemberIsSuperAdmin, requireBotAdmin } from '../guards.js';
 
@@ -444,7 +449,7 @@ export const configCommand: CommandDefinition = {
       const amount = interaction.options.getInteger('amount', true);
       if (target.bot) {
         await interaction.reply({
-          embeds: [createErrorEmbed('❌ 操作无效', '不能给机器人发放或扣除星币。')],
+          embeds: [createErrorEmbed('❌ 操作无效', `不能给机器人发放或扣除${cfg.economy.currencyName}。`)],
           flags: MessageFlags.Ephemeral,
         });
         return;
@@ -457,25 +462,18 @@ export const configCommand: CommandDefinition = {
         return;
       }
 
-      const updated = ctx.repos.profile.addCoins(guildId, target.id, amount);
-      if (amount > 0) {
+      const res = executeAdminGrantCoins({
+        ctx,
+        guildId,
+        adminId: adminCtx.member.id,
+        targetId: target.id,
+        amount,
+      });
+      if (res.isGrant && res.publicPayload) {
+        await interaction.reply(res.publicPayload);
+      } else if (res.deductEmbed) {
         await interaction.reply({
-          content: `🎁 <@${target.id}> 收到管理员发放的星币福利！`,
-          embeds: [
-            createSuccessEmbed(
-              '🎁 管理员发放星币',
-              `管理员 <@${adminCtx.member.id}> 向 <@${target.id}> 发放了 ${cfg.economy.currencyEmoji} **+${amount}** ${cfg.economy.currencyName}！\n当前口袋现金：**${updated.coins}** ${cfg.economy.currencyName}`,
-            ),
-          ],
-        });
-      } else {
-        await interaction.reply({
-          embeds: [
-            createSuccessEmbed(
-              '💸 管理员扣除星币',
-              `已从 <@${target.id}> 的口袋扣除 ${cfg.economy.currencyEmoji} **${Math.abs(amount)}** ${cfg.economy.currencyName}，当前剩余：**${updated.coins}** ${cfg.economy.currencyName}。`,
-            ),
-          ],
+          embeds: [res.deductEmbed],
           flags: MessageFlags.Ephemeral,
         });
       }
@@ -487,23 +485,14 @@ export const configCommand: CommandDefinition = {
       if (!interaction.guild) return;
 
       await interaction.deferReply();
-      const members = await interaction.guild.members.fetch();
-      const humanIds = [...members.values()].filter((m) => !m.user.bot).map((m) => m.id);
-
-      ctx.db.transaction(() => {
-        for (const uid of humanIds) {
-          ctx.repos.profile.addCoins(guildId, uid, amount);
-        }
-      })();
-
-      await interaction.editReply({
-        embeds: [
-          createSuccessEmbed(
-            '🎉 全服福利发放！',
-            `管理员 <@${adminCtx.member.id}> 向全服 **${humanIds.length}** 位真实群友每人发放了 ${cfg.economy.currencyEmoji} **+${amount}** ${cfg.economy.currencyName}！`,
-          ),
-        ],
+      const res = await executeAdminGrantAllCoins({
+        ctx,
+        guildId,
+        adminId: adminCtx.member.id,
+        guild: interaction.guild,
+        amount,
       });
+      await interaction.editReply({ embeds: [res.publicEmbed] });
       return;
     }
 
@@ -516,7 +505,12 @@ export const configCommand: CommandDefinition = {
 
       if (totalAmount < count) {
         await interaction.reply({
-          embeds: [createErrorEmbed('❌ 参数无效', '红包总金额不能小于派发份数（每份至少 1 星币）。')],
+          embeds: [
+            createErrorEmbed(
+              '❌ 参数无效',
+              `红包总金额不能小于派发份数（每份至少 1 ${cfg.economy.currencyName}）。`,
+            ),
+          ],
           flags: MessageFlags.Ephemeral,
         });
         return;
@@ -524,47 +518,22 @@ export const configCommand: CommandDefinition = {
 
       if (!interaction.guild) return;
       await interaction.deferReply();
-      const members = await interaction.guild.members.fetch();
-      const humanIds = [...members.values()].filter((m) => !m.user.bot).map((m) => m.id);
-
-      const res = ctx.services.multiplayer.distributeRandomRedPacket({
+      const res = await executeAdminRandomRedPacket({
+        ctx,
         guildId,
-        candidateUserIds: humanIds,
+        adminId: adminCtx.member.id,
+        guild: interaction.guild,
         totalAmount,
         count,
+        greeting,
       });
-
       if (!res.ok) {
         await interaction.editReply({
-          embeds: [createErrorEmbed('❌ 派发失败', '当前没有可派发红包的真实群友或参数无效。')],
+          embeds: [createErrorEmbed('❌ 派发失败', res.errorText)],
         });
         return;
       }
-
-      const shareLines = res.shares.slice(0, 30).map((s, idx) => {
-        const crown = res.bestLuckUserId === s.userId ? '👑 ' : `${idx + 1}. `;
-        return `${crown}<@${s.userId}> 随机分得 ${cfg.economy.currencyEmoji} **+${s.amount}** ${cfg.economy.currencyName}（余额 **${s.newBalance}**）`;
-      });
-      if (res.shares.length > 30) {
-        shareLines.push(`*…等共 ${res.shares.length} 位幸运群友*`);
-      }
-
-      await interaction.editReply({
-        content: `🧧 管理员 <@${adminCtx.member.id}> 随机派发了 **${res.totalAmount}** ${cfg.economy.currencyName} 拼手气大红包（共 **${res.winnerCount}** 份）！`,
-        embeds: [
-          createSuccessEmbed(
-            `🧧 ${greeting}`,
-            [
-              `派发管理员：<@${adminCtx.member.id}>`,
-              `红包总额：${cfg.economy.currencyEmoji} **${res.totalAmount}** ${cfg.economy.currencyName} ｜ 随机抽取：**${res.winnerCount}** 位群友`,
-              `👑 **手气最佳**：<@${res.bestLuckUserId}>（独揽 **+${res.bestLuckAmount}** ${cfg.economy.currencyName}）`,
-              '',
-              '**🎲 随机派发明细：**',
-              ...shareLines,
-            ].join('\n'),
-          ),
-        ],
-      });
+      await interaction.editReply(res.publicPayload);
       return;
     }
 

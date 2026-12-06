@@ -6,10 +6,13 @@ import {
   type TextChannel,
 } from 'discord.js';
 import type { AppContext, CommandDefinition } from '../../core/context.js';
-import { fetchSendableChannel } from '../../interactions/menuHelpers.js';
+import {
+  checkTicketPermissions,
+  closeTicketChannelWithSummary,
+} from '../../interactions/sharedActions/ticketAndGiveawayActions.js';
 import { createErrorEmbed, createSuccessEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
-import { checkMemberIsBotAdmin, requireGuildMember } from '../guards.js';
+import { requireGuildMember } from '../guards.js';
 
 export const ticketCommand: CommandDefinition = {
   name: 'ticket',
@@ -61,12 +64,9 @@ export const ticketCommand: CommandDefinition = {
     }
 
     const cfg = ctx.repos.guildConfig.getOrCreate(guildCtx.guildId);
-    const memberRoles = [...guildCtx.member.roles.cache.keys()];
-    const isAdminOrStaff =
-      checkMemberIsBotAdmin(guildCtx.member, cfg) ||
-      cfg.ticket.staffRoleIds.some((id) => memberRoles.includes(id));
+    const { isAdminOrStaff, canClose } = checkTicketPermissions(guildCtx.member, cfg, ticket);
 
-    if (!isAdminOrStaff && interaction.user.id !== ticket.creatorId) {
+    if (!canClose) {
       await interaction.reply({
         embeds: [createErrorEmbed('🔒 权限不足', '只有工单创建者、客服或管理员可以操作当前工单。')],
         flags: MessageFlags.Ephemeral,
@@ -124,34 +124,20 @@ export const ticketCommand: CommandDefinition = {
     }
 
     if (sub === 'close') {
-      ctx.services.ticket.closeTicket(channel.id, interaction.user.id);
-      await interaction.reply({
-        embeds: [createSuccessEmbed('🔒 工单即将关闭', '本工单已标记关闭，频道将在 5 秒后删除。')],
+      await closeTicketChannelWithSummary({
+        ctx,
+        cfg,
+        ticket,
+        channelId: channel.id,
+        actorUser: interaction.user,
+        guild: interaction.guild,
+        channel,
+        onAcknowledge: async () => {
+          await interaction.reply({
+            embeds: [createSuccessEmbed('🔒 工单即将关闭', '本工单已标记关闭，频道将在 5 秒后删除。')],
+          });
+        },
       });
-
-      if (cfg.ticket.logChannelId && interaction.guild) {
-        const logCh = await fetchSendableChannel(interaction.guild, cfg.ticket.logChannelId);
-        if (logCh) {
-          await logCh
-            .send({
-              embeds: [
-                createSuccessEmbed(
-                  `🎫 工单 #${String(ticket.ticketNumber).padStart(4, '0')} 已关闭`,
-                  [
-                    `主题：**${ticket.subject}**`,
-                    `创建人：<@${ticket.creatorId}>`,
-                    `关闭人：<@${interaction.user.id}>`,
-                  ].join('\n'),
-                ),
-              ],
-            })
-            .catch(() => undefined);
-        }
-      }
-
-      setTimeout(() => {
-        void (channel as TextChannel).delete(`工单由 ${interaction.user.tag} 关闭`).catch(() => undefined);
-      }, 5000);
     }
   },
 };

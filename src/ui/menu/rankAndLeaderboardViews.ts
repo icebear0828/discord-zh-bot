@@ -5,6 +5,7 @@ import {
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
 } from 'discord.js';
+import type { GuildConfig, ModuleKey } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
 import { parseCardColor, type LeaderboardType } from '../../services/levelingService.js';
 import { getRpgRealmInfo } from '../../services/rpgService.js';
@@ -20,6 +21,60 @@ import {
   type MenuActor,
   type MenuFeedback,
 } from '../menuShared.js';
+
+export const LEADERBOARD_MODULE_MAP: Readonly<
+  Record<LeaderboardType, { key: ModuleKey; name: string }>
+> = {
+  xp: { key: 'leveling', name: '等级与热度' },
+  stat: { key: 'leveling', name: '等级与热度' },
+  coins: { key: 'economy', name: '经济系统' },
+  invites: { key: 'invites', name: '邀请追踪' },
+  credit: { key: 'creditLoan', name: '征信与借贷' },
+  deadbeat: { key: 'creditLoan', name: '征信与借贷' },
+  hustle: { key: 'creditLoan', name: '征信与借贷' },
+  gambling_profit: { key: 'creditLoan', name: '征信与借贷' },
+  gambling_loss: { key: 'creditLoan', name: '征信与借贷' },
+  rpg: { key: 'rpg', name: '奇幻RPG地牢' },
+};
+
+const ALL_LEADERBOARD_TYPES: ReadonlySet<string> = new Set<LeaderboardType>([
+  'xp',
+  'coins',
+  'invites',
+  'stat',
+  'credit',
+  'deadbeat',
+  'hustle',
+  'gambling_profit',
+  'gambling_loss',
+  'rpg',
+]);
+
+export function parseLeaderboardType(raw: string | null | undefined): LeaderboardType {
+  if (raw && ALL_LEADERBOARD_TYPES.has(raw)) {
+    return raw as LeaderboardType;
+  }
+  return 'xp';
+}
+
+export function getLeaderboardDisplayName(
+  lbType: LeaderboardType,
+  guildCfg: Pick<GuildConfig, 'economy' | 'leveling'>,
+): string {
+  const nameMap: Record<LeaderboardType, string> = {
+    xp: '等级经验排行榜',
+    coins: `${guildCfg.economy.currencyName}富豪榜`,
+    invites: '邀请贡献排行榜',
+    stat: `${guildCfg.leveling.statName}排行榜`,
+    credit: '信用分红榜',
+    deadbeat: '失信老赖黑榜',
+    hustle: '下海捞金榜',
+    gambling_profit: '赌神盈利榜',
+    gambling_loss: '慈善赌圣亏损榜',
+    rpg: '奇幻RPG地牢榜',
+  };
+  return nameMap[lbType];
+}
 
 function createRankEmbed(
   ctx: AppContext,

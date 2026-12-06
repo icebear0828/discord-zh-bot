@@ -1,9 +1,9 @@
-import type { LeaderboardType } from '../../../services/levelingService.js';
 import {
   buildMenuMessage,
   buildPublicLeaderboardEmbed,
   buildPublicRankEmbed,
 } from '../../../ui/menuBuilder.js';
+import { getLeaderboardDisplayName } from '../../../ui/menu/rankAndLeaderboardViews.js';
 import type { MenuFeedback, MenuView } from '../../../ui/menuShared.js';
 import {
   checkModuleDisabled,
@@ -204,26 +204,14 @@ async function handleShareButton(input: MenuButtonContext): Promise<boolean> {
     }
     await interaction.deferUpdate();
     const fullCfg = ctx.repos.guildConfig.getOrCreate(guildId);
-    const cfg = fullCfg.economy;
-    const lbNameMap: Record<LeaderboardType, string> = {
-      xp: '等级经验排行榜',
-      coins: `${cfg.currencyName}富豪榜`,
-      invites: '邀请贡献排行榜',
-      stat: `${fullCfg.leveling.statName}排行榜`,
-      credit: '信用分红榜',
-      deadbeat: '失信老赖黑榜',
-      hustle: '下海捞金榜',
-      gambling_profit: '赌神盈利榜',
-      gambling_loss: '慈善赌圣亏损榜',
-      rpg: '奇幻RPG地牢榜',
-    };
+    const lbName = getLeaderboardDisplayName(lbType, fullCfg);
     const publicEmbed = buildPublicLeaderboardEmbed(ctx, guildId, lbType, lbPage);
     const sent = await sendPublicBroadcast(interaction, {
-      content: `📢 <@${actor.id}> 晒出了服务器「${lbNameMap[lbType]}」：`,
+      content: `📢 <@${actor.id}> 晒出了服务器「${lbName}」：`,
       embeds: [publicEmbed],
     });
     const feedback: MenuFeedback = sent.sent
-      ? { type: 'success', text: `已将${lbNameMap[lbType]}晒出到当前频道！` }
+      ? { type: 'success', text: `已将${lbName}晒出到当前频道！` }
       : { type: 'error', text: '无法在当前频道发送公开消息，请检查机器人发言权限。' };
     await safeEditOrFollowUp(
       interaction,

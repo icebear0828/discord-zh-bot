@@ -14,6 +14,12 @@ import {
   tryHandleGamesMenuUserSelect,
 } from '../../src/interactions/gamesMenuHandler.js';
 import { handleMultiplayerButton } from '../../src/interactions/multiplayerHandler.js';
+import { executeAdminGrantCoins } from '../../src/interactions/sharedActions/adminEconomyActions.js';
+import {
+  createAndAnnounceOpenDuel,
+  executeAttackWorldBoss,
+  executeJoinRoulette,
+} from '../../src/interactions/sharedActions/gamesAndDuelActions.js';
 import { handleSocialPetButton } from '../../src/interactions/socialPetHandler.js';
 import {
   handleWorldEventButton,
@@ -795,6 +801,87 @@ describe('Wave 2 multiplayer, chaos, worldEvent, and socialPet handlers & builde
     expect(dupUserSelect.update.mock.calls[0]![0].embeds?.[0]?.toJSON().description).toContain(
       '待处理邀请',
     );
+
+    ctx.db.close();
+  });
+
+  it('sharedActions (gamesAndDuelActions & adminEconomyActions): enforces reply-before-edit on expired boss, no card edit on cooldown, and unified duel/admin coin parity', async () => {
+    const ctx = createTestCtx();
+    ctx.repos.profile.addCoins('g1', 'u1', 5000);
+    ctx.repos.profile.addCoins('g1', 'u2', 5000);
+
+    // 1. Boss cooldown: ev:boss:hit replies Ephemerally and NEVER edits public card
+    const boss = ctx.services.worldEvent.spawnBoss('g1', 'c1');
+    const firstHit = executeAttackWorldBoss(ctx, 'g1', boss.id, 'u1', 'normal');
+    expect(firstHit.ok).toBe(true);
+
+    const cdBtn = makeButtonMock({ customId: `ev:boss:hit:${boss.id}:normal`, userId: 'u1' });
+    await handleWorldEventButton(cdBtn.interaction, ctx);
+    expect(cdBtn.reply).toHaveBeenCalledTimes(1);
+    expect(cdBtn.reply.mock.calls[0]![0].flags).toBe(MessageFlags.Ephemeral);
+    expect(cdBtn.msgEdit).not.toHaveBeenCalled();
+
+    // 2. Expired boss: ev:boss:hit calls reply BEFORE message.edit (10062 safety)
+    ctx.db.prepare('UPDATE world_events SET expires_at = ? WHERE id = ?').run(Date.now() - 10_000, boss.id);
+    const callOrder: string[] = [];
+    const expBtn = makeButtonMock({ customId: `ev:boss:hit:${boss.id}:normal`, userId: 'u2' });
+    expBtn.reply.mockImplementationOnce(async () => {
+      callOrder.push('reply');
+    });
+    expBtn.msgEdit.mockImplementationOnce(async () => {
+      callOrder.push('edit');
+    });
+    await handleWorldEventButton(expBtn.interaction, ctx);
+    expect(callOrder).toEqual(['reply', 'edit']);
+
+    // 3. Shared roulette join + duel creation + admin coin grant/deduct parity
+    const rl = ctx.services.chaos.createRoulette({
+      guildId: 'g1',
+      channelId: 'c1',
+      hostId: 'u1',
+      entryFee: 100,
+      maxPlayers: 4,
+    });
+    expect(rl.ok).toBe(true);
+    if (rl.ok) {
+      const joinRes = executeJoinRoulette(ctx, 'g1', rl.game.id, 'u2');
+      expect(joinRes.ok).toBe(true);
+    }
+
+    const rpsDuel = createAndAnnounceOpenDuel(ctx, {
+      kind: 'rps',
+      guildId: 'g1',
+      channelId: 'c1',
+      challengerId: 'u1',
+      opponentId: 'u2',
+      renameHours: 6,
+      bet: 100,
+    });
+    expect(rpsDuel.ok).toBe(true);
+    if (rpsDuel.ok) {
+      expect(rpsDuel.publicPayload.content).toContain('<@u2>');
+      rpsDuel.rollback();
+    }
+
+    const grant = executeAdminGrantCoins({
+      ctx,
+      guildId: 'g1',
+      adminId: 'admin1',
+      targetId: 'u1',
+      amount: 250,
+    });
+    expect(grant.isGrant).toBe(true);
+    expect(grant.publicPayload?.embeds[0]?.toJSON().description).toContain('+250');
+
+    const deduct = executeAdminGrantCoins({
+      ctx,
+      guildId: 'g1',
+      adminId: 'admin1',
+      targetId: 'u1',
+      amount: -100,
+    });
+    expect(deduct.isGrant).toBe(false);
+    expect(deduct.deductEmbed?.toJSON().description).toContain('100');
 
     ctx.db.close();
   });

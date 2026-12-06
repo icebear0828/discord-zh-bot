@@ -8,11 +8,6 @@ import {
 import type { AppContext } from '../core/context.js';
 import { createErrorEmbed } from '../ui/embeds.js';
 import { handleHelpSelect } from './helpHandler.js';
-import {
-  handleLeaderboardButton,
-  handleLeaderboardSelect,
-} from './leaderboardHandler.js';
-import { handleBlackjackButton } from './blackjackHandler.js';
 import { handleTicketButton, handleTicketModal } from './ticketHandler.js';
 import { handleGiveawayButton } from './giveawayHandler.js';
 import { handleRolePanelButton, handleRolePanelSelect } from './rolePanelHandler.js';
@@ -245,11 +240,7 @@ export async function routeInteraction(
       }
     } else if (interaction.isButton()) {
       const prefix = interaction.customId.split(':')[0];
-      if (prefix === 'lb') {
-        await handleLeaderboardButton(interaction, ctx);
-      } else if (prefix === 'bj') {
-        await handleBlackjackButton(interaction, ctx);
-      } else if (prefix === 'ticket') {
+      if (prefix === 'ticket') {
         await handleTicketButton(interaction, ctx);
       } else if (prefix === 'giveaway') {
         await handleGiveawayButton(interaction, ctx);
@@ -286,8 +277,6 @@ export async function routeInteraction(
         await handleWorldEventStringSelect(interaction, ctx);
       } else if (prefix === 'rpg') {
         await handleRpgStringSelect(interaction, ctx);
-      } else if (prefix === 'lb') {
-        await handleLeaderboardSelect(interaction, ctx);
       } else if (prefix === 'da') {
         await handleDuelArenaStringSelect(interaction, ctx);
       } else if (prefix === 'img') {

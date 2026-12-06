@@ -5,10 +5,6 @@ import {
   VALID_IMAGE_ASPECT_RATIOS,
 } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
-import {
-  downloadInitImageAttachment,
-  validateInitAttachmentMeta,
-} from '../../services/image/imageInitLoader.js';
 import { isValidImageAspectRatio } from '../../services/imageService.js';
 import { createErrorEmbed } from '../../ui/embeds.js';
 import { buildUserImageMenuView } from '../../ui/imageMenuBuilder.js';
@@ -27,9 +23,9 @@ import {
   parseModalStepsAndScale,
   parseModalStrengthAndNoise,
   parseOptionalBatchCount,
-  pickMessageInitAttachment,
   resolveEffectiveUserDefaults,
 } from './imageBatchReplyRunner.js';
+import { runDerivedImageGeneration } from './imageUserButtonsAndSelects.js';
 
 export async function handleImageModal(
   interaction: ModalSubmitInteraction,
@@ -242,7 +238,9 @@ export async function handleImageModal(
   if (modalAction === 'modal_i2i') {
     const recId = parsePositiveInt(parts[2] ?? '');
     const requestedCount = parseOptionalBatchCount(parts[3]);
-    const orig = recId ? (imageSvc.getRecordById(recId) ?? ctx.repos.image?.getById(recId)) : null;
+    const orig = recId
+      ? (imageSvc.getRecordById(recId) ?? ctx.repos.image?.getById(recId) ?? null)
+      : null;
     const prompt = interaction.fields.getTextInputValue('prompt').trim();
     const charPrompts = readOptionalModalField(interaction, 'charPrompts').trim();
     const negativePrompt = readOptionalModalField(interaction, 'negativePrompt').trim() || undefined;
@@ -262,80 +260,23 @@ export async function handleImageModal(
       return;
     }
 
-    const att = pickMessageInitAttachment(interaction.message);
-    if (!att) {
-      await interaction.reply({
-        embeds: [
-          createErrorEmbed(
-            '❌ 未找到可用底图',
-            '原消息卡片未附带可读取的底图（请改用 `/改图` 重新上传垫图）。',
-          ),
-        ],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    const metaCheck = validateInitAttachmentMeta(att);
-    if (!metaCheck.ok) {
-      await interaction.reply({
-        embeds: [createErrorEmbed('❌ 底图格式无效', metaCheck.errorMessage)],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    const precheck = imageSvc.precheckRequest({
+    await runDerivedImageGeneration({
+      interaction,
+      ctx,
       guildId,
       channelId: interaction.channelId ?? orig?.channelId ?? '',
-      userId: interaction.user.id,
-      isAdmin: Boolean(actor.isAdmin),
-    });
-    if (!precheck.ok) {
-      await interaction.reply({
-        embeds: [createErrorEmbed('⚠️ 暂无法改图', precheck.errorMessage)],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    const isPrivate = Boolean(orig?.ephemeral);
-    await interaction.deferReply(isPrivate ? { flags: MessageFlags.Ephemeral } : {});
-
-    const dl = await downloadInitImageAttachment(att);
-    if (!dl.ok) {
-      await interaction.editReply({
-        embeds: [createErrorEmbed('❌ 底图读取失败', dl.errorMessage)],
-        components: [],
-      });
-      return;
-    }
-
-    await executeAndReplyImageBatch({
-      interaction,
-      imageService: imageSvc,
-      input: {
-        guildId,
-        channelId: interaction.channelId ?? orig?.channelId ?? '',
-        userId: interaction.user.id,
-        ...(orig?.model && orig.model !== 'unknown' ? { model: orig.model } : {}),
-        prompt,
-        count: requestedCount,
-        ...(charPrompts ? { rawCharacterPrompt: charPrompts } : {}),
-        ...(charPrompts && orig?.useCoords ? { useCoords: true } : {}),
-        negativePrompt,
-        aspectRatio: orig?.aspectRatio ?? dl.inferredAspectRatio ?? undefined,
-        steps,
-        scale,
-        initImageDataUrl: dl.dataUrl,
-        strength,
-        noise,
-        spoiler: Boolean(orig?.spoiler),
-        ephemeral: isPrivate,
-        isAdmin: Boolean(actor.isAdmin),
-      },
-      authorName: interaction.user.displayName,
-      authorAvatarUrl: interaction.user.displayAvatarURL(),
+      actor,
+      sourceRecord: orig,
+      prompt,
+      count: requestedCount,
+      negativePrompt,
+      rawCharacterPrompt: charPrompts || undefined,
+      steps,
+      scale,
+      strength,
+      noise,
+      missingInitMessage: '原消息卡片未附带可读取的底图（请改用 `/改图` 重新上传垫图）。',
+      precheckFailTitle: '⚠️ 暂无法改图',
       failTitle: '⚠️ 改图失败',
     });
   }

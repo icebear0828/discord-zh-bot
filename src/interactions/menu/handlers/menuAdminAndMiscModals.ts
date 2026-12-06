@@ -1,5 +1,4 @@
 import { MAX_COIN_AMOUNT } from '../../../config/economyConstants.js';
-import { createSuccessEmbed } from '../../../ui/embeds.js';
 import { buildRedPacketMessage } from '../../../ui/menuBuilder.js';
 import {
   ADMIN_DENIED_FEEDBACK,
@@ -8,13 +7,18 @@ import {
   isGuildSuperAdmin,
   parseIntInRange,
   parseNumberInRange,
-  parsePositiveInt,
   readOptionalModalField,
   sendPublicBroadcast,
 } from '../../menuHelpers.js';
+import {
+  executeAdminGrantAllCoins,
+  executeAdminGrantCoins,
+  executeAdminRandomRedPacket,
+} from '../../sharedActions/adminEconomyActions.js';
 import { dispatchByAction, type ActionRouteTable } from '../subRouter.js';
 import {
   editModalPage,
+  parsePositiveAmountInput,
   replyModalPage,
   type MenuModalContext,
 } from './menuSharedModalsAndParsers.js';
@@ -215,7 +219,6 @@ async function handleAdminGrantModal(input: MenuModalContext): Promise<void> {
   const { interaction, ctx, guildId, actor, parts } = input;
   const targetId = parts[3];
   if (!targetId) return;
-  const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
   const amount = parseIntInRange(getField(input, 'amount'), -MAX_COIN_AMOUNT, MAX_COIN_AMOUNT);
   if (amount === null || amount === 0) {
     await replyModalPage(input, { page: 'admin_ops' }, {
@@ -226,27 +229,25 @@ async function handleAdminGrantModal(input: MenuModalContext): Promise<void> {
   }
 
   if (amount > 0) await deferModalForWrite(interaction);
-  const updated = ctx.repos.profile.addCoins(guildId, targetId, amount);
-  if (amount > 0) {
-    await sendPublicBroadcast(interaction, {
-      content: `🎁 <@${targetId}> 收到管理员发放的${cfg.economy.currencyName}福利！`,
-      embeds: [
-        createSuccessEmbed(
-          `🎁 管理员发放${cfg.economy.currencyName}`,
-          `管理员 <@${actor.id}> 向 <@${targetId}> 发放了 ${cfg.economy.currencyEmoji} **+${amount}** ${cfg.economy.currencyName}！\n当前口袋现金：**${updated.coins}** ${cfg.economy.currencyName}`,
-        ),
-      ],
-    });
+  const res = executeAdminGrantCoins({
+    ctx,
+    guildId,
+    adminId: actor.id,
+    targetId,
+    amount,
+  });
+  if (res.isGrant && res.publicPayload) {
+    await sendPublicBroadcast(interaction, res.publicPayload);
     await editModalPage(input, { page: 'admin_ops' }, {
       type: 'success',
-      text: `已向 <@${targetId}> 发放 **+${amount}** ${cfg.economy.currencyName}（当前现金 **${updated.coins}**）。`,
+      text: res.menuFeedbackText,
     });
     return;
   }
 
   await replyModalPage(input, { page: 'admin_ops' }, {
     type: 'success',
-    text: `已从 <@${targetId}> 扣除 **${Math.abs(amount)}** ${cfg.economy.currencyName}（剩余现金 **${updated.coins}**）。`,
+    text: res.menuFeedbackText,
   });
 }
 
@@ -273,7 +274,7 @@ async function handleAdminGrantAllModal(input: MenuModalContext): Promise<void> 
     await replyModalPage(input, { page: 'admin_ops' }, SUPER_ADMIN_DENIED_FEEDBACK);
     return;
   }
-  const amount = parseIntInRange(getField(input, 'amount'), 1, MAX_COIN_AMOUNT);
+  const amount = parsePositiveAmountInput(getField(input, 'amount'));
   if (amount === null) {
     await replyModalPage(input, { page: 'admin_ops' }, { type: 'error', text: '请输入 1 ~ 1,000,000,000 之间的正整数。' });
     return;
@@ -281,24 +282,17 @@ async function handleAdminGrantAllModal(input: MenuModalContext): Promise<void> 
   if (!interaction.guild) return;
   await deferModalForWrite(interaction);
 
-  const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
-  const members = await interaction.guild.members.fetch();
-  const humanIds = [...members.values()].filter((m) => !m.user.bot).map((m) => m.id);
-  ctx.db.transaction(() => {
-    for (const uid of humanIds) ctx.repos.profile.addCoins(guildId, uid, amount);
-  })();
-
-  await sendPublicBroadcast(interaction, {
-    embeds: [
-      createSuccessEmbed(
-        '🎉 全服福利发放！',
-        `管理员 <@${actor.id}> 向全服 **${humanIds.length}** 位真实群友每人发放了 ${cfg.economy.currencyEmoji} **+${amount}** ${cfg.economy.currencyName}！`,
-      ),
-    ],
+  const res = await executeAdminGrantAllCoins({
+    ctx,
+    guildId,
+    adminId: actor.id,
+    guild: interaction.guild,
+    amount,
   });
+  await sendPublicBroadcast(interaction, { embeds: [res.publicEmbed] });
   await editModalPage(input, { page: 'admin_ops' }, {
     type: 'success',
-    text: `🎉 已向全服 **${humanIds.length}** 位群友每人发放 **+${amount}** ${cfg.economy.currencyName}！`,
+    text: res.menuFeedbackText,
   });
 }
 
@@ -308,8 +302,8 @@ async function handleAdminRandomRedPacketModal(input: MenuModalContext): Promise
     await replyModalPage(input, { page: 'admin_ops' }, SUPER_ADMIN_DENIED_FEEDBACK);
     return;
   }
-  const totalAmount = parseIntInRange(getField(input, 'totalAmount'), 1, MAX_COIN_AMOUNT);
-  const totalCount = parseIntInRange(getField(input, 'totalCount'), 1, 100);
+  const totalAmount = parsePositiveAmountInput(getField(input, 'totalAmount'));
+  const totalCount = parsePositiveAmountInput(getField(input, 'totalCount'), 100);
   const greeting = readOptionalModalField(interaction, 'greeting') || '管理员天降随机大红包，见者有份！';
 
   if (totalAmount === null || totalCount === null || totalAmount < totalCount) {
@@ -321,57 +315,25 @@ async function handleAdminRandomRedPacketModal(input: MenuModalContext): Promise
   }
 
   await deferModalForWrite(interaction);
-  const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
-  let candidateIds: string[] = [];
-  if (interaction.guild?.members?.fetch) {
-    const fetched = await interaction.guild.members.fetch().catch(() => null);
-    if (fetched) candidateIds = [...fetched.values()].filter((m) => !m.user?.bot).map((m) => m.id);
-  }
-  if (candidateIds.length === 0) {
-    const rows = ctx.db
-      .prepare('SELECT user_id FROM member_profiles WHERE guild_id = ? LIMIT 200')
-      .all(guildId) as Array<{ user_id: string }>;
-    candidateIds = rows.map((r) => r.user_id);
-  }
-
-  const res = ctx.services.multiplayer.distributeRandomRedPacket({
+  const res = await executeAdminRandomRedPacket({
+    ctx,
     guildId,
-    candidateUserIds: candidateIds,
+    adminId: actor.id,
+    guild: interaction.guild,
     totalAmount,
     count: totalCount,
+    greeting,
+    fallbackToDbProfiles: true,
   });
   if (!res.ok) {
-    const errText =
-      res.reason === 'no_candidates' ? '当前没有可派发红包的真实群友。' : '红包金额或份数参数超出有效范围。';
-    await editModalPage(input, { page: 'admin_ops' }, { type: 'error', text: errText });
+    await editModalPage(input, { page: 'admin_ops' }, { type: 'error', text: res.errorText });
     return;
   }
 
-  const shareLines = res.shares.slice(0, 30).map((s, idx) => {
-    const crown = res.bestLuckUserId === s.userId ? '👑 ' : `${idx + 1}. `;
-    return `${crown}<@${s.userId}> 随机分得 ${cfg.economy.currencyEmoji} **+${s.amount}** ${cfg.economy.currencyName}（余额 **${s.newBalance}**）`;
-  });
-  if (res.shares.length > 30) shareLines.push(`*…等共 ${res.shares.length} 位幸运群友*`);
-
-  await sendPublicBroadcast(interaction, {
-    content: `🧧 管理员 <@${actor.id}> 随机派发了 **${res.totalAmount}** ${cfg.economy.currencyName} 拼手气大红包（共 **${res.winnerCount}** 份）！`,
-    embeds: [
-      createSuccessEmbed(
-        `🧧 ${greeting}`,
-        [
-          `派发管理员：<@${actor.id}>`,
-          `红包总额：${cfg.economy.currencyEmoji} **${res.totalAmount}** ${cfg.economy.currencyName} ｜ 随机抽取：**${res.winnerCount}** 位群友`,
-          `👑 **手气最佳**：<@${res.bestLuckUserId}>（独揽 **+${res.bestLuckAmount}** ${cfg.economy.currencyName}）`,
-          '',
-          '**🎲 随机派发明细：**',
-          ...shareLines,
-        ].join('\n'),
-      ),
-    ],
-  });
+  await sendPublicBroadcast(interaction, res.publicPayload);
   await editModalPage(input, { page: 'admin_ops' }, {
     type: 'success',
-    text: `🎲 已随机抽取 **${res.winnerCount}** 位群友派发共计 **${res.totalAmount}** ${cfg.economy.currencyName}！手气最佳：<@${res.bestLuckUserId}>（+${res.bestLuckAmount}）。`,
+    text: res.menuFeedbackText,
   });
 }
 
@@ -385,8 +347,8 @@ async function handleAdminSysRedPacketModal(input: MenuModalContext): Promise<vo
     return;
   }
 
-  const totalAmount = parsePositiveInt(getField(input, 'totalAmount'));
-  const totalCount = parsePositiveInt(getField(input, 'totalCount'));
+  const totalAmount = parsePositiveAmountInput(getField(input, 'totalAmount'));
+  const totalCount = parsePositiveAmountInput(getField(input, 'totalCount'), 100);
   const greeting = readOptionalModalField(interaction, 'greeting');
   if (!totalAmount || !totalCount) {
     await replyModalPage(input, { page: 'admin_ops' }, {

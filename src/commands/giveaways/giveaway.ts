@@ -1,19 +1,17 @@
 import {
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
   ChannelType,
-  EmbedBuilder,
   MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
   type TextChannel,
 } from 'discord.js';
-import type { GiveawayRecord } from '../../db/repositories/giveawayRepo.js';
-import { parseDurationMs } from '../../services/giveawayService.js';
 import type { AppContext, CommandDefinition } from '../../core/context.js';
 import {
-  COLORS,
+  buildGiveawayMessage,
+  finalizeAndAnnounceGiveaway,
+} from '../../interactions/sharedActions/ticketAndGiveawayActions.js';
+import { parseDurationMs } from '../../services/giveawayService.js';
+import {
   createErrorEmbed,
   createInfoEmbed,
   createSuccessEmbed,
@@ -21,66 +19,7 @@ import {
 import { applyZh } from '../../ui/localization.js';
 import { requireBotAdmin, requireModuleEnabled } from '../guards.js';
 
-export function buildGiveawayMessage(
-  gw: GiveawayRecord,
-  entryCount: number,
-): {
-  embeds: EmbedBuilder[];
-  components: ActionRowBuilder<ButtonBuilder>[];
-} {
-  const endUnix = Math.floor(gw.endsAt / 1000);
-  const requirements: string[] = [];
-  if (gw.minLevel > 0) requirements.push(`最低等级 **Lv.${gw.minLevel}**`);
-  if (gw.requiredRoleId) requirements.push(`需持有身份组 <@&${gw.requiredRoleId}>`);
-  const reqLine = requirements.length > 0 ? requirements.join(' ｜ ') : '无门槛，全员可参与';
-
-  if (gw.ended) {
-    const winnerMentions =
-      gw.winners.length > 0
-        ? gw.winners.map((id) => `<@${id}>`).join('、')
-        : '无人参与，本次流拍';
-
-    const embed = new EmbedBuilder()
-      .setColor(COLORS.WARNING)
-      .setTitle(`🎉 抽奖已开奖：${gw.prize}`)
-      .setDescription(
-        [
-          `🏆 中奖者：${winnerMentions}`,
-          `🎁 中奖名额：**${gw.winnerCount}** 人 ｜ 有效参与：**${entryCount}** 人`,
-          `👤 发起人：<@${gw.hostId}>`,
-        ].join('\n'),
-      )
-      .setFooter({ text: `抽奖编号 #${gw.id}` })
-      .setTimestamp(gw.endsAt);
-
-    return { embeds: [embed], components: [] };
-  }
-
-  const embed = new EmbedBuilder()
-    .setColor(COLORS.PRIMARY)
-    .setTitle(`🎁 抽奖进行中：${gw.prize}`)
-    .setDescription(
-      [
-        `点击下方 **🎉 参与抽奖** 按钮即可报名（再点一次可取消）。`,
-        `\n⏰ 开奖时间：<t:${endUnix}:R>（<t:${endUnix}:f>）`,
-        `🏆 中奖名额：**${gw.winnerCount}** 人 ｜ 当前参与：**${entryCount}** 人`,
-        `📌 参与门槛：${reqLine}`,
-        `👤 发起人：<@${gw.hostId}>`,
-      ].join('\n'),
-    )
-    .setFooter({ text: `抽奖编号 #${gw.id}` })
-    .setTimestamp(gw.endsAt);
-
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId(`giveaway:join:${gw.id}`)
-      .setLabel(`参与抽奖 (${entryCount})`)
-      .setEmoji('🎉')
-      .setStyle(ButtonStyle.Primary),
-  );
-
-  return { embeds: [embed], components: [row] };
-}
+export { buildGiveawayMessage };
 
 export const giveawayCommand: CommandDefinition = {
   name: 'giveaway',
@@ -260,25 +199,14 @@ export const giveawayCommand: CommandDefinition = {
         return;
       }
 
-      const updated =
-        sub === 'end'
-          ? ctx.services.giveaway.finalizeGiveaway(id)
-          : ctx.services.giveaway.rerollGiveaway(id);
+      const updated = await finalizeAndAnnounceGiveaway({
+        ctx,
+        giveawayId: id,
+        mode: sub === 'end' ? 'finalize' : 'reroll',
+        client: interaction.client,
+        guild: interaction.guild,
+      });
       if (!updated) return;
-
-      const entryCount = ctx.services.giveaway.countEntries(updated.id);
-      const ch = interaction.guild?.channels.cache.get(updated.channelId);
-      if (ch && ch.type === ChannelType.GuildText) {
-        const msg = await ch.messages.fetch(updated.messageId).catch(() => null);
-        if (msg) {
-          await msg.edit(buildGiveawayMessage(updated, entryCount)).catch(() => undefined);
-        }
-        const announceText =
-          updated.winners.length > 0
-            ? `🎉 恭喜 ${updated.winners.map((w) => `<@${w}>`).join('、')} 在抽奖 **#${updated.id}「${updated.prize}」** 中获奖！`
-            : `抽奖 **#${updated.id}「${updated.prize}」** 已结束，因无人参与流拍。`;
-        await ch.send(announceText).catch(() => undefined);
-      }
 
       await interaction.reply({
         embeds: [

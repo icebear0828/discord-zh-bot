@@ -1599,6 +1599,104 @@ describe('/draw command & img:* interactions', () => {
           noise: 0,
         }),
       );
+
+      // 8. Precheck runs synchronously BEFORE deferReply on merged reroll / ratio_reroll / enhance / modal_i2i runners
+      const blockedCfg = guildConfig.getOrCreate('g1');
+      guildConfig.updateImageGen('g1', {
+        ...blockedCfg.imageGen,
+        allowedChannelIds: ['only-allowed'],
+      });
+
+      const blockedRerollReply = vi.fn(async () => undefined);
+      const blockedRerollDefer = vi.fn(async () => undefined);
+      await handleImageButton(
+        {
+          guildId: 'g1',
+          channelId: 'c1',
+          customId: 'img:reroll:1',
+          inCachedGuild: () => true,
+          member: makeMember('u1'),
+          user: { id: 'u1', displayName: 'Alice', displayAvatarURL: () => 'https://example.com/a.png' },
+          reply: blockedRerollReply,
+          deferReply: blockedRerollDefer,
+        } as unknown as ButtonInteraction,
+        ctx,
+      );
+      expect(blockedRerollReply).toHaveBeenCalledWith(
+        expect.objectContaining({ flags: MessageFlags.Ephemeral }),
+      );
+      expect(blockedRerollDefer).not.toHaveBeenCalled();
+
+      const blockedRatioReply = vi.fn(async () => undefined);
+      const blockedRatioDefer = vi.fn(async () => undefined);
+      await handleImageStringSelect(
+        {
+          guildId: 'g1',
+          channelId: 'c1',
+          customId: 'img:ratio_reroll:1',
+          values: ['16:9'],
+          inCachedGuild: () => true,
+          member: makeMember('u1'),
+          user: { id: 'u1', displayName: 'Alice', displayAvatarURL: () => 'https://example.com/a.png' },
+          reply: blockedRatioReply,
+          deferReply: blockedRatioDefer,
+        } as unknown as StringSelectMenuInteraction,
+        ctx,
+      );
+      expect(blockedRatioReply).toHaveBeenCalledWith(
+        expect.objectContaining({ flags: MessageFlags.Ephemeral }),
+      );
+      expect(blockedRatioDefer).not.toHaveBeenCalled();
+
+      const blockedEnhanceReply = vi.fn(async () => undefined);
+      const blockedEnhanceDefer = vi.fn(async () => undefined);
+      await handleImageButton(
+        {
+          guildId: 'g1',
+          channelId: 'c1',
+          customId: 'img:enhance:1',
+          inCachedGuild: () => true,
+          member: makeMember('u1'),
+          user: { id: 'u1', displayName: 'Alice', displayAvatarURL: () => 'https://example.com/a.png' },
+          message: { attachments: emptyAttachments, embeds: embedCardEmbeds },
+          reply: blockedEnhanceReply,
+          deferReply: blockedEnhanceDefer,
+        } as unknown as ButtonInteraction,
+        ctx,
+      );
+      expect(blockedEnhanceReply).toHaveBeenCalledWith(
+        expect.objectContaining({ flags: MessageFlags.Ephemeral }),
+      );
+      expect(blockedEnhanceDefer).not.toHaveBeenCalled();
+
+      const blockedI2iReply = vi.fn(async () => undefined);
+      const blockedI2iDefer = vi.fn(async () => undefined);
+      await handleImageModal(
+        {
+          guildId: 'g1',
+          channelId: 'c1',
+          customId: 'img:modal_i2i:1',
+          inCachedGuild: () => true,
+          member: makeMember('u1'),
+          user: { id: 'u1', displayName: 'Alice', displayAvatarURL: () => 'https://example.com/a.png' },
+          message: { attachments: emptyAttachments, embeds: embedCardEmbeds },
+          fields: {
+            getTextInputValue: (id: string) => {
+              if (id === 'prompt') return '1girl, kimonos, rating:safe';
+              if (id === 'i2iParams') return '0.5 | 0';
+              if (id === 'params') return '28 | 5';
+              return '';
+            },
+          },
+          reply: blockedI2iReply,
+          deferReply: blockedI2iDefer,
+        } as unknown as ModalSubmitInteraction,
+        ctx,
+      );
+      expect(blockedI2iReply).toHaveBeenCalledWith(
+        expect.objectContaining({ flags: MessageFlags.Ephemeral }),
+      );
+      expect(blockedI2iDefer).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
       db.close();

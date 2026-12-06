@@ -11,13 +11,23 @@ import {
   type UserSelectMenuInteraction,
 } from 'discord.js';
 import type { ModuleKey } from '../../../config/defaults.js';
+import { MAX_COIN_AMOUNT } from '../../../config/economyConstants.js';
 import type { AppContext } from '../../../core/context.js';
 import type { DiceChoice } from '../../../services/economyService.js';
 import type { InteractionAction } from '../../../services/funService.js';
-import type { LeaderboardType } from '../../../services/levelingService.js';
+import {
+  LEADERBOARD_MODULE_MAP,
+  parseLeaderboardType,
+} from '../../../ui/menu/rankAndLeaderboardViews.js';
 import { buildMenuMessage, truncateText } from '../../../ui/menuBuilder.js';
 import type { BuiltMenuMessage, MenuActor, MenuFeedback, MenuView } from '../../../ui/menuShared.js';
-import { respondFromModal, safeEditOrFollowUp } from '../../menuHelpers.js';
+import { parseIntInRange, respondFromModal, safeEditOrFollowUp } from '../../menuHelpers.js';
+
+export { LEADERBOARD_MODULE_MAP, parseLeaderboardType };
+
+export function parsePositiveAmountInput(raw: string, max = MAX_COIN_AMOUNT): number | null {
+  return parseIntInRange(raw, 1, max);
+}
 
 export interface MenuButtonContext {
   interaction: ButtonInteraction;
@@ -88,19 +98,6 @@ export const VALID_MODULE_KEYS: ReadonlySet<string> = new Set<ModuleKey>([
   'rpg',
 ]);
 
-export const LEADERBOARD_MODULE_MAP: Record<LeaderboardType, { key: ModuleKey; name: string }> = {
-  xp: { key: 'leveling', name: '等级与热度' },
-  coins: { key: 'economy', name: '经济系统' },
-  invites: { key: 'invites', name: '邀请追踪' },
-  stat: { key: 'leveling', name: '等级与热度' },
-  credit: { key: 'creditLoan', name: '征信与借贷' },
-  deadbeat: { key: 'creditLoan', name: '征信与借贷' },
-  hustle: { key: 'creditLoan', name: '征信与借贷' },
-  gambling_profit: { key: 'creditLoan', name: '征信与借贷' },
-  gambling_loss: { key: 'creditLoan', name: '征信与借贷' },
-  rpg: { key: 'rpg', name: '奇幻RPG地牢' },
-};
-
 export function parseDiceChoice(raw: string | undefined): DiceChoice {
   if (raw === 'small' || raw === 'triple') return raw;
   return 'big';
@@ -111,23 +108,6 @@ export function parseSocialAction(raw: string | undefined): InteractionAction {
     return raw as InteractionAction;
   }
   return 'pat';
-}
-
-export function parseLeaderboardType(raw: string | undefined): LeaderboardType {
-  if (
-    raw === 'coins' ||
-    raw === 'invites' ||
-    raw === 'stat' ||
-    raw === 'credit' ||
-    raw === 'deadbeat' ||
-    raw === 'hustle' ||
-    raw === 'gambling_profit' ||
-    raw === 'gambling_loss' ||
-    raw === 'rpg'
-  ) {
-    return raw;
-  }
-  return 'xp';
 }
 
 export function buildAmountModal(

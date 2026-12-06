@@ -2746,7 +2746,7 @@ describe('menu router & multiplayer interaction flows', () => {
     ctx.db.close();
   });
 
-  it('routes cl:/rpg:/lb: interactions, menu credit/loan/hustle/rpg navigation, 12-board leaderboard selector, and admin_credit_rpg modals', async () => {
+  it('routes cl:/rpg: interactions, menu credit/loan/hustle/rpg navigation, 12-board leaderboard selector, and admin_credit_rpg modals', async () => {
     const ctx = createTestCtx();
     ctx.repos.guildConfig.updateAdminUsers('g1', ['admin1']);
     ctx.repos.profile.addCoins('g1', 'u1', 50_000);
@@ -2795,7 +2795,7 @@ describe('menu router & multiplayer interaction flows', () => {
     await routeInteraction(navRpg.interaction, ctx);
     expect(navRpg.update.mock.calls[0]![0].embeds?.[0]?.toJSON().title).toContain('十阶秘境');
 
-    // 4. 12-board leaderboard StringSelectMenu (menu:lb_select) & public lb:select
+    // 4. 12-board leaderboard StringSelectMenu (menu:lb_select)
     ctx.services.creditLoan.recordGamblingResult('g1', 'u1', 2000, 1500);
     const lbGambling = createStringSelectMock({
       customId: 'menu:lb_select',
@@ -2823,13 +2823,36 @@ describe('menu router & multiplayer interaction flows', () => {
     await routeInteraction(lbBounty.interaction, ctx);
     expect(lbBounty.update.mock.calls[0]![0].embeds?.[0]?.toJSON().title).toContain('悬赏');
 
-    const publicLbSelect = createStringSelectMock({
+    const lbRpg = createStringSelectMock({
+      customId: 'menu:lb_select',
+      userId: 'u1',
+      values: ['rpg'],
+    });
+    await routeInteraction(lbRpg.interaction, ctx);
+    expect(lbRpg.update.mock.calls[0]![0].embeds?.[0]?.toJSON().title).toContain('RPG');
+
+    // Legacy lb: / bj: prefixes are retired and handled safely as unhandled interactions
+    const legacyLbBtn = createButtonMock({ customId: 'lb:xp:1', userId: 'u1' });
+    await routeInteraction(legacyLbBtn.interaction, ctx);
+    expect(legacyLbBtn.update).not.toHaveBeenCalled();
+    expect(legacyLbBtn.reply).toHaveBeenCalledTimes(1);
+    expect(legacyLbBtn.reply.mock.calls[0]![0].flags).toBe(MessageFlags.Ephemeral);
+
+    const legacyBjBtn = createButtonMock({ customId: 'bj:hit:u1', userId: 'u1' });
+    await routeInteraction(legacyBjBtn.interaction, ctx);
+    expect(legacyBjBtn.update).not.toHaveBeenCalled();
+    expect(legacyBjBtn.reply).toHaveBeenCalledTimes(1);
+    expect(legacyBjBtn.reply.mock.calls[0]![0].flags).toBe(MessageFlags.Ephemeral);
+
+    const legacyLbSel = createStringSelectMock({
       customId: 'lb:select',
       userId: 'u1',
       values: ['rpg'],
     });
-    await routeInteraction(publicLbSelect.interaction, ctx);
-    expect(publicLbSelect.update.mock.calls[0]![0].embeds?.[0]?.toJSON().title).toContain('RPG');
+    await routeInteraction(legacyLbSel.interaction, ctx);
+    expect(legacyLbSel.update).not.toHaveBeenCalled();
+    expect(legacyLbSel.reply).toHaveBeenCalledTimes(1);
+    expect(legacyLbSel.reply.mock.calls[0]![0].flags).toBe(MessageFlags.Ephemeral);
 
     // 5. Admin credit/loan/RPG tuning panel & modals
     const navAdminCr = createButtonMock({ customId: 'menu:nav:admin_credit_rpg', userId: 'admin1' });

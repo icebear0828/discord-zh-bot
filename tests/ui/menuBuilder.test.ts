@@ -1,7 +1,10 @@
 import { ComponentType, type APIEmbed, type APIActionRowComponent, type APIMessageActionRowComponent } from 'discord.js';
 import { describe, expect, it } from 'vitest';
 import type { Card } from '../../src/services/blackjackService.js';
-import { buildLeaderboardMessage } from '../../src/commands/leveling/leaderboard.js';
+import {
+  buildLeaderboardView,
+  buildPublicLeaderboardEmbed,
+} from '../../src/ui/menu/rankAndLeaderboardViews.js';
 import { buildNumberBombCard, buildRouletteCard } from '../../src/ui/chaosMenuBuilder.js';
 import type { AppContext } from '../../src/core/context.js';
 import {
@@ -462,7 +465,11 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
       'rpg',
     ] as const) {
       assertDiscordMessageLimits(
-        buildLeaderboardMessage(ctx, 'g1', lbType, 1),
+        buildLeaderboardView(ctx, 'g1', lbType, 1, undefined),
+        `menu_lb:${lbType}`,
+      );
+      assertDiscordMessageLimits(
+        { embeds: [buildPublicLeaderboardEmbed(ctx, 'g1', lbType, 1)], components: [] },
         `public_lb:${lbType}`,
       );
     }

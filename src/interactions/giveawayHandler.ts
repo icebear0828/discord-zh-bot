@@ -5,10 +5,9 @@ import {
   MessageFlags,
   type ButtonInteraction,
 } from 'discord.js';
-import { buildGiveawayMessage } from '../commands/giveaways/giveaway.js';
 import type { AppContext } from '../core/context.js';
 import { createErrorEmbed, createInfoEmbed, createSuccessEmbed } from '../ui/embeds.js';
-import { editChannelMessage } from './menuHelpers.js';
+import { refreshGiveawayPanelMessage } from './sharedActions/ticketAndGiveawayActions.js';
 
 export async function handleGiveawayButton(
   interaction: ButtonInteraction,
@@ -77,10 +76,14 @@ export async function handleGiveawayButton(
       return;
     }
 
-    const gw = ctx.services.giveaway.getById(giveawayId);
-    if (gw) {
-      await interaction.message.edit(buildGiveawayMessage(gw, res.entryCount)).catch(() => undefined);
-    }
+    await refreshGiveawayPanelMessage({
+      ctx,
+      giveawayId,
+      entryCount: res.entryCount,
+      client: interaction.client,
+      guild: interaction.guild,
+      directMessage: interaction.message,
+    });
 
     await interaction.editReply({
       embeds: [
@@ -119,16 +122,13 @@ export async function handleGiveawayButton(
   }
 
   if (res.left) {
-    const gw = ctx.services.giveaway.getById(giveawayId);
-    if (gw) {
-      await editChannelMessage(
-        interaction.client,
-        gw.channelId,
-        gw.messageId,
-        buildGiveawayMessage(gw, res.entryCount),
-        interaction.guild,
-      );
-    }
+    await refreshGiveawayPanelMessage({
+      ctx,
+      giveawayId,
+      entryCount: res.entryCount,
+      client: interaction.client,
+      guild: interaction.guild,
+    });
 
     await interaction.editReply({
       embeds: [

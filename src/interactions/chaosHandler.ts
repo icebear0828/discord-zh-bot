@@ -7,11 +7,8 @@ import {
   type ButtonInteraction,
   type ModalSubmitInteraction,
 } from 'discord.js';
-import {
-  buildNumberBombCard,
-  buildRouletteCard,
-} from '../ui/chaosMenuBuilder.js';
 import type { AppContext } from '../core/context.js';
+import { buildNumberBombCard } from '../ui/chaosMenuBuilder.js';
 import { createErrorEmbed, createInfoEmbed, createSuccessEmbed } from '../ui/embeds.js';
 import { truncateText } from '../ui/menuShared.js';
 import {
@@ -20,6 +17,11 @@ import {
   parseIntInRange,
   updatePublicCardFromModal,
 } from './menuHelpers.js';
+import {
+  executeGuessNumberBomb,
+  executeJoinRoulette,
+  executeRouletteTurnAction,
+} from './sharedActions/gamesAndDuelActions.js';
 
 export function buildBombGuessModal(
   customId: string,
@@ -67,143 +69,49 @@ export async function handleChaosButton(
     }
 
     if (action === 'join') {
-      const res = ctx.services.chaos.joinRoulette(gameId, interaction.user.id);
+      const res = executeJoinRoulette(ctx, guildId, gameId, interaction.user.id);
       if (res.ok) {
-        await interaction.update(buildRouletteCard(res.game, cfg.economy));
+        await interaction.update(res.cardPayload);
         await interaction.followUp({
           embeds: [
             createSuccessEmbed(
               '🪑 成功上桌！',
-              `已扣除入场费 ${cfg.economy.currencyEmoji} **${res.game.entryFee}** ${cfg.economy.currencyName}，当前现金 **${res.balance}** ${cfg.economy.currencyName}。`,
+              `已扣除入场费 ${cfg.economy.currencyEmoji} **${res.entryFee}** ${cfg.economy.currencyName}，当前现金 **${res.balance}** ${cfg.economy.currencyName}。`,
             ),
           ],
           flags: MessageFlags.Ephemeral,
         });
         return;
       }
-
-      const msgMap: Record<typeof res.reason, string> = {
-        not_found: '找不到这个轮盘房间。',
-        not_recruiting: '该轮盘局已经开局或已结束！',
-        expired: '该轮盘招募已超时自动解散，已上桌成员的入场费已原路退回。',
-        already_joined: '你已经在这桌牌局里啦！',
-        room_full: '桌位已满！',
-        insufficient_funds: `你的口袋现金不足以支付本桌入场费（${cfg.economy.currencyName}）。`,
-        deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清逾期欠款前禁止参加轮盘！',
-      };
       await interaction.reply({
-        embeds: [createErrorEmbed('❌ 无法上桌', msgMap[res.reason])],
+        embeds: [createErrorEmbed('❌ 无法上桌', res.errorText)],
         flags: MessageFlags.Ephemeral,
       });
-      const latest = ctx.services.chaos.getRoulette(gameId);
-      if (latest && latest.status !== 'recruiting') {
-        await interaction.message.edit(buildRouletteCard(latest, cfg.economy)).catch(() => undefined);
+      if (res.staleCard) {
+        await interaction.message.edit(res.staleCard.payload).catch(() => undefined);
       }
       return;
     }
 
-    if (action === 'leave') {
-      const res = ctx.services.chaos.leaveRoulette(gameId, interaction.user.id);
-      if (res.ok) {
-        await interaction.update(buildRouletteCard(res.game, cfg.economy));
-        await interaction.followUp({
-          embeds: [
-            createInfoEmbed(
-              '🚪 已离开牌桌',
-              res.cancelled
-                ? '房主离开已解散房间，全部成员入场费已原路退回。'
-                : `已退回你的入场费 **${res.refunded}** ${cfg.economy.currencyName}。`,
-            ),
-          ],
-          flags: MessageFlags.Ephemeral,
-        });
-        return;
-      }
-      const msgMap: Record<typeof res.reason, string> = {
-        not_found: '找不到这个轮盘房间。',
-        not_recruiting: '只有招募中的牌局才能退出。',
-        expired: '该轮盘招募已超时自动解散，入场费已退回。',
-        not_joined: '你并不在这桌招募名单中。',
-      };
-      await interaction.reply({
-        embeds: [createErrorEmbed('❌ 无法退出', msgMap[res.reason])],
-        flags: MessageFlags.Ephemeral,
-      });
-      const latest = ctx.services.chaos.getRoulette(gameId);
-      if (latest && latest.status !== 'recruiting') {
-        await interaction.message.edit(buildRouletteCard(latest, cfg.economy)).catch(() => undefined);
-      }
-      return;
-    }
-
-    if (action === 'start') {
+    if (action === 'leave' || action === 'start' || action === 'cancel' || action === 'fire') {
       const isAdmin = isInteractionAdmin(interaction, ctx, guildId);
-      const res = ctx.services.chaos.startRoulette(gameId, interaction.user.id, isAdmin);
+      const res = executeRouletteTurnAction(ctx, guildId, gameId, interaction.user.id, isAdmin, action);
       if (res.ok) {
-        await interaction.update(buildRouletteCard(res.game, cfg.economy));
+        await interaction.update(res.cardPayload);
+        if (res.followUpInfo) {
+          await interaction.followUp({
+            embeds: [createInfoEmbed(res.followUpInfo.title, res.followUpInfo.description)],
+            flags: MessageFlags.Ephemeral,
+          });
+        }
         return;
       }
-      const msgMap: Record<typeof res.reason, string> = {
-        not_found: '找不到这个轮盘房间。',
-        not_recruiting: '该轮盘局已经开局或已结束。',
-        expired: '该轮盘招募已超时自动解散，入场费已退回。',
-        no_permission: '只有房主或 Bot 管理员才能开局！',
-        not_enough_players: '至少需要 2 名玩家上桌才能开局！',
-      };
       await interaction.reply({
-        embeds: [createErrorEmbed('❌ 无法开局', msgMap[res.reason])],
+        embeds: [createErrorEmbed(res.errorTitle, res.errorText)],
         flags: MessageFlags.Ephemeral,
       });
-      const latest = ctx.services.chaos.getRoulette(gameId);
-      if (latest && latest.status !== 'recruiting') {
-        await interaction.message.edit(buildRouletteCard(latest, cfg.economy)).catch(() => undefined);
-      }
-      return;
-    }
-
-    if (action === 'cancel') {
-      const isAdmin = isInteractionAdmin(interaction, ctx, guildId);
-      const res = ctx.services.chaos.cancelRoulette(gameId, interaction.user.id, isAdmin);
-      if (res.ok) {
-        await interaction.update(buildRouletteCard(res.game, cfg.economy));
-        return;
-      }
-      const msgMap: Record<typeof res.reason, string> = {
-        not_found: '找不到这个轮盘房间。',
-        not_recruiting: '只能取消招募中的房间。',
-        expired: '该轮盘招募已超时自动解散，入场费已退回。',
-        no_permission: '只有房主或 Bot 管理员才能散桌！',
-      };
-      await interaction.reply({
-        embeds: [createErrorEmbed('❌ 无法取消', msgMap[res.reason])],
-        flags: MessageFlags.Ephemeral,
-      });
-      const latest = ctx.services.chaos.getRoulette(gameId);
-      if (latest && latest.status !== 'recruiting') {
-        await interaction.message.edit(buildRouletteCard(latest, cfg.economy)).catch(() => undefined);
-      }
-      return;
-    }
-
-    if (action === 'fire') {
-      const res = ctx.services.chaos.pullTrigger(gameId, interaction.user.id);
-      if (res.ok) {
-        await interaction.update(buildRouletteCard(res.game, cfg.economy));
-        return;
-      }
-
-      const msgMap: Record<typeof res.reason, string> = {
-        not_found: '找不到这个轮盘局。',
-        not_playing: '这局轮盘还未开局或已经结束啦！',
-        not_your_turn: '还没轮到你扣扳机，请等待当前回合玩家！',
-      };
-      await interaction.reply({
-        embeds: [createErrorEmbed('⏳ 请稍等', msgMap[res.reason])],
-        flags: MessageFlags.Ephemeral,
-      });
-      const latest = ctx.services.chaos.getRoulette(gameId);
-      if (latest && latest.status !== 'playing') {
-        await interaction.message.edit(buildRouletteCard(latest, cfg.economy)).catch(() => undefined);
+      if (res.staleCard) {
+        await interaction.message.edit(res.staleCard).catch(() => undefined);
       }
       return;
     }
@@ -276,33 +184,21 @@ export async function handleChaosModal(
     return;
   }
 
-  const res = ctx.services.chaos.guessNumberBomb(gameId, interaction.user.id, guess);
+  const res = executeGuessNumberBomb(ctx, guildId, gameId, interaction.user.id, guess);
   if (!res.ok) {
-    if (res.reason === 'expired' || res.reason === 'not_open') {
-      const latest = ctx.services.chaos.getNumberBomb(gameId);
-      if (latest) {
-        await editChannelMessage(
-          interaction.client,
-          latest.channelId,
-          latest.messageId,
-          buildNumberBombCard(latest, cfg.economy),
-          interaction.guild,
-        );
-      }
-    }
-    const msgMap: Record<typeof res.reason, string> = {
-      not_found: '找不到这颗数字炸弹。',
-      not_open: '这颗炸弹已经引爆或拆除了！',
-      expired: '这颗炸弹已经超时过期！',
-      invalid_guess: `请输入当前区间 **${res.minBound} ~ ${res.maxBound}** 之间的整数！`,
-      consecutive_guess: '规则规定不能连续猜两次，等别人先猜一次吧！',
-      insufficient_funds: `你的口袋现金不足 **${res.penalty}** ${cfg.economy.currencyName}，无法参与抢猜（防白嫖）！`,
-      deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清逾期欠款前禁止参与数字炸弹！',
-    };
     await interaction.reply({
-      embeds: [createErrorEmbed('❌ 无法猜数', msgMap[res.reason])],
+      embeds: [createErrorEmbed('❌ 无法猜数', res.errorText)],
       flags: MessageFlags.Ephemeral,
     });
+    if (res.staleCard) {
+      await editChannelMessage(
+        interaction.client,
+        res.staleCard.channelId,
+        res.staleCard.messageId,
+        res.staleCard.payload,
+        interaction.guild,
+      );
+    }
     return;
   }
 
@@ -313,14 +209,13 @@ export async function handleChaosModal(
       )
     : createSuccessEmbed(
         '😅 安全过关！',
-        `你猜了 **${res.guess}**，安全区间已缩小至 **[${res.game.minBound} ~ ${res.game.maxBound}]**！`,
+        `你猜了 **${res.guess}**，安全区间已缩小至 **[${res.minBound} ~ ${res.maxBound}]**！`,
       );
 
-  const cardPayload = buildNumberBombCard(res.game, cfg.economy, res.payouts);
   await updatePublicCardFromModal(
     interaction,
-    { channelId: res.game.channelId, messageId: res.game.messageId },
-    cardPayload,
+    { channelId: res.channelId, messageId: res.messageId },
+    res.cardPayload,
     personalEmbed,
   );
 }

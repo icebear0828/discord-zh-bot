@@ -2,7 +2,6 @@ import type { ModalSubmitInteraction } from 'discord.js';
 import { PREDICTION_MAX_BET } from '../../config/economyConstants.js';
 import type { AppContext } from '../../core/context.js';
 import { isMemberBotAdmin } from '../../services/permissionService.js';
-import { buildNumberBombCard } from '../../ui/chaosMenuBuilder.js';
 import { createSuccessEmbed } from '../../ui/embeds.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import type { MenuActor, MenuFeedback, MenuView } from '../../ui/menuShared.js';
@@ -16,6 +15,12 @@ import {
   respondFromModal,
   sendPublicBroadcast,
 } from '../menuHelpers.js';
+import {
+  checkChaosAndEconomyModules,
+  checkWorldAndEconomyModules,
+  executeGuessNumberBomb,
+  executePlacePredictionBet,
+} from '../sharedActions/gamesAndDuelActions.js';
 import { launchNumberBomb, launchRouletteRoom } from './gamesLaunchHelpers.js';
 
 interface GamesModalInput {
@@ -102,9 +107,7 @@ const MODAL_PART1_ROUTES: ActionRouteTable<GamesModalInput> = {
     bounty: async ({ interaction, ctx, guildId, actor, parts }) => {
       const targetId = parts[3];
       if (!targetId) return false;
-      const disabledMsg =
-        checkModuleDisabled(ctx, guildId, 'socialGames', '整蛊与博弈') ??
-        checkModuleDisabled(ctx, guildId, 'economy', '经济系统');
+      const disabledMsg = checkChaosAndEconomyModules(ctx, guildId);
       if (disabledMsg) {
         return replyModalMenu(interaction, ctx, guildId, actor, { page: 'bounty' }, { type: 'error', text: disabledMsg });
       }
@@ -168,9 +171,7 @@ const MODAL_PART1_ROUTES: ActionRouteTable<GamesModalInput> = {
     },
 
     bomb_guess: async ({ interaction, ctx, guildId, actor, parts }) => {
-      const disabledMsg =
-        checkModuleDisabled(ctx, guildId, 'socialGames', '整蛊与博弈') ??
-        checkModuleDisabled(ctx, guildId, 'economy', '经济系统');
+      const disabledMsg = checkChaosAndEconomyModules(ctx, guildId);
       if (disabledMsg) {
         return replyModalMenu(interaction, ctx, guildId, actor, { page: 'bomb' }, { type: 'error', text: disabledMsg });
       }
@@ -181,49 +182,35 @@ const MODAL_PART1_ROUTES: ActionRouteTable<GamesModalInput> = {
         return replyModalMenu(interaction, ctx, guildId, actor, { page: 'bomb' }, { type: 'error', text: '请输入 1 ~ 100 范围内的整数。' });
       }
       const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
-      const res = ctx.services.chaos.guessNumberBomb(gameId, actor.id, guess);
+      const res = executeGuessNumberBomb(ctx, guildId, gameId, actor.id, guess);
       if (!res.ok) {
-        if (res.reason === 'expired' || res.reason === 'not_open') {
-          const latest = ctx.services.chaos.getNumberBomb(gameId);
-          if (latest) {
-            await editChannelMessage(
-              interaction.client,
-              latest.channelId,
-              latest.messageId,
-              buildNumberBombCard(latest, cfg),
-              interaction.guild,
-            );
-          }
+        if (res.staleCard) {
+          await editChannelMessage(
+            interaction.client,
+            res.staleCard.channelId,
+            res.staleCard.messageId,
+            res.staleCard.payload,
+            interaction.guild,
+          );
         }
-        const msgMap: Record<typeof res.reason, string> = {
-          not_found: '找不到这颗炸弹。',
-          not_open: '这颗炸弹已经引爆或结束了！',
-          expired: '这颗炸弹已经过期。',
-          invalid_guess: `请输入当前区间 **${res.minBound} ~ ${res.maxBound}** 之间的整数！`,
-          consecutive_guess: '不能连续猜两次，等别人猜一次吧！',
-          insufficient_funds: `现金不足 **${res.penalty}** ${cfg.currencyName}，无法参与抢猜。`,
-          deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清逾期欠款前禁止参与数字炸弹！',
-        };
-        return replyModalMenu(interaction, ctx, guildId, actor, { page: 'bomb' }, { type: 'error', text: msgMap[res.reason] });
+        return replyModalMenu(interaction, ctx, guildId, actor, { page: 'bomb' }, { type: 'error', text: res.errorText });
       }
 
       await editChannelMessage(
         interaction.client,
-        res.game.channelId,
-        res.game.messageId,
-        buildNumberBombCard(res.game, cfg, res.payouts),
+        res.channelId,
+        res.messageId,
+        res.cardPayload,
         interaction.guild,
       );
       const fb: MenuFeedback = res.exploded
         ? { type: 'error', text: `💥 踩雷了！猜中 **${res.guess}** 被扣除 **${res.penaltyPaid}** ${cfg.currencyName}！` }
-        : { type: 'success', text: `😅 没炸！安全区间缩小为 **[${res.game.minBound} ~ ${res.game.maxBound}]**！` };
+        : { type: 'success', text: `😅 没炸！安全区间缩小为 **[${res.minBound} ~ ${res.maxBound}]**！` };
       return replyModalMenu(interaction, ctx, guildId, actor, { page: 'bomb' }, fb);
     },
 
     pred_create: async ({ interaction, ctx, guildId, actor }) => {
-      const disabledMsg =
-        checkModuleDisabled(ctx, guildId, 'worldEvents', '吃瓜与世界事件') ??
-        checkModuleDisabled(ctx, guildId, 'economy', '经济系统');
+      const disabledMsg = checkWorldAndEconomyModules(ctx, guildId);
       if (disabledMsg) {
         return replyModalMenu(interaction, ctx, guildId, actor, { page: 'predictions' }, { type: 'error', text: disabledMsg });
       }
@@ -298,9 +285,7 @@ const MODAL_PART1_ROUTES: ActionRouteTable<GamesModalInput> = {
       const optionIndex = Number(parts[4]);
       if (!Number.isInteger(predId) || !Number.isInteger(optionIndex)) return false;
 
-      const disabledMsg =
-        checkModuleDisabled(ctx, guildId, 'worldEvents', '吃瓜与世界事件') ??
-        checkModuleDisabled(ctx, guildId, 'economy', '经济系统');
+      const disabledMsg = checkWorldAndEconomyModules(ctx, guildId);
       if (disabledMsg) {
         return replyModalMenu(
           interaction,
@@ -328,53 +313,34 @@ const MODAL_PART1_ROUTES: ActionRouteTable<GamesModalInput> = {
         );
       }
 
-      const res = ctx.services.worldEvent.placeBet({
-        predictionId: predId,
-        userId: actor.id,
-        optionIndex,
-        amount,
-      });
+      const res = executePlacePredictionBet(ctx, guildId, predId, actor.id, optionIndex, amount);
       if (!res.ok) {
-        if (res.reason === 'closed' || res.reason === 'not_open') {
-          const latest = ctx.services.worldEvent.getPredictionSummary(predId);
-          if (latest) {
-            await editChannelMessage(
-              interaction.client,
-              latest.prediction.channelId,
-              latest.prediction.messageId,
-              buildPredictionCard(latest, cfg),
-              interaction.guild,
-            );
-          }
+        if (res.staleCard) {
+          await editChannelMessage(
+            interaction.client,
+            res.staleCard.channelId,
+            res.staleCard.messageId,
+            res.staleCard.payload,
+            interaction.guild,
+          );
         }
-        const msgMap: Record<typeof res.reason, string> = {
-          not_found: '盘口不存在。',
-          not_open: '盘口已封盘或已结束。',
-          closed: '已经超过封盘时间啦。',
-          creator_cannot_bet: '开盘人不能押注自己发起的盘口，以保证公平！',
-          invalid_option: '无效选项。',
-          invalid_amount: `下注金额必须为 1 ~ ${PREDICTION_MAX_BET.toLocaleString()} ${cfg.currencyName}。`,
-          insufficient_funds: `口袋现金不足 **${amount}** ${cfg.currencyName}。`,
-          deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清逾期欠款前禁止参与吃瓜押注！',
-        };
         return replyModalMenu(
           interaction,
           ctx,
           guildId,
           actor,
           { page: 'pred_detail', predictionId: predId },
-          { type: 'error', text: msgMap[res.reason] },
+          { type: 'error', text: res.errorText },
         );
       }
 
       await editChannelMessage(
         interaction.client,
-        res.summary.prediction.channelId,
-        res.summary.prediction.messageId,
-        buildPredictionCard(res.summary, cfg),
+        res.channelId,
+        res.messageId,
+        res.cardPayload,
         interaction.guild,
       );
-      const optName = res.summary.prediction.options[optionIndex] ?? '';
       return replyModalMenu(
         interaction,
         ctx,
@@ -383,7 +349,7 @@ const MODAL_PART1_ROUTES: ActionRouteTable<GamesModalInput> = {
         { page: 'pred_detail', predictionId: predId },
         {
           type: 'success',
-          text: `🪙 已成功押注「**${optName}**」${cfg.currencyEmoji} **${res.betAmount}** ${cfg.currencyName}，剩余现金 **${res.balance}** ${cfg.currencyName}！`,
+          text: `🪙 已成功押注「**${res.optName}**」${cfg.currencyEmoji} **${res.betAmount}** ${cfg.currencyName}，剩余现金 **${res.balance}** ${cfg.currencyName}！`,
         },
       );
     },

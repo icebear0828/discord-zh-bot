@@ -9,22 +9,25 @@ import {
   type StringSelectMenuInteraction,
 } from 'discord.js';
 import { PREDICTION_MAX_BET } from '../config/economyConstants.js';
-import type { BossAttackMode } from '../services/worldEventService.js';
 import type { AppContext } from '../core/context.js';
+import type { BossAttackMode } from '../services/worldEventService.js';
 import { createErrorEmbed, createInfoEmbed, createSuccessEmbed } from '../ui/embeds.js';
 import { truncateText } from '../ui/menuShared.js';
-import {
-  buildPredictionCard,
-  buildWorldBossCard,
-  buildWorldChestCard,
-  formatBossAttackLog,
-} from '../ui/worldEventMenuBuilder.js';
+import { buildPredictionCard } from '../ui/worldEventMenuBuilder.js';
 import {
   editChannelMessage,
   isInteractionAdmin,
   parsePositiveInt,
   updatePublicCardFromModal,
 } from './menuHelpers.js';
+import {
+  executeAttackWorldBoss,
+  executeCancelPrediction,
+  executeClaimWorldChest,
+  executeLockPrediction,
+  executePlacePredictionBet,
+  executeSettlePrediction,
+} from './sharedActions/gamesAndDuelActions.js';
 
 export function buildPredictionBetModal(
   customId: string,
@@ -135,7 +138,7 @@ export async function handleWorldEventButton(
       return;
     }
 
-    if (action === 'lock') {
+    if (action === 'lock' || action === 'cancel') {
       if (!cfg.modules.worldEvents || !cfg.modules.economy) {
         await interaction.reply({
           embeds: [createErrorEmbed('🚫 模块未开启', '当前服务器已关闭吃瓜与世界事件或经济系统。')],
@@ -144,54 +147,20 @@ export async function handleWorldEventButton(
         return;
       }
       const isAdmin = isInteractionAdmin(interaction, ctx, guildId);
-      const res = ctx.services.worldEvent.lockPrediction(predId, interaction.user.id, isAdmin);
+      const res =
+        action === 'lock'
+          ? executeLockPrediction(ctx, guildId, predId, interaction.user.id, isAdmin)
+          : executeCancelPrediction(ctx, guildId, predId, interaction.user.id, isAdmin);
       if (!res.ok) {
-        const msgMap: Record<typeof res.reason, string> = {
-          not_found: '找不到该盘口。',
-          no_permission: '只有开盘人或 Bot 管理员才能提前封盘！',
-          invalid_status: '当前盘口不是开放状态，无法封盘。',
-        };
         await interaction.reply({
-          embeds: [createErrorEmbed('❌ 封盘失败', msgMap[res.reason])],
+          embeds: [
+            createErrorEmbed(action === 'lock' ? '❌ 封盘失败' : '❌ 作废失败', res.errorText),
+          ],
           flags: MessageFlags.Ephemeral,
         });
         return;
       }
-      await interaction.update(
-        buildPredictionCard(res.summary, cfg.economy, `🔒 已由 <@${interaction.user.id}> 封盘，等待宣布胜方结果`),
-      );
-      return;
-    }
-
-    if (action === 'cancel') {
-      if (!cfg.modules.worldEvents || !cfg.modules.economy) {
-        await interaction.reply({
-          embeds: [createErrorEmbed('🚫 模块未开启', '当前服务器已关闭吃瓜与世界事件或经济系统。')],
-          flags: MessageFlags.Ephemeral,
-        });
-        return;
-      }
-      const isAdmin = isInteractionAdmin(interaction, ctx, guildId);
-      const res = ctx.services.worldEvent.cancelPrediction(predId, interaction.user.id, isAdmin);
-      if (!res.ok) {
-        const msgMap: Record<typeof res.reason, string> = {
-          not_found: '找不到该盘口。',
-          no_permission: '只有开盘人或 Bot 管理员才能作废盘口！',
-          invalid_status: '该盘口已经结算或已作废。',
-        };
-        await interaction.reply({
-          embeds: [createErrorEmbed('❌ 作废失败', msgMap[res.reason])],
-          flags: MessageFlags.Ephemeral,
-        });
-        return;
-      }
-      await interaction.update(
-        buildPredictionCard(
-          res.summary,
-          cfg.economy,
-          `❌ 已由 <@${interaction.user.id}> 作废，全部 **${res.refunds.length}** 位下注人已全额退币。`,
-        ),
-      );
+      await interaction.update(res.cardPayload);
       return;
     }
   }
@@ -208,14 +177,14 @@ export async function handleWorldEventButton(
     const eventId = Number(parts[3]);
     if (!Number.isInteger(eventId) || eventId <= 0) return;
 
-    const res = ctx.services.worldEvent.claimChest(eventId, interaction.user.id);
+    const res = executeClaimWorldChest(ctx, guildId, eventId, interaction.user.id);
     if (res.ok) {
-      await interaction.update(buildWorldChestCard(res.event, res.participants, cfg.economy));
+      await interaction.update(res.cardPayload);
       await interaction.followUp({
         embeds: [
           createSuccessEmbed(
             '🎁 开箱成功！',
-            `你从「${res.event.name}」抢到了 ${cfg.economy.currencyEmoji} **+${res.amount}** ${cfg.economy.currencyName}！\n当前现金：**${res.balance}** ${cfg.economy.currencyName}`,
+            `你从「${res.eventName}」抢到了 ${cfg.economy.currencyEmoji} **+${res.amount}** ${cfg.economy.currencyName}！\n当前现金：**${res.balance}** ${cfg.economy.currencyName}`,
           ),
         ],
         flags: MessageFlags.Ephemeral,
@@ -223,29 +192,12 @@ export async function handleWorldEventButton(
       return;
     }
 
-    if (res.reason === 'expired') {
-      ctx.services.worldEvent.expireWorldEventIfDue(eventId);
-    }
-
-    const msgMap: Record<typeof res.reason, string> = {
-      not_found: '宝箱不存在。',
-      not_chest: '该事件不是宝箱。',
-      not_active: '手慢啦，宝箱已经被抢光或已消失！',
-      expired: '宝箱时间已到消失了。',
-      already_claimed: '你已经抢过这个宝箱啦，机会留给其他人吧！',
-    };
     await interaction.reply({
-      embeds: [createErrorEmbed('❌ 无法开箱', msgMap[res.reason])],
+      embeds: [createErrorEmbed('❌ 无法开箱', res.errorText)],
       flags: MessageFlags.Ephemeral,
     });
-
-    if (res.reason === 'expired' || res.reason === 'not_active') {
-      const detail = ctx.services.worldEvent.getWorldEventDetail(eventId);
-      if (detail && detail.event.status !== 'active') {
-        await interaction.message
-          .edit(buildWorldChestCard(detail.event, detail.participants, cfg.economy))
-          .catch(() => undefined);
-      }
+    if (res.staleCard) {
+      await interaction.message.edit(res.staleCard.payload).catch(() => undefined);
     }
     return;
   }
@@ -260,45 +212,23 @@ export async function handleWorldEventButton(
     }
 
     const eventId = Number(parts[3]);
-    const modeRaw = parts[4];
-    const mode: BossAttackMode = modeRaw === 'heavy' ? 'heavy' : 'normal';
+    const mode: BossAttackMode = parts[4] === 'heavy' ? 'heavy' : 'normal';
     if (!Number.isInteger(eventId) || eventId <= 0) return;
 
-    const res = ctx.services.worldEvent.attackBoss(eventId, interaction.user.id, mode);
+    const res = executeAttackWorldBoss(ctx, guildId, eventId, interaction.user.id, mode);
     if (!res.ok) {
-      if (res.reason === 'expired') {
-        ctx.services.worldEvent.expireWorldEventIfDue(eventId);
-      }
-      const msgMap: Record<typeof res.reason, string> = {
-        not_found: '找不到这个世界 Boss。',
-        not_boss: '该事件不是世界 Boss。',
-        not_active: 'Boss 已经被击败或已撤退啦！',
-        expired: '讨伐时间已结束，Boss 已经逃走了！',
-        cooldown: `技能冷却中！还需等待 **${res.retryAfterSec ?? 1}** 秒后再出手。`,
-      };
       await interaction.reply({
-        embeds: [createErrorEmbed('⏳ 无法出手', msgMap[res.reason])],
+        embeds: [createErrorEmbed('⏳ 无法出手', res.errorText)],
         flags: MessageFlags.Ephemeral,
       });
-
-      if (res.reason === 'expired' || res.reason === 'not_active') {
-        const detail = ctx.services.worldEvent.getWorldEventDetail(eventId);
-        if (detail && detail.event.status !== 'active') {
-          await interaction.message
-            .edit(buildWorldBossCard(detail.event, detail.participants, cfg.economy))
-            .catch(() => undefined);
-        }
+      if (res.staleCard) {
+        await interaction.message.edit(res.staleCard.payload).catch(() => undefined);
       }
       return;
     }
 
-    const logText = formatBossAttackLog(interaction.user.id, mode, res, cfg.economy);
-    await interaction.update(
-      buildWorldBossCard(res.event, res.participants, cfg.economy, logText, res.rewards),
-    );
+    await interaction.update(res.cardPayload);
 
-    const mvpBonus = Math.floor(res.event.rewardPool * 0.25);
-    const myDust = res.rewards.find((r) => r.userId === interaction.user.id)?.dustAwarded ?? 0;
     const bonusParts: string[] = [];
     if (res.petName) {
       bonusParts.push(`出战宠物「${res.petName}」助战 +${res.petBonus}`);
@@ -310,7 +240,7 @@ export async function handleWorldEventButton(
     }
     const bonusText = bonusParts.length > 0 ? `（含${bonusParts.join('，')}）` : '';
     const killText = res.killed
-      ? `\n🏆 **恭喜你拿下尾刀绝杀！额外获得 25% 尾刀奖 +${mvpBonus} ${cfg.economy.currencyName}${myDust > 0 ? `，掉落 ✨ 魔尘 +${myDust}` : ''}！**`
+      ? `\n🏆 **恭喜你拿下尾刀绝杀！额外获得 25% 尾刀奖 +${res.mvpBonus} ${cfg.economy.currencyName}${res.myDust > 0 ? `，掉落 ✨ 魔尘 +${res.myDust}` : ''}！**`
       : '';
     await interaction.followUp({
       embeds: [
@@ -349,33 +279,23 @@ export async function handleWorldEventStringSelect(
   }
 
   const isAdmin = isInteractionAdmin(interaction, ctx, guildId);
-  const res = ctx.services.worldEvent.settlePrediction(
+  const res = executeSettlePrediction(
+    ctx,
+    guildId,
     predId,
     interaction.user.id,
     isAdmin,
     winningOption,
   );
   if (!res.ok) {
-    const msgMap: Record<typeof res.reason, string> = {
-      not_found: '找不到该盘口。',
-      no_permission: '只有开盘人或 Bot 管理员才能公布结果并结算！',
-      not_locked: '请先封盘（锁定押注）后再公布胜出结果并结算！',
-      invalid_status: '该盘口已结算或已作废。',
-      invalid_option: '无效的胜出选项。',
-    };
     await interaction.reply({
-      embeds: [createErrorEmbed('❌ 结算失败', msgMap[res.reason])],
+      embeds: [createErrorEmbed('❌ 结算失败', res.errorText)],
       flags: MessageFlags.Ephemeral,
     });
     return;
   }
 
-  const winLabel = res.summary.prediction.options[res.winningOption] ?? '';
-  const note = res.refundedNoWinner
-    ? `🏆 胜方：**${winLabel}**（无人押中，已全额退还全部押注）`
-    : `🏆 胜方：**${winLabel}** ｜ 奖池 **${res.totalPool}** ${cfg.economy.currencyName} 已派发给 **${res.payouts.length}** 位赢家！`;
-
-  await interaction.update(buildPredictionCard(res.summary, cfg.economy, note));
+  await interaction.update(res.cardPayload);
 }
 
 export async function handleWorldEventModal(
@@ -415,53 +335,32 @@ export async function handleWorldEventModal(
     return;
   }
 
-  const res = ctx.services.worldEvent.placeBet({
-    predictionId: predId,
-    userId: interaction.user.id,
-    optionIndex,
-    amount,
-  });
-
+  const res = executePlacePredictionBet(ctx, guildId, predId, interaction.user.id, optionIndex, amount);
   if (!res.ok) {
-    if (res.reason === 'closed' || res.reason === 'not_open') {
-      const latest = ctx.services.worldEvent.getPredictionSummary(predId);
-      if (latest) {
-        await editChannelMessage(
-          interaction.client,
-          latest.prediction.channelId,
-          latest.prediction.messageId,
-          buildPredictionCard(latest, cfg.economy),
-          interaction.guild,
-        );
-      }
-    }
-    const msgMap: Record<typeof res.reason, string> = {
-      not_found: '找不到该吃瓜盘口。',
-      not_open: '盘口已封盘或已结算，无法继续押注。',
-      closed: '盘口已经到封盘时间啦！',
-      creator_cannot_bet: '开盘人不能押注自己发起的盘口，以保证公平！',
-      invalid_option: '选项无效。',
-      invalid_amount: `下注金额必须为 1 ~ ${PREDICTION_MAX_BET.toLocaleString()} ${cfg.economy.currencyName}。`,
-      insufficient_funds: `你的口袋现金不足以押注 **${amount}** ${cfg.economy.currencyName}。`,
-      deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清逾期欠款前禁止参与吃瓜押注！',
-    };
     await interaction.reply({
-      embeds: [createErrorEmbed('❌ 下注失败', msgMap[res.reason])],
+      embeds: [createErrorEmbed('❌ 下注失败', res.errorText)],
       flags: MessageFlags.Ephemeral,
     });
+    if (res.staleCard) {
+      await editChannelMessage(
+        interaction.client,
+        res.staleCard.channelId,
+        res.staleCard.messageId,
+        res.staleCard.payload,
+        interaction.guild,
+      );
+    }
     return;
   }
 
-  const optName = res.summary.prediction.options[optionIndex] ?? '';
-  const cardPayload = buildPredictionCard(res.summary, cfg.economy);
   const personalEmbed = createSuccessEmbed(
     '✅ 下注成功！',
-    `已在盘口 #${predId} 押注「**${optName}**」${cfg.economy.currencyEmoji} **${res.betAmount}** ${cfg.economy.currencyName}，剩余现金：**${res.balance}** ${cfg.economy.currencyName}。`,
+    `已在盘口 #${predId} 押注「**${res.optName}**」${cfg.economy.currencyEmoji} **${res.betAmount}** ${cfg.economy.currencyName}，剩余现金：**${res.balance}** ${cfg.economy.currencyName}。`,
   );
   await updatePublicCardFromModal(
     interaction,
-    { channelId: res.summary.prediction.channelId, messageId: res.summary.prediction.messageId },
-    cardPayload,
+    { channelId: res.channelId, messageId: res.messageId },
+    res.cardPayload,
     personalEmbed,
   );
 }

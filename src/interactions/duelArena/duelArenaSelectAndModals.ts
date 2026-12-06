@@ -10,11 +10,7 @@ import {
   VALID_RENAME_HOURS,
   VALID_TIMEOUT_MINUTES,
 } from '../../services/duelArenaService.js';
-import {
-  buildRenameTargetModal,
-  buildRouletteDuelCard,
-  buildRpsDuelCard,
-} from '../../ui/duelArenaBuilder.js';
+import { buildRenameTargetModal } from '../../ui/duelArenaBuilder.js';
 import { createErrorEmbed, createSuccessEmbed } from '../../ui/embeds.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import {
@@ -27,6 +23,7 @@ import {
   safeEditOrFollowUp,
   sendPublicBroadcast,
 } from '../menuHelpers.js';
+import { createAndAnnounceOpenDuel } from '../sharedActions/gamesAndDuelActions.js';
 import { applyWinnerNicknameRename } from './nicknamePenaltyHelper.js';
 
 export async function handleDuelArenaStringSelect(
@@ -137,7 +134,6 @@ export async function handleDuelArenaModal(
   }
 
   const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
-  const arena = ctx.services.duelArena;
 
   if (modalType === 'rps') {
     const renameHours = parseIntInRange(interaction.fields.getTextInputValue('renameHours'), 1, 24);
@@ -181,7 +177,8 @@ export async function handleDuelArenaModal(
 
     await deferModalForWrite(interaction);
 
-    const res = arena.createRpsDuel({
+    const res = createAndAnnounceOpenDuel(ctx, {
+      kind: 'rps',
       guildId,
       channelId: interaction.channelId ?? interaction.channel.id,
       challengerId: actor.id,
@@ -190,27 +187,16 @@ export async function handleDuelArenaModal(
       bet,
     });
     if (!res.ok) {
-      const msgMap: Record<typeof res.reason, string> = {
-        self_target: '不能向自己发起决斗！',
-        invalid_bet: `附加赌注必须在 0 ~ ${MAX_COIN_AMOUNT.toLocaleString()} 之间。`,
-        invalid_rename_hours: '改名时长仅支持 1 / 6 / 24 小时。',
-        insufficient_funds: `你的口袋现金不足以支付 **${bet}** ${cfg.currencyName} 赌注。`,
-        deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清欠款前禁止发起带赌注决斗！',
-      };
       await safeEditOrFollowUp(
         interaction,
-        buildMenuMessage(ctx, guildId, actor, { page: 'duel' }, { type: 'error', text: msgMap[res.reason] }),
+        buildMenuMessage(ctx, guildId, actor, { page: 'duel' }, { type: 'error', text: res.errorText }),
       );
       return;
     }
 
-    const broadcast = await sendPublicBroadcast(interaction, {
-      allowedMentions: { users: [targetId] },
-      content: `✊✌️🖐️ <@${targetId}>，你收到了一条石头剪刀布 Bo5 决斗挑战！`,
-      ...buildRpsDuelCard(res.duel, cfg),
-    });
+    const broadcast = await sendPublicBroadcast(interaction, res.publicPayload);
     if (!broadcast.sent || !broadcast.messageId) {
-      arena.declineRpsDuel(res.duel.id, actor.id);
+      res.rollback();
       await safeEditOrFollowUp(
         interaction,
         buildMenuMessage(
@@ -224,7 +210,7 @@ export async function handleDuelArenaModal(
       return;
     }
 
-    arena.bindRpsMessage(res.duel.id, broadcast.messageId);
+    res.bindMessage(broadcast.messageId);
     await safeEditOrFollowUp(
       interaction,
       buildMenuMessage(
@@ -344,7 +330,8 @@ export async function handleDuelArenaModal(
 
     await deferModalForWrite(interaction);
 
-    const res = arena.createRouletteDuel({
+    const res = createAndAnnounceOpenDuel(ctx, {
+      kind: 'roulette',
       guildId,
       channelId: interaction.channelId ?? interaction.channel.id,
       challengerId: actor.id,
@@ -356,31 +343,16 @@ export async function handleDuelArenaModal(
       customWager,
     });
     if (!res.ok) {
-      const msgMap: Record<typeof res.reason, string> = {
-        self_target: '不能向自己发起 1v1 俄罗斯轮盘！',
-        invalid_bullets: '实弹数必须为 1~3 发。',
-        invalid_bet: `${cfg.currencyName}赌注无效。`,
-        invalid_rename_hours: '改名时长仅支持 0/1/6/24 小时。',
-        invalid_timeout_minutes: '禁言时长仅支持 0/5/10/30 分钟。',
-        invalid_custom_wager: `文字赌约不得超过 ${MAX_CUSTOM_WAGER_LEN} 字。`,
-        no_stake: '至少选择一项赌注！',
-        insufficient_funds: `你的口袋现金不足以支付 **${bet}** ${cfg.currencyName} 赌注。`,
-        deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清欠款前禁止发起带赌注轮盘！',
-      };
       await safeEditOrFollowUp(
         interaction,
-        buildMenuMessage(ctx, guildId, actor, { page: 'duel' }, { type: 'error', text: msgMap[res.reason] }),
+        buildMenuMessage(ctx, guildId, actor, { page: 'duel' }, { type: 'error', text: res.errorText }),
       );
       return;
     }
 
-    const broadcast = await sendPublicBroadcast(interaction, {
-      allowedMentions: { users: [targetId] },
-      content: `🔫 <@${targetId}>，你收到了一条 1v1 俄罗斯轮盘生死赌局挑战！`,
-      ...buildRouletteDuelCard(res.duel, cfg),
-    });
+    const broadcast = await sendPublicBroadcast(interaction, res.publicPayload);
     if (!broadcast.sent || !broadcast.messageId) {
-      arena.declineRouletteDuel(res.duel.id, actor.id);
+      res.rollback();
       await safeEditOrFollowUp(
         interaction,
         buildMenuMessage(
@@ -394,7 +366,7 @@ export async function handleDuelArenaModal(
       return;
     }
 
-    arena.bindRouletteDuelMessage(res.duel.id, broadcast.messageId);
+    res.bindMessage(broadcast.messageId);
     await safeEditOrFollowUp(
       interaction,
       buildMenuMessage(

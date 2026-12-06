@@ -10,6 +10,7 @@ import {
   parsePositiveInt,
   sendPublicBroadcast,
 } from '../menuHelpers.js';
+import { checkChaosAndEconomyModules } from '../sharedActions/gamesAndDuelActions.js';
 import {
   isValidPropKey,
   launchNumberBomb,
@@ -119,9 +120,7 @@ const CHAOS_AND_ADMIN_ROUTES: ActionRouteTable<ChaosButtonInput> = {
 
     bounty: async ({ interaction, ctx, guildId, actor, parts }) => {
       if (parts[2] !== 'clear') return false;
-      const disabledMsg =
-        checkModuleDisabled(ctx, guildId, 'socialGames', '整蛊与博弈') ??
-        checkModuleDisabled(ctx, guildId, 'economy', '经济系统');
+      const disabledMsg = checkChaosAndEconomyModules(ctx, guildId);
       if (disabledMsg) {
         return updateMenu(
           interaction,
@@ -237,9 +236,7 @@ const CHAOS_AND_ADMIN_ROUTES: ActionRouteTable<ChaosButtonInput> = {
       const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
 
       if (modalType === 'roulette') {
-        const disabledMsg =
-          checkModuleDisabled(ctx, guildId, 'socialGames', '整蛊与博弈') ??
-          checkModuleDisabled(ctx, guildId, 'economy', '经济系统');
+        const disabledMsg = checkChaosAndEconomyModules(ctx, guildId);
         if (disabledMsg) {
           return updateMenu(
             interaction,
@@ -255,9 +252,7 @@ const CHAOS_AND_ADMIN_ROUTES: ActionRouteTable<ChaosButtonInput> = {
       }
 
       if (modalType === 'bomb') {
-        const disabledMsg =
-          checkModuleDisabled(ctx, guildId, 'socialGames', '整蛊与博弈') ??
-          checkModuleDisabled(ctx, guildId, 'economy', '经济系统');
+        const disabledMsg = checkChaosAndEconomyModules(ctx, guildId);
         if (disabledMsg) {
           return updateMenu(
             interaction,

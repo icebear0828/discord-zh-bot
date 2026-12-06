@@ -1,6 +1,7 @@
 import {
   MessageFlags,
   type ButtonInteraction,
+  type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
 } from 'discord.js';
 import {
@@ -8,8 +9,10 @@ import {
   formatImageModelShortLabel,
   IMAGE_MODEL_V45_FULL,
   MAX_IMAGE_STEPS,
+  type ImageAspectRatio,
 } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
+import type { ImageGenerationRecord } from '../../db/repositories/imageRepo.js';
 import {
   downloadInitImageAttachment,
   validateInitAttachmentMeta,
@@ -25,7 +28,7 @@ import {
 } from '../../services/imageService.js';
 import { createErrorEmbed } from '../../ui/embeds.js';
 import { buildImageLobbyMessage, buildUserImageMenuView } from '../../ui/imageMenuBuilder.js';
-import type { MenuFeedback } from '../../ui/menuShared.js';
+import type { MenuActor, MenuFeedback } from '../../ui/menuShared.js';
 import {
   ADMIN_DENIED_FEEDBACK,
   checkModuleDisabled,
@@ -46,6 +49,207 @@ import {
   buildImg2ImgModal,
   buildUserPrefsModal,
 } from './imageModals.js';
+
+export async function runSavedPayloadReroll(params: {
+  interaction: ButtonInteraction | StringSelectMenuInteraction;
+  ctx: AppContext;
+  guildId: string;
+  actor: MenuActor;
+  record: ImageGenerationRecord;
+  count: number;
+  aspectRatio?: ImageAspectRatio;
+}): Promise<void> {
+  const { interaction, ctx, guildId, actor, record, count, aspectRatio } = params;
+  const imageSvc = ctx.services.image;
+  if (!imageSvc || !imageSvc.isConfigured()) {
+    await interaction.reply({
+      embeds: [createErrorEmbed('❌ 生图未配置', '生图服务尚未配置完成，请联系管理员。')],
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  // Synchronous precheck MUST execute before deferReply so cooldown/ban/queue errors stay Ephemeral.
+  const precheck = imageSvc.precheckRequest({
+    guildId,
+    channelId: interaction.channelId,
+    userId: interaction.user.id,
+    isAdmin: Boolean(actor.isAdmin),
+  });
+  if (!precheck.ok) {
+    await interaction.reply({
+      embeds: [createErrorEmbed('⚠️ 暂无法重绘', precheck.errorMessage)],
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  const isPrivate = record.ephemeral;
+  await interaction.deferReply(isPrivate ? { flags: MessageFlags.Ephemeral } : {});
+
+  // Clear fixed seed on reroll so fresh variations are produced
+  await executeAndReplyImageBatch({
+    interaction,
+    imageService: imageSvc,
+    input: {
+      guildId,
+      channelId: interaction.channelId,
+      userId: interaction.user.id,
+      ...(record.model && record.model !== 'unknown' ? { model: record.model } : {}),
+      prompt: record.rawPrompt,
+      count,
+      negativePrompt: record.negativePrompt || undefined,
+      ...(record.charCaptions.length > 0 ? { charCaptions: record.charCaptions } : {}),
+      ...(record.useCoords ? { useCoords: true } : {}),
+      aspectRatio: aspectRatio ?? record.aspectRatio,
+      steps: Math.min(MAX_IMAGE_STEPS, record.steps),
+      scale: record.scale,
+      seed: null,
+      spoiler: record.spoiler,
+      ephemeral: isPrivate,
+      isAdmin: Boolean(actor.isAdmin),
+    },
+    authorName: interaction.user.displayName,
+    authorAvatarUrl: interaction.user.displayAvatarURL(),
+    failTitle: '⚠️ 重绘失败',
+  });
+}
+
+export async function runDerivedImageGeneration(params: {
+  interaction: ButtonInteraction | ModalSubmitInteraction;
+  ctx: AppContext;
+  guildId: string;
+  channelId: string;
+  actor: MenuActor;
+  sourceRecord: ImageGenerationRecord | null;
+  prompt: string;
+  count: number;
+  negativePrompt?: string;
+  rawCharacterPrompt?: string;
+  useRecordCharCaptions?: boolean;
+  steps: number;
+  scale: number;
+  seed?: number | null;
+  strength: number;
+  noise: number;
+  missingInitMessage: string;
+  precheckFailTitle: string;
+  failTitle: string;
+}): Promise<void> {
+  const {
+    interaction,
+    ctx,
+    guildId,
+    channelId,
+    actor,
+    sourceRecord,
+    prompt,
+    count,
+    negativePrompt,
+    rawCharacterPrompt,
+    useRecordCharCaptions,
+    steps,
+    scale,
+    seed,
+    strength,
+    noise,
+    missingInitMessage,
+    precheckFailTitle,
+    failTitle,
+  } = params;
+
+  const imageSvc = ctx.services.image;
+  if (!imageSvc || !imageSvc.isConfigured()) {
+    await interaction.reply({
+      embeds: [createErrorEmbed('❌ 生图未配置', '生图服务尚未配置完成，请联系管理员。')],
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  const att = pickMessageInitAttachment(interaction.message);
+  if (!att) {
+    await interaction.reply({
+      embeds: [createErrorEmbed('❌ 未找到可用底图', missingInitMessage)],
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  const metaCheck = validateInitAttachmentMeta(att);
+  if (!metaCheck.ok) {
+    await interaction.reply({
+      embeds: [createErrorEmbed('❌ 底图格式无效', metaCheck.errorMessage)],
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  // Synchronous precheck MUST execute before deferReply so cooldown/ban/queue errors stay Ephemeral.
+  const precheck = imageSvc.precheckRequest({
+    guildId,
+    channelId,
+    userId: interaction.user.id,
+    isAdmin: Boolean(actor.isAdmin),
+  });
+  if (!precheck.ok) {
+    await interaction.reply({
+      embeds: [createErrorEmbed(precheckFailTitle, precheck.errorMessage)],
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  const isPrivate = Boolean(sourceRecord?.ephemeral);
+  await interaction.deferReply(isPrivate ? { flags: MessageFlags.Ephemeral } : {});
+
+  const dl = await downloadInitImageAttachment(att);
+  if (!dl.ok) {
+    await interaction.editReply({
+      embeds: [createErrorEmbed('❌ 底图读取失败', dl.errorMessage)],
+      components: [],
+    });
+    return;
+  }
+
+  const useCoords = useRecordCharCaptions
+    ? Boolean(sourceRecord?.useCoords)
+    : Boolean(rawCharacterPrompt && sourceRecord?.useCoords);
+
+  await executeAndReplyImageBatch({
+    interaction,
+    imageService: imageSvc,
+    input: {
+      guildId,
+      channelId,
+      userId: interaction.user.id,
+      ...(sourceRecord?.model && sourceRecord.model !== 'unknown'
+        ? { model: sourceRecord.model }
+        : {}),
+      prompt,
+      count,
+      ...(rawCharacterPrompt ? { rawCharacterPrompt } : {}),
+      ...(useRecordCharCaptions && sourceRecord && sourceRecord.charCaptions.length > 0
+        ? { charCaptions: sourceRecord.charCaptions }
+        : {}),
+      ...(useCoords ? { useCoords: true } : {}),
+      negativePrompt,
+      aspectRatio: sourceRecord?.aspectRatio ?? dl.inferredAspectRatio ?? undefined,
+      steps,
+      scale,
+      ...(seed !== undefined ? { seed } : {}),
+      initImageDataUrl: dl.dataUrl,
+      strength,
+      noise,
+      spoiler: Boolean(sourceRecord?.spoiler),
+      ephemeral: isPrivate,
+      isAdmin: Boolean(actor.isAdmin),
+    },
+    authorName: interaction.user.displayName,
+    authorAvatarUrl: interaction.user.displayAvatarURL(),
+    failTitle,
+  });
+}
 
 export async function handleImageButton(
   interaction: ButtonInteraction,
@@ -278,151 +482,41 @@ export async function handleImageButton(
   }
 
   if (action === 'enhance') {
-    const imageSvc = ctx.services.image;
-    if (!imageSvc || !imageSvc.isConfigured()) {
-      await interaction.reply({
-        embeds: [createErrorEmbed('❌ 生图未配置', '生图服务尚未配置完成，请联系管理员。')],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    const att = pickMessageInitAttachment(interaction.message);
-    if (!att) {
-      await interaction.reply({
-        embeds: [
-          createErrorEmbed(
-            '❌ 未找到可用底图',
-            '当前卡片消息未附带可读取的底图（可使用 `/改图` 上传原图并设定 strength=0.35 精修）。',
-          ),
-        ],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    const metaCheck = validateInitAttachmentMeta(att);
-    if (!metaCheck.ok) {
-      await interaction.reply({
-        embeds: [createErrorEmbed('❌ 底图格式无效', metaCheck.errorMessage)],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    const precheck = imageSvc.precheckRequest({
-      guildId,
-      channelId: interaction.channelId,
-      userId: interaction.user.id,
-      isAdmin: Boolean(actor.isAdmin),
-    });
-    if (!precheck.ok) {
-      await interaction.reply({
-        embeds: [createErrorEmbed('⚠️ 暂无法精修', precheck.errorMessage)],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    const isPrivate = record.ephemeral;
-    await interaction.deferReply(isPrivate ? { flags: MessageFlags.Ephemeral } : {});
-
-    const dl = await downloadInitImageAttachment(att);
-    if (!dl.ok) {
-      await interaction.editReply({
-        embeds: [createErrorEmbed('❌ 底图读取失败', dl.errorMessage)],
-        components: [],
-      });
-      return;
-    }
-
     const enhancePrompt = record.rawPrompt.toLowerCase().includes('upscaled, blurry')
       ? record.rawPrompt
       : `${record.rawPrompt.trim()}, -2::upscaled, blurry::`;
-
-    await executeAndReplyImageBatch({
+    await runDerivedImageGeneration({
       interaction,
-      imageService: imageSvc,
-      input: {
-        guildId,
-        channelId: interaction.channelId,
-        userId: interaction.user.id,
-        ...(record.model && record.model !== 'unknown' ? { model: record.model } : {}),
-        prompt: enhancePrompt,
-        count: 1,
-        negativePrompt: record.negativePrompt || undefined,
-        ...(record.charCaptions.length > 0 ? { charCaptions: record.charCaptions } : {}),
-        ...(record.useCoords ? { useCoords: true } : {}),
-        aspectRatio: record.aspectRatio ?? dl.inferredAspectRatio ?? undefined,
-        steps: MAX_IMAGE_STEPS,
-        scale: record.scale,
-        seed: null,
-        initImageDataUrl: dl.dataUrl,
-        strength: ENHANCE_IMG2IMG_STRENGTH,
-        noise: DEFAULT_IMG2IMG_NOISE,
-        spoiler: record.spoiler,
-        ephemeral: isPrivate,
-        isAdmin: Boolean(actor.isAdmin),
-      },
-      authorName: interaction.user.displayName,
-      authorAvatarUrl: interaction.user.displayAvatarURL(),
+      ctx,
+      guildId,
+      channelId: interaction.channelId,
+      actor,
+      sourceRecord: record,
+      prompt: enhancePrompt,
+      count: 1,
+      negativePrompt: record.negativePrompt || undefined,
+      useRecordCharCaptions: true,
+      steps: MAX_IMAGE_STEPS,
+      scale: record.scale,
+      seed: null,
+      strength: ENHANCE_IMG2IMG_STRENGTH,
+      noise: DEFAULT_IMG2IMG_NOISE,
+      missingInitMessage:
+        '当前卡片消息未附带可读取的底图（可使用 `/改图` 上传原图并设定 strength=0.35 精修）。',
+      precheckFailTitle: '⚠️ 暂无法精修',
       failTitle: '⚠️ 细节精修失败',
     });
     return;
   }
 
   if (action === 'reroll') {
-    const imageSvc = ctx.services.image;
-    if (!imageSvc || !imageSvc.isConfigured()) {
-      await interaction.reply({
-        embeds: [createErrorEmbed('❌ 生图未配置', '生图服务尚未配置完成，请联系管理员。')],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    const precheck = imageSvc.precheckRequest({
-      guildId,
-      channelId: interaction.channelId,
-      userId: interaction.user.id,
-      isAdmin: Boolean(actor.isAdmin),
-    });
-    if (!precheck.ok) {
-      await interaction.reply({
-        embeds: [createErrorEmbed('⚠️ 暂无法重绘', precheck.errorMessage)],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    const isPrivate = record.ephemeral;
-    await interaction.deferReply(isPrivate ? { flags: MessageFlags.Ephemeral } : {});
-
-    // Clear fixed seed on reroll so fresh variations are produced
-    await executeAndReplyImageBatch({
+    await runSavedPayloadReroll({
       interaction,
-      imageService: imageSvc,
-      input: {
-        guildId,
-        channelId: interaction.channelId,
-        userId: interaction.user.id,
-        ...(record.model && record.model !== 'unknown' ? { model: record.model } : {}),
-        prompt: record.rawPrompt,
-        count: requestedCount,
-        negativePrompt: record.negativePrompt || undefined,
-        ...(record.charCaptions.length > 0 ? { charCaptions: record.charCaptions } : {}),
-        ...(record.useCoords ? { useCoords: true } : {}),
-        aspectRatio: record.aspectRatio,
-        steps: Math.min(MAX_IMAGE_STEPS, record.steps),
-        scale: record.scale,
-        seed: null,
-        spoiler: record.spoiler,
-        ephemeral: isPrivate,
-        isAdmin: Boolean(actor.isAdmin),
-      },
-      authorName: interaction.user.displayName,
-      authorAvatarUrl: interaction.user.displayAvatarURL(),
-      failTitle: '⚠️ 重绘失败',
+      ctx,
+      guildId,
+      actor,
+      record,
+      count: requestedCount,
     });
   }
 }
@@ -516,56 +610,14 @@ export async function handleImageStringSelect(
       return;
     }
 
-    const imageSvc = ctx.services.image;
-    if (!imageSvc || !imageSvc.isConfigured()) {
-      await interaction.reply({
-        embeds: [createErrorEmbed('❌ 生图未配置', '生图服务尚未配置完成，请联系管理员。')],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    const precheck = imageSvc.precheckRequest({
-      guildId,
-      channelId: interaction.channelId,
-      userId: interaction.user.id,
-      isAdmin: Boolean(actor.isAdmin),
-    });
-    if (!precheck.ok) {
-      await interaction.reply({
-        embeds: [createErrorEmbed('⚠️ 暂无法重绘', precheck.errorMessage)],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    const isPrivate = record.ephemeral;
-    await interaction.deferReply(isPrivate ? { flags: MessageFlags.Ephemeral } : {});
-
-    await executeAndReplyImageBatch({
+    await runSavedPayloadReroll({
       interaction,
-      imageService: imageSvc,
-      input: {
-        guildId,
-        channelId: interaction.channelId,
-        userId: interaction.user.id,
-        ...(record.model && record.model !== 'unknown' ? { model: record.model } : {}),
-        prompt: record.rawPrompt,
-        count: requestedCount,
-        negativePrompt: record.negativePrompt,
-        ...(record.charCaptions.length > 0 ? { charCaptions: record.charCaptions } : {}),
-        ...(record.useCoords ? { useCoords: true } : {}),
-        aspectRatio: chosenRatio,
-        steps: Math.min(MAX_IMAGE_STEPS, record.steps),
-        scale: record.scale,
-        seed: null,
-        spoiler: record.spoiler,
-        ephemeral: isPrivate,
-        isAdmin: Boolean(actor.isAdmin),
-      },
-      authorName: interaction.user.displayName,
-      authorAvatarUrl: interaction.user.displayAvatarURL(),
-      failTitle: '⚠️ 重绘失败',
+      ctx,
+      guildId,
+      actor,
+      record,
+      count: requestedCount,
+      aspectRatio: chosenRatio,
     });
   }
 }

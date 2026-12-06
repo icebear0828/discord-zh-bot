@@ -1,4 +1,4 @@
-import { EmbedBuilder } from 'discord.js';
+import { EmbedBuilder, type MessageCreateOptions } from 'discord.js';
 import type { EconomyConfig, GuildConfig } from '../config/defaults.js';
 import {
   BANK_ROB_ATTACKER_MIN_ASSETS,
@@ -14,7 +14,10 @@ import {
   type Card,
 } from '../services/blackjackService.js';
 import type {
+  BankInterestResult,
   BankRobResult,
+  BankTransferResult,
+  DailyResult,
   DiceChoice,
   DiceResult,
   RobResult,
@@ -31,6 +34,7 @@ import {
   createSuccessEmbed,
   formatDurationZh,
 } from './embeds.js';
+import type { MenuFeedback } from './menuShared.js';
 
 export type EconomyDisplayConfig = Pick<EconomyConfig, 'currencyName' | 'currencyEmoji'>;
 
@@ -194,58 +198,109 @@ export function buildRobTargetHints(
   };
 }
 
+export function formatRobFineDetail(
+  fineFromPocket: number,
+  fineFromBank: number,
+  isBank: boolean,
+): string {
+  if (fineFromBank <= 0) return '';
+  const verb = isBank ? '划扣' : '联动划扣';
+  return `（扣口袋现金 **${fineFromPocket}** + ${verb}银行存款 **${fineFromBank}**）`;
+}
+
+interface RobResultEmbedInput {
+  isBank: boolean;
+  targetId: string;
+  cfg: EconomyDisplayConfig;
+  success: boolean;
+  amount: number;
+  usedLockpick?: boolean;
+  bountyClaimed?: number;
+  trapped?: boolean;
+  easterEggTriggered?: boolean;
+  easterEggStory?: string;
+  attackerBalance: number;
+  attackerBankBalance?: number;
+  targetBalance: number;
+  fineFromPocket: number;
+  fineFromBank: number;
+}
+
+function formatRobResultEmbedShared(inp: RobResultEmbedInput): EmbedBuilder {
+  const { isBank, targetId, cfg, success, amount, usedLockpick, bountyClaimed, trapped, easterEggTriggered, easterEggStory, attackerBalance, attackerBankBalance, targetBalance, fineFromPocket, fineFromBank } = inp;
+  const bountyLine =
+    bountyClaimed && bountyClaimed > 0
+      ? [`🎯 **通缉令兑现**：额外独吞赏金 **+${bountyClaimed}** ${cfg.currencyName}！`]
+      : [];
+  const lockTag = usedLockpick ? '（🗝️ 万能撬锁生效）' : '';
+
+  if (success) {
+    const lines = [
+      isBank
+        ? `你${lockTag}突破安保从 <@${targetId}> 的银行金库撬走了 ${cfg.currencyEmoji} **${amount}** ${cfg.currencyName}！`
+        : `你${lockTag}成功从 <@${targetId}> 兜里顺走了 ${cfg.currencyEmoji} **${amount}** ${cfg.currencyName}！`,
+      ...bountyLine,
+      isBank
+        ? `你的现金：**${attackerBalance}**（银行 **${attackerBankBalance ?? 0}**）｜ 对方金库剩余：**${targetBalance}** ｜ 已触发防盗护盾。`
+        : `你的现金：**${attackerBalance}** ${cfg.currencyName} ｜ 对方剩余现金：**${targetBalance}** ｜ 对方已开启防盗护盾。`,
+    ];
+    return createSuccessEmbed(isBank ? '🏦 银行金库劫案得手！' : '🥷 打劫得手！', lines.join('\n'));
+  }
+
+  const fineDetail = formatRobFineDetail(fineFromPocket, fineFromBank, isBank);
+  const bankSuffix =
+    typeof attackerBankBalance === 'number' && (isBank || fineFromBank > 0 || easterEggTriggered)
+      ? `（银行 **${attackerBankBalance}**）`
+      : '';
+  const selfBalance = isBank
+    ? `你的当前现金：**${attackerBalance}**${bankSuffix}`
+    : `你的当前现金：**${attackerBalance}** ${cfg.currencyName}${bankSuffix}`;
+
+  if (easterEggTriggered) {
+    const fallback = isBank
+      ? `🚨 潜入金库失手！你强抢 <@${targetId}> 的银行金库时翻车被捕，重罚赔偿了 ${cfg.currencyEmoji} **${amount}** ${cfg.currencyName}！`
+      : `🚨 失手了！你企图打劫 <@${targetId}> 时翻车被抓，向对方赔偿了 ${cfg.currencyEmoji} **${amount}** ${cfg.currencyName}！`;
+    const targetSide = isBank
+      ? `对方当前金库：**${targetBalance}** ${cfg.currencyName}`
+      : `对方当前现金：**${targetBalance}** ${cfg.currencyName}`;
+    return createErrorEmbed(
+      isBank ? '🚨 抢银行金库翻车被捕！' : '🚨 打劫翻车被抓现行！',
+      [
+        easterEggStory ?? fallback,
+        ...(fineDetail ? [`💸 赔款明细：${cfg.currencyEmoji} **${amount}** ${cfg.currencyName}${fineDetail}`] : []),
+        `${selfBalance} ｜ ${targetSide}`,
+      ].join('\n'),
+    );
+  }
+
+  const failLine = isBank
+    ? trapped
+      ? `潜入金库一脚踩中 <@${targetId}> 预设的【🪤 防盗捕兽夹】！重罚赔偿 ${cfg.currencyEmoji} **${amount}** ${cfg.currencyName}${fineDetail}！`
+      : `潜入金库失手！你向 <@${targetId}> 重罚赔偿了 ${cfg.currencyEmoji} **${amount}** ${cfg.currencyName}${fineDetail}。`
+    : trapped
+      ? `踩雷了！你一脚踩中 <@${targetId}> 预设的【🪤 防盗捕兽夹】，被反抓重罚赔偿了 ${cfg.currencyEmoji} **${amount}** ${cfg.currencyName}${fineDetail}！`
+      : `失手了！你向 <@${targetId}> 赔偿了 ${cfg.currencyEmoji} **${amount}** ${cfg.currencyName} 精神损失费${fineDetail}。`;
+  return createErrorEmbed(
+    isBank
+      ? trapped ? '🪤 金库捕兽夹重创劫匪！' : '🚨 抢银行金库翻车被捕！'
+      : trapped ? '🪤 踩中捕兽夹！打劫反被重罚！' : '🚨 打劫翻车被抓现行！',
+    [failLine, ...(usedLockpick ? ['🗝️ 本次行动已消耗【万能撬锁】。'] : []), selfBalance].join('\n'),
+  );
+}
+
 export function formatPocketRobResultEmbed(
   res: Extract<RobResult, { ok: true }>,
   targetId: string,
   cfg: EconomyDisplayConfig,
 ): EmbedBuilder {
-  if (res.success) {
-    const lines = [
-      `你${res.usedLockpick ? '（🗝️ 万能撬锁生效）' : ''}成功从 <@${targetId}> 兜里顺走了 ${cfg.currencyEmoji} **${res.amount}** ${cfg.currencyName}！`,
-      ...(res.bountyClaimed && res.bountyClaimed > 0
-        ? [`🎯 **通缉令兑现**：额外独吞赏金 **+${res.bountyClaimed}** ${cfg.currencyName}！`]
-        : []),
-      `你的现金：**${res.attackerBalance}** ${cfg.currencyName} ｜ 对方剩余现金：**${res.targetBalance}** ｜ 对方已开启防盗护盾。`,
-    ];
-    return createSuccessEmbed('🥷 打劫得手！', lines.join('\n'));
-  }
-
-  const fineFromBank = res.fineFromBank ?? 0;
-  const fineFromPocket = res.fineFromPocket ?? res.amount;
-  const fineDetail =
-    fineFromBank > 0
-      ? `（扣口袋现金 **${fineFromPocket}** + 联动划扣银行存款 **${fineFromBank}**）`
-      : '';
-  const bankSuffix =
-    typeof res.attackerBankBalance === 'number' && (fineFromBank > 0 || res.easterEggTriggered)
-      ? `（银行 **${res.attackerBankBalance}**）`
-      : '';
-
-  if (res.easterEggTriggered) {
-    const story =
-      res.easterEggStory ??
-      `🚨 失手了！你企图打劫 <@${targetId}> 时翻车被抓，向对方赔偿了 ${cfg.currencyEmoji} **${res.amount}** ${cfg.currencyName}！`;
-    const lines = [
-      story,
-      ...(fineDetail
-        ? [`💸 赔款明细：${cfg.currencyEmoji} **${res.amount}** ${cfg.currencyName}${fineDetail}`]
-        : []),
-      `你的当前现金：**${res.attackerBalance}** ${cfg.currencyName}${bankSuffix} ｜ 对方当前现金：**${res.targetBalance}** ${cfg.currencyName}`,
-    ];
-    return createErrorEmbed('🚨 打劫翻车被抓现行！', lines.join('\n'));
-  }
-
-  const lines = [
-    res.trapped
-      ? `踩雷了！你一脚踩中 <@${targetId}> 预设的【🪤 防盗捕兽夹】，被反抓重罚赔偿了 ${cfg.currencyEmoji} **${res.amount}** ${cfg.currencyName}${fineDetail}！`
-      : `失手了！你向 <@${targetId}> 赔偿了 ${cfg.currencyEmoji} **${res.amount}** ${cfg.currencyName} 精神损失费${fineDetail}。`,
-    ...(res.usedLockpick ? ['🗝️ 本次行动已消耗【万能撬锁】。'] : []),
-    `你的当前现金：**${res.attackerBalance}** ${cfg.currencyName}${bankSuffix}`,
-  ];
-  return createErrorEmbed(
-    res.trapped ? '🪤 踩中捕兽夹！打劫反被重罚！' : '🚨 打劫翻车被抓现行！',
-    lines.join('\n'),
-  );
+  return formatRobResultEmbedShared({
+    isBank: false,
+    targetId,
+    cfg,
+    ...res,
+    fineFromPocket: res.fineFromPocket ?? res.amount,
+    fineFromBank: res.fineFromBank ?? 0,
+  });
 }
 
 export function formatBankRobResultEmbed(
@@ -253,47 +308,15 @@ export function formatBankRobResultEmbed(
   targetId: string,
   cfg: EconomyDisplayConfig,
 ): EmbedBuilder {
-  if (res.success) {
-    const lines = [
-      `你${res.usedLockpick ? '（🗝️ 万能撬锁生效）' : ''}突破安保从 <@${targetId}> 的银行金库撬走了 ${cfg.currencyEmoji} **${res.amount}** ${cfg.currencyName}！`,
-      ...(res.bountyClaimed && res.bountyClaimed > 0
-        ? [`🎯 **通缉令兑现**：额外独吞赏金 **+${res.bountyClaimed}** ${cfg.currencyName}！`]
-        : []),
-      `你的现金：**${res.attackerBalance}**（银行 **${res.attackerBankBalance}**）｜ 对方金库剩余：**${res.targetBankBalance}** ｜ 已触发防盗护盾。`,
-    ];
-    return createSuccessEmbed('🏦 银行金库劫案得手！', lines.join('\n'));
-  }
-
-  const fineDetail =
-    res.fineFromBank > 0
-      ? `（扣口袋现金 **${res.fineFromPocket}** + 联动划扣银行存款 **${res.fineFromBank}**）`
-      : '';
-
-  if (res.easterEggTriggered) {
-    const story =
-      res.easterEggStory ??
-      `🚨 潜入金库失手！你强抢 <@${targetId}> 的银行金库时翻车被捕，重罚赔偿了 ${cfg.currencyEmoji} **${res.amount}** ${cfg.currencyName}！`;
-    const lines = [
-      story,
-      ...(fineDetail
-        ? [`💸 赔款明细：${cfg.currencyEmoji} **${res.amount}** ${cfg.currencyName}${fineDetail}`]
-        : []),
-      `你的当前现金：**${res.attackerBalance}**（银行 **${res.attackerBankBalance}**）｜ 对方当前金库：**${res.targetBankBalance}** ${cfg.currencyName}`,
-    ];
-    return createErrorEmbed('🚨 抢银行金库翻车被捕！', lines.join('\n'));
-  }
-
-  const lines = [
-    res.trapped
-      ? `潜入金库一脚踩中 <@${targetId}> 预设的【🪤 防盗捕兽夹】！重罚赔偿 ${cfg.currencyEmoji} **${res.amount}** ${cfg.currencyName}${fineDetail}！`
-      : `潜入金库失手！你向 <@${targetId}> 重罚赔偿了 ${cfg.currencyEmoji} **${res.amount}** ${cfg.currencyName}${fineDetail}。`,
-    ...(res.usedLockpick ? ['🗝️ 本次行动已消耗【万能撬锁】。'] : []),
-    `你的当前现金：**${res.attackerBalance}**（银行 **${res.attackerBankBalance}**）`,
-  ];
-  return createErrorEmbed(
-    res.trapped ? '🪤 金库捕兽夹重创劫匪！' : '🚨 抢银行金库翻车被捕！',
-    lines.join('\n'),
-  );
+  return formatRobResultEmbedShared({
+    isBank: true,
+    targetId,
+    cfg,
+    ...res,
+    targetBalance: res.targetBankBalance,
+    fineFromPocket: res.fineFromPocket,
+    fineFromBank: res.fineFromBank,
+  });
 }
 
 export function formatBlackjackDealerHand(
@@ -478,4 +501,210 @@ export function buildFortuneHighlightEmbed(
       `<@${playerId}> 今日首抽运势抽中 **【${res.record.luckTier}】**！获赠 ${cfg.currencyEmoji} **+${res.record.bonusCoins}** ${cfg.currencyName}（今日宜：${res.record.goodFor}，幸运数字 **${res.record.luckyNumber}**）！`,
     )
     .setTimestamp();
+}
+
+export function formatBlackjackActionError(
+  reason: string,
+  bet: number | null,
+  currencyName: string,
+): string {
+  switch (reason) {
+    case 'invalid_bet':
+    case 'bet_too_large':
+    case 'deadbeat_blocked':
+      return formatSoloBetError(reason, bet ?? 0, currencyName);
+    case 'insufficient_funds':
+      return bet !== null && bet > 0
+        ? formatSoloBetError(reason, bet, currencyName)
+        : '口袋现金不足！';
+    case 'game_already_active':
+      return '你还有一局未结束的二十一点，请先完成当前对局。';
+    case 'no_active_game':
+      return '当前没有进行中的牌局，请先下注开局。';
+    case 'cannot_double':
+      return '只能在首轮两张牌时双倍下注。';
+    default:
+      return '当前牌局操作失败，请重试。';
+  }
+}
+
+export function formatBlackjackOutcomeFeedback(
+  game: BlackjackGame,
+  balance: number,
+  currencyName: string,
+): MenuFeedback {
+  const net = game.payout - game.bet;
+  switch (game.status) {
+    case 'playing':
+      return { type: 'info', text: '请选择你的操作：要牌、停牌或双倍下注（15 分钟未操作将自动退注）。' };
+    case 'player_blackjack':
+      return {
+        type: 'success',
+        text: `🎉 天胡 Blackjack！返还 **${game.payout}** ${currencyName}（净赚 **+${net}**），当前现金 **${balance}**。`,
+      };
+    case 'dealer_bust':
+      return {
+        type: 'success',
+        text: `🎉 庄家爆牌！返还 **${game.payout}** ${currencyName}（净赚 **+${net}**），当前现金 **${balance}**。`,
+      };
+    case 'player_win':
+      return {
+        type: 'success',
+        text: `🎉 你的点数更大！返还 **${game.payout}** ${currencyName}（净赚 **+${net}**），当前现金 **${balance}**。`,
+      };
+    case 'push':
+      return {
+        type: 'info',
+        text: `🤝 双方平局！全额返还下注 **${game.payout}** ${currencyName}（净变动 **0**），当前现金 **${balance}**。`,
+      };
+    case 'player_bust':
+      return {
+        type: 'error',
+        text: `💥 爆牌了（超过 21 点），庄家获胜（返还 **0**，净损 **${net}** ${currencyName}）。当前现金 **${balance}** ${currencyName}。`,
+      };
+    case 'dealer_win':
+      return {
+        type: 'error',
+        text: `😔 庄家点数更大，本局失利（返还 **0**，净损 **${net}** ${currencyName}）。当前现金 **${balance}** ${currencyName}。`,
+      };
+  }
+}
+
+export function formatSlotsMenuOutcome(
+  actorId: string,
+  res: Extract<SlotsResult, { ok: true }>,
+  cfg: EconomyDisplayConfig,
+): { feedback: MenuFeedback; highlight?: MessageCreateOptions } {
+  const reelDisplay = `【 ${res.reels.join('  |  ')} 】`;
+  const netStr = res.netChange >= 0 ? `+${res.netChange}` : String(res.netChange);
+  const feedback: MenuFeedback = {
+    type: res.netChange > 0 ? 'success' : res.netChange === 0 ? 'info' : 'error',
+    text: `${reelDisplay}\n倍率：**${res.multiplier}x** ｜ 返还：**${res.payout}** ${cfg.currencyName} ｜ 净变动：**${netStr}** ｜ 现金：**${res.balance}**`,
+  };
+  const highlight: MessageCreateOptions | undefined =
+    res.multiplier >= 4
+      ? {
+          content:
+            res.multiplier >= 100
+              ? `🧊 核爆级欧皇降临！<@${actorId}> 在老虎机转出 ${reelDisplay}（${res.multiplier}x 冰冰冰大奖），狂赚 **+${res.netChange}** ${cfg.currencyName}！`
+              : `🎰 欧皇降临！<@${actorId}> 在老虎机转出 ${reelDisplay}（${res.multiplier}x），狂赚 **+${res.netChange}** ${cfg.currencyName}！`,
+          embeds: [buildSlotsHighlightEmbed(actorId, res, cfg)],
+        }
+      : undefined;
+  return { feedback, highlight };
+}
+
+export function formatDiceMenuOutcome(
+  actorId: string,
+  res: Extract<DiceResult, { ok: true }>,
+  cfg: EconomyDisplayConfig,
+): { feedback: MenuFeedback; highlight?: MessageCreateOptions } {
+  const diceText = res.dice.map((d) => `🎲 **${d}**`).join(' ');
+  const outcome = res.isTriple
+    ? `豹子（${res.sum} 点）`
+    : `${res.sum} 点（${res.sum >= 11 ? '大' : '小'}）`;
+  const netStr = res.netChange >= 0 ? `+${res.netChange}` : String(res.netChange);
+  const feedback: MenuFeedback = {
+    type: res.won ? 'success' : 'error',
+    text: `开骰：${diceText} → **${outcome}**\n${res.won ? '中奖！' : '未中奖，'}净变动：**${netStr}** ${cfg.currencyName} ｜ 现金：**${res.balance}**`,
+  };
+  const highlight: MessageCreateOptions | undefined =
+    res.won && res.isTriple
+      ? {
+          content: `🎲 欧皇降临！<@${actorId}> 在猜大小押中豹子（10x），狂赚 **+${res.netChange}** ${cfg.currencyName}！`,
+          embeds: [buildDiceHighlightEmbed(actorId, res, cfg)],
+        }
+      : undefined;
+  return { feedback, highlight };
+}
+
+export function formatDailyMenuFeedback(
+  res: DailyResult,
+  cfg: EconomyDisplayConfig,
+): MenuFeedback {
+  return res.ok
+    ? {
+        type: 'success',
+        text: `每日签到成功！获得 ${cfg.currencyEmoji} **+${res.reward}** ${cfg.currencyName}${res.bonus > 0 ? `（含连签加成 +${res.bonus}）` : ''}，已连签 **${res.streak}** 天！`,
+      }
+    : {
+        type: 'error',
+        text: `今天已经签过到啦（已连签 **${res.streak}** 天），请明天再来！`,
+      };
+}
+
+export function formatWorkMenuFeedback(
+  res: WorkResult,
+  cfg: EconomyDisplayConfig,
+): MenuFeedback {
+  return res.ok
+    ? {
+        type: 'success',
+        text: `你${res.story}，赚取了 ${cfg.currencyEmoji} **+${res.reward}** ${cfg.currencyName}！${res.cursed ? '\n🧿 *（你中了衰神符诅咒，本次打工收益已减半！）*' : ''}`,
+      }
+    : {
+        type: 'error',
+        text: `打工冷却中，还需等待 **${formatDurationZh(res.retryAfterSec * 1000)}**。`,
+      };
+}
+
+export function formatFortuneMenuOutcome(
+  actorId: string,
+  res: FortuneDrawResult,
+  cfg: EconomyDisplayConfig,
+): { feedback: MenuFeedback; highlight?: MessageCreateOptions } {
+  const feedback: MenuFeedback = {
+    type: res.alreadyDrawn ? 'info' : 'success',
+    text: [
+      `🎋 今日运势：**【${res.record.luckTier}】**${res.alreadyDrawn ? '（今日已抽签）' : ` · 首抽获赠 ${cfg.currencyEmoji} **+${res.record.bonusCoins}** ${cfg.currencyName}！`}`,
+      `🟢 宜：${res.record.goodFor} ｜ 🔴 忌：${res.record.avoid} ｜ 🔢 幸运数字：**${res.record.luckyNumber}**`,
+    ].join('\n'),
+  };
+  const highlight: MessageCreateOptions | undefined =
+    !res.alreadyDrawn && res.record.luckTier === '大吉'
+      ? {
+          content: `🎋 欧皇抽签！<@${actorId}> 今日抽到【大吉】，获赠 **+${res.record.bonusCoins}** ${cfg.currencyName}！`,
+          embeds: [buildFortuneHighlightEmbed(actorId, res, cfg)],
+        }
+      : undefined;
+  return { feedback, highlight };
+}
+
+export function formatBankTransferFeedback(
+  direction: 'deposit' | 'withdraw',
+  res: BankTransferResult,
+  cfg: EconomyDisplayConfig,
+): MenuFeedback {
+  if (!res.ok) {
+    const text =
+      res.reason === 'insufficient_funds'
+        ? direction === 'deposit'
+          ? '口袋现金余额不足，无法存入该金额。'
+          : '银行存款余额不足，无法取出该金额。'
+        : '请输入有效的正整数金额。';
+    return { type: 'error', text };
+  }
+  const verb = direction === 'deposit' ? '存入银行' : '从银行取出';
+  return {
+    type: 'success',
+    text: `已成功${verb} ${cfg.currencyEmoji} **${res.amount}** ${cfg.currencyName}！（现金 **${res.coins}** ｜ 银行 **${res.bankCoins}**）`,
+  };
+}
+
+export function formatBankInterestFeedback(
+  res: BankInterestResult,
+  cfg: EconomyDisplayConfig & Pick<EconomyConfig, 'bankInterestMinDeposit'>,
+): MenuFeedback {
+  if (res.ok) {
+    return {
+      type: 'success',
+      text: `成功领取今日银行利息 ${cfg.currencyEmoji} **+${res.interest}** ${cfg.currencyName}！当前银行存款：**${res.bankCoins}**。`,
+    };
+  }
+  return res.reason === 'already_claimed'
+    ? { type: 'error', text: '你今天已经领过银行利息啦，请明天再来！' }
+    : {
+        type: 'error',
+        text: `银行存款需至少达到 **${res.minDeposit ?? cfg.bankInterestMinDeposit}** ${cfg.currencyName} 才可领取每日利息。`,
+      };
 }
