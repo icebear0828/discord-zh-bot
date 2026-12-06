@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { parseStringArray } from '../jsonHelpers.js';
 
 export const SOCIAL_PET_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS relationships (
@@ -217,12 +218,6 @@ interface PetBattleSqlRow {
   log_json: string;
   created_at: number;
   expires_at: number;
-}
-
-function parseStringArray(raw: string): string[] {
-  const parsed: unknown = JSON.parse(raw);
-  if (!Array.isArray(parsed)) return [];
-  return parsed.filter((item): item is string => typeof item === 'string');
 }
 
 export function normalizeUserPair(u1: string, u2: string): [string, string] {

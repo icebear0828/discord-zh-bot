@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createDatabase } from '../../src/db/database.js';
+import { runMigrations } from '../../src/db/migrations.js';
+import { BlackjackRepo } from '../../src/db/repositories/blackjackRepo.js';
 import { ChaosRepo } from '../../src/db/repositories/chaosRepo.js';
 import { CreditLoanRepo } from '../../src/db/repositories/creditLoanRepo.js';
+import { DuelRepo } from '../../src/db/repositories/duelRepo.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import { InviteRepo } from '../../src/db/repositories/inviteRepo.js';
 import { ProfileRepo } from '../../src/db/repositories/profileRepo.js';
@@ -36,6 +39,8 @@ function createIntegratedFixture() {
   const socialPetRepo = new SocialPetRepo(db);
   const creditLoanRepo = new CreditLoanRepo(db);
   const rpgRepo = new RpgRepo(db);
+  const blackjackRepo = new BlackjackRepo(db);
+  const duelRepo = new DuelRepo(db);
 
   const creditLoan = new CreditLoanService(
     db,
@@ -49,13 +54,7 @@ function createIntegratedFixture() {
     timezone: 'Asia/Shanghai',
     guildConfigRepo,
     socialPetRepo,
-    onCoinsEarned: (guildId, userId, grossCoins, source, nowMs) => {
-      const res = creditLoan.garnishIncomingCoins(guildId, userId, grossCoins, source, nowMs);
-      return { garnished: res.garnished, net: res.netAmount };
-    },
-    onCreditChange: (guildId, userId, delta, reason, nowMs) => {
-      creditLoan.adjustCredit(guildId, userId, delta, reason, nowMs);
-    },
+    creditLoanService: creditLoan,
   });
   const economy = new EconomyService(
     db,
@@ -72,12 +71,13 @@ function createIntegratedFixture() {
     creditLoanService: creditLoan,
     timezone: 'Asia/Shanghai',
   });
-  const blackjack = new BlackjackManager(db, profileRepo, creditLoan);
+  const blackjack = new BlackjackManager(db, profileRepo, blackjackRepo, creditLoan);
   const multiplayer = new MultiplayerService(
     db,
     profileRepo,
     redPacketRepo,
     chaosRepo,
+    duelRepo,
     creditLoan,
   );
   const chaos = new ChaosService(db, guildConfigRepo, profileRepo, chaosRepo, creditLoan);
@@ -160,6 +160,9 @@ describe('economy, credit, deadbeat, garnish, gambling & RPG integration', () =>
       }),
     );
 
+    db.pragma('user_version = 0');
+    runMigrations(db);
+
     const upgraded = guildConfigRepo.getOrCreate('g_legacy');
     expect(upgraded.economy.currencyName).toBe('旧币');
     expect(upgraded.economy.dailyBase).toBe(5000);
@@ -179,9 +182,14 @@ describe('economy, credit, deadbeat, garnish, gambling & RPG integration', () =>
       bankInterestMax: 10000,
     });
 
-    // Custom mid/high economy is NOT overwritten
+    // Custom mid/high or intentional small economy is NOT overwritten on subsequent reads
     guildConfigRepo.updateEconomy('g_legacy', { ...upgraded.economy, dailyBase: 7777, workMax: 8888 });
     expect(guildConfigRepo.getOrCreate('g_legacy').economy.dailyBase).toBe(7777);
+    guildConfigRepo.updateEconomy('g_legacy', { ...upgraded.economy, dailyBase: 200, workMax: 300 });
+    expect(guildConfigRepo.getOrCreate('g_legacy').economy).toMatchObject({
+      dailyBase: 200,
+      workMax: 300,
+    });
 
     // Live per-guild creditLoan & rpg config updates
     const cfg = guildConfigRepo.getOrCreate('g_live');

@@ -13,7 +13,6 @@ import {
   expireDueDuelsOp,
   expireDuelIfDueOp,
   getDuelOp,
-  type DiceDuelState,
 } from './multiplayer/diceDuelOps.js';
 import type {
   AcceptDuelResult,
@@ -53,38 +52,23 @@ export {
 } from './multiplayer/multiplayerTypes.js';
 
 export class MultiplayerService {
-  private readonly duelState: DiceDuelState = { duels: new Map<string, DuelChallenge>() };
   private readonly deps: MultiplayerDeps;
 
   constructor(
     db: Database.Database,
     profileRepo: ProfileRepo,
     private readonly redPacketRepo: RedPacketRepo,
-    chaosRepo?: ChaosRepo,
-    duelRepoOrCreditLoan?: DuelRepo | CreditLoanService,
+    chaosRepo: ChaosRepo | undefined,
+    duelRepo: DuelRepo,
     creditLoanService?: CreditLoanService,
   ) {
-    let duelRepo: DuelRepo | undefined;
-    let resolvedCreditLoan: CreditLoanService | undefined;
-
-    if (duelRepoOrCreditLoan) {
-      if ('isDeadbeatBlocked' in duelRepoOrCreditLoan) {
-        resolvedCreditLoan = duelRepoOrCreditLoan;
-      } else {
-        duelRepo = duelRepoOrCreditLoan;
-        resolvedCreditLoan = creditLoanService;
-      }
-    } else {
-      resolvedCreditLoan = creditLoanService;
-    }
-
     this.deps = {
       db,
       profileRepo,
       redPacketRepo,
       chaosRepo,
       duelRepo,
-      creditLoanService: resolvedCreditLoan,
+      creditLoanService,
     };
   }
 
@@ -148,7 +132,6 @@ export class MultiplayerService {
   ): CreateDuelResult {
     return createDuelOp(
       this.deps,
-      this.duelState,
       guildId,
       channelId,
       challengerId,
@@ -160,7 +143,7 @@ export class MultiplayerService {
   }
 
   bindDuelMessage(duelId: string, messageId: string): void {
-    bindDuelMessageOp(this.deps, this.duelState, duelId, messageId);
+    bindDuelMessageOp(this.deps, duelId, messageId);
   }
 
   acceptDuel(
@@ -169,22 +152,22 @@ export class MultiplayerService {
     nowMs = Date.now(),
     rng: () => number = Math.random,
   ): AcceptDuelResult {
-    return acceptDuelOp(this.deps, this.duelState, duelId, acceptorId, nowMs, rng);
+    return acceptDuelOp(this.deps, duelId, acceptorId, nowMs, rng);
   }
 
   declineDuel(duelId: string, actorId: string, nowMs = Date.now()): DeclineDuelResult {
-    return declineDuelOp(this.deps, this.duelState, duelId, actorId, nowMs);
+    return declineDuelOp(this.deps, duelId, actorId, nowMs);
   }
 
   expireDuelIfDue(duelId: string, nowMs = Date.now()): DuelChallenge | null {
-    return expireDuelIfDueOp(this.deps, this.duelState, duelId, nowMs);
+    return expireDuelIfDueOp(this.deps, duelId, nowMs);
   }
 
   expireDueDuels(nowMs = Date.now()): DuelChallenge[] {
-    return expireDueDuelsOp(this.deps, this.duelState, nowMs);
+    return expireDueDuelsOp(this.deps, nowMs);
   }
 
   getDuel(duelId: string, nowMs = Date.now()): DuelChallenge | null {
-    return getDuelOp(this.deps, this.duelState, duelId, nowMs);
+    return getDuelOp(this.deps, duelId, nowMs);
   }
 }

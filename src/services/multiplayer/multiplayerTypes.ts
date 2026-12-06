@@ -17,7 +17,7 @@ export interface MultiplayerDeps {
   profileRepo: ProfileRepo;
   redPacketRepo: RedPacketRepo;
   chaosRepo?: ChaosRepo;
-  duelRepo?: DuelRepo;
+  duelRepo: DuelRepo;
   creditLoanService?: CreditLoanService;
 }
 
@@ -139,7 +139,6 @@ export type DistributeRandomRedPacketResult =
     };
 
 export const MAX_RED_PACKET_COUNT = 100;
-export const MAX_DUELS_IN_MEMORY = 100;
 export const DEFAULT_RED_PACKET_TTL_MS = 24 * 3600 * 1000;
 export const DEFAULT_GREETING = '恭喜发财，大吉大利！';
 

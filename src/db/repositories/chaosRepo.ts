@@ -1,4 +1,6 @@
 import type Database from 'better-sqlite3';
+import { isRecord } from '../../utils/common.js';
+import { parseStringArray } from '../jsonHelpers.js';
 
 export const CHAOS_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS user_props (
@@ -247,34 +249,31 @@ interface NumberBombSqlRow {
   expires_at: number;
 }
 
-function parseStringArray(raw: string): string[] {
-  const parsed: unknown = JSON.parse(raw);
-  if (!Array.isArray(parsed)) return [];
-  return parsed.filter((item): item is string => typeof item === 'string');
-}
-
 function parseGuessArray(raw: string): NumberBombGuess[] {
-  const parsed: unknown = JSON.parse(raw);
-  if (!Array.isArray(parsed)) return [];
-  const list: NumberBombGuess[] = [];
-  for (const item of parsed) {
-    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
-    const obj = item as Record<string, unknown>;
-    if (
-      typeof obj.userId === 'string' &&
-      typeof obj.guess === 'number' &&
-      typeof obj.exploded === 'boolean' &&
-      typeof obj.at === 'number'
-    ) {
-      list.push({
-        userId: obj.userId,
-        guess: obj.guess,
-        exploded: obj.exploded,
-        at: obj.at,
-      });
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const list: NumberBombGuess[] = [];
+    for (const item of parsed) {
+      if (!isRecord(item)) continue;
+      if (
+        typeof item.userId === 'string' &&
+        typeof item.guess === 'number' &&
+        typeof item.exploded === 'boolean' &&
+        typeof item.at === 'number'
+      ) {
+        list.push({
+          userId: item.userId,
+          guess: item.guess,
+          exploded: item.exploded,
+          at: item.at,
+        });
+      }
     }
+    return list;
+  } catch {
+    return [];
   }
-  return list;
 }
 
 function mapUserProp(row: UserPropSqlRow): UserPropRowData {

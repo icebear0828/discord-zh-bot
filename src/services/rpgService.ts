@@ -12,14 +12,13 @@ import type {
   RpgTrial,
 } from '../db/repositories/rpgRepo.js';
 import type { SocialPetRepo } from '../db/repositories/socialPetRepo.js';
-import { awakenLegacyItemAffixes } from './rpgAffixes.js';
 import { buildHeroCombatantSnapshot, type CombatantSnapshot } from './rpgCombatEngine.js';
 import * as arenaOps from './rpg/rpgArenaAndDuelOps.js';
 import * as blacksmithOps from './rpg/rpgBlacksmithOps.js';
 import * as bossOps from './rpg/rpgBossAndWorldBridgeOps.js';
 import * as charOps from './rpg/rpgCharacterAndIdleOps.js';
 import * as coopOps from './rpg/rpgCoopRaidOps.js';
-import { computeCombatStatsFromData, computeStarterBackfillDust } from './rpg/rpgPureMath.js';
+import { computeCombatStatsFromData } from './rpg/rpgPureMath.js';
 import * as trialOps from './rpg/rpgTrialOps.js';
 import {
   DEFAULT_CREDIT_SCORE,
@@ -187,12 +186,36 @@ export class RpgService {
     this.timezone = options.timezone ?? 'Asia/Shanghai';
     this.guildConfigRepo = options.guildConfigRepo;
     this.socialPetRepo = options.socialPetRepo;
-    this.creditLoanService = options.creditLoanService;
+    const creditLoan = options.creditLoanService;
+    this.creditLoanService = creditLoan;
     this.isGamblingBlockedHook = options.isGamblingBlocked;
     this.recordGamblingResultHook = options.recordGamblingResult;
-    this.onCoinsEarned = options.onCoinsEarned;
-    this.onCreditChange = options.onCreditChange;
-    this.getCreditScore = options.getCreditScore;
+    this.onCoinsEarned =
+      options.onCoinsEarned ??
+      (creditLoan
+        ? (guildId, userId, grossCoins, source, nowMs) => {
+            const res = creditLoan.garnishIncomingCoins(
+              guildId,
+              userId,
+              grossCoins,
+              source,
+              nowMs,
+            );
+            return { garnished: res.garnished, net: res.netAmount };
+          }
+        : undefined);
+    this.onCreditChange =
+      options.onCreditChange ??
+      (creditLoan
+        ? (guildId, userId, delta, reason, nowMs) => {
+            creditLoan.adjustCredit(guildId, userId, delta, reason, nowMs);
+          }
+        : undefined);
+    this.getCreditScore =
+      options.getCreditScore ??
+      (creditLoan
+        ? (guildId, userId) => creditLoan.getCreditProfile(guildId, userId).account.score
+        : undefined);
 
     this.opsCtx = {
       db: this.db,
@@ -216,26 +239,6 @@ export class RpgService {
       refreshCharacterInTx: (ch, today, nowMs) => charOps.refreshCharacterInTx(this.opsCtx, ch, today, nowMs),
       bankLootInTx: (input) => bossOps.bankLootInTx(this.opsCtx, input),
     };
-
-    this.awakenLegacyDataInTx();
-  }
-
-  private awakenLegacyDataInTx(): { awakenedItems: number; backfilledCharacters: number } {
-    return this.db.transaction(() => {
-      let awakenedItems = 0;
-      for (const item of this.rpgRepo.listUnawakenedItems()) {
-        const { affixes, legendaryEffect } = awakenLegacyItemAffixes({ id: item.id, rarity: item.rarity });
-        this.rpgRepo.updateItemAffixes(item.id, affixes, legendaryEffect, true);
-        awakenedItems += 1;
-      }
-      let backfilledCharacters = 0;
-      for (const ch of this.rpgRepo.listUnbackfilledCharacters()) {
-        if (this.rpgRepo.backfillCharacterDust(ch.guildId, ch.userId, computeStarterBackfillDust(ch))) {
-          backfilledCharacters += 1;
-        }
-      }
-      return { awakenedItems, backfilledCharacters };
-    })();
   }
 
   private checkGamblingBlocked(guildId: string, userId: string, nowMs: number): boolean {

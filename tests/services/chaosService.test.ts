@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDatabase } from '../../src/db/database.js';
 import { ChaosRepo } from '../../src/db/repositories/chaosRepo.js';
+import { DuelRepo } from '../../src/db/repositories/duelRepo.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import { ProfileRepo } from '../../src/db/repositories/profileRepo.js';
 import { RedPacketRepo } from '../../src/db/repositories/redPacketRepo.js';
@@ -13,10 +14,11 @@ function createFixture() {
   const configRepo = new GuildConfigRepo(db);
   const profileRepo = new ProfileRepo(db);
   const chaosRepo = new ChaosRepo(db);
+  const duelRepo = new DuelRepo(db);
   const redPacketRepo = new RedPacketRepo(db);
   const chaos = new ChaosService(db, configRepo, profileRepo, chaosRepo);
   const economy = new EconomyService(db, configRepo, profileRepo, 'Asia/Shanghai', chaosRepo);
-  const multiplayer = new MultiplayerService(db, profileRepo, redPacketRepo, chaosRepo);
+  const multiplayer = new MultiplayerService(db, profileRepo, redPacketRepo, chaosRepo, duelRepo);
   return { db, configRepo, profileRepo, chaosRepo, chaos, economy, multiplayer };
 }
 

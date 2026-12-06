@@ -19,8 +19,9 @@ import type { AggregatedAffixBonuses } from '../rpgAffixes.js';
 import type { CombatantSnapshot, RpgBattleReport, RpgBattleWinner } from '../rpgCombatEngine.js';
 import type { RpgRealmInfo, RpgTierDef } from './rpgCatalogClassesAndTiers.js';
 import { DEFAULT_RPG_CONFIG, type RpgConfig } from '../../types/domainTypes.js';
+import { clampUnit, pickFrom } from '../../utils/common.js';
 
-export { DEFAULT_RPG_CONFIG, type RpgConfig };
+export { clampUnit, DEFAULT_RPG_CONFIG, pickFrom, type RpgConfig };
 
 export const MAX_RPG_LEVEL = 90;
 export const STAGES_PER_TIER = 9;
@@ -55,16 +56,6 @@ export const MIN_COOP_PARTY_SIZE = 2;
 export const MAX_COOP_PARTY_SIZE = 4;
 export const WORLD_BOSS_NORMAL_BONUS_CAP = 120;
 export const WORLD_BOSS_HEAVY_BONUS_CAP = 180;
-
-export function clampUnit(value: number): number {
-  if (!Number.isFinite(value)) return 0.5;
-  return Math.min(0.999999, Math.max(0, value));
-}
-
-export function pickFrom<T>(list: readonly T[], rng: () => number): T {
-  const idx = Math.min(list.length - 1, Math.floor(clampUnit(rng()) * list.length));
-  return list[idx]!;
-}
 
 export interface EffectiveItemStats {
   hp: number;
@@ -352,7 +343,14 @@ export interface RpgServiceOptions {
   config?: Partial<RpgConfig>;
   guildConfigRepo?: GuildConfigRepo;
   socialPetRepo?: SocialPetRepo;
-  creditLoanService?: Pick<CreditLoanService, 'isDeadbeatBlocked' | 'recordGamblingResult'>;
+  creditLoanService?: Pick<
+    CreditLoanService,
+    | 'isDeadbeatBlocked'
+    | 'recordGamblingResult'
+    | 'garnishIncomingCoins'
+    | 'adjustCredit'
+    | 'getCreditProfile'
+  >;
   isGamblingBlocked?: (guildId: string, userId: string, nowMs?: number) => boolean;
   recordGamblingResult?: (guildId: string, userId: string, stake: number, netProfit: number, nowMs: number) => void;
   onCoinsEarned?: (guildId: string, userId: string, grossCoins: number, source: string, nowMs: number) => { garnished: number; net: number };

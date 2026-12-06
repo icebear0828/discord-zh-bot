@@ -122,26 +122,6 @@ function main(): void {
     guildConfigRepo,
     socialPetRepo,
     creditLoanService,
-    isGamblingBlocked: (guildId, userId, nowMs) =>
-      creditLoanService.isDeadbeatBlocked(guildId, userId, nowMs).blocked,
-    recordGamblingResult: (guildId, userId, stake, netProfit, nowMs) => {
-      creditLoanService.recordGamblingResult(guildId, userId, stake, netProfit, nowMs);
-    },
-    onCoinsEarned: (guildId, userId, grossCoins, source, nowMs) => {
-      const res = creditLoanService.garnishIncomingCoins(
-        guildId,
-        userId,
-        grossCoins,
-        source,
-        nowMs,
-      );
-      return { garnished: res.garnished, net: res.netAmount };
-    },
-    onCreditChange: (guildId, userId, delta, reason, nowMs) => {
-      creditLoanService.adjustCredit(guildId, userId, delta, reason, nowMs);
-    },
-    getCreditScore: (guildId, userId) =>
-      creditLoanService.getCreditProfile(guildId, userId).account.score,
   });
 
   const ctx: AppContext = {

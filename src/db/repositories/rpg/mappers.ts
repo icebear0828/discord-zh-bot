@@ -1,4 +1,5 @@
 import { parseAffixesJson, parseLegendaryEffect } from '../../../config/rpgAffixCatalog.js';
+import { parseStringArray } from '../../jsonHelpers.js';
 import type {
   RpgCharacter,
   RpgCharacterSqlRow,
@@ -33,17 +34,6 @@ const VALID_RARITIES: ReadonlySet<string> = new Set<RpgItemRarity>([
 ]);
 
 const VALID_SLOTS: ReadonlySet<string> = new Set<RpgItemSlot>(['weapon', 'armor', 'accessory']);
-
-function parseStringArray(raw: string | null | undefined): string[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is string => typeof item === 'string');
-  } catch {
-    return [];
-  }
-}
 
 function parseRaidPayouts(raw: string | null | undefined): RpgRaidPayout[] {
   if (!raw) return [];

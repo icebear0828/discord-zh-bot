@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { parseStringArray } from '../jsonHelpers.js';
 
 export const WORLD_EVENT_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS predictions (
@@ -185,12 +186,6 @@ interface WorldEventParticipantSqlRow {
   hits: number;
   last_action_at: number;
   next_attack_at?: number;
-}
-
-function parseStringArray(raw: string): string[] {
-  const parsed: unknown = JSON.parse(raw);
-  if (!Array.isArray(parsed)) return [];
-  return parsed.filter((item): item is string => typeof item === 'string');
 }
 
 function mapPrediction(row: PredictionSqlRow): Prediction {

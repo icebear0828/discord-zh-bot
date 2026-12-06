@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
 import { createDatabase } from '../../src/db/database.js';
+import { runMigrations } from '../../src/db/migrations.js';
 import { ProfileRepo } from '../../src/db/repositories/profileRepo.js';
 import { initRpgSchema, RpgRepo } from '../../src/db/repositories/rpgRepo.js';
 import { SocialPetRepo } from '../../src/db/repositories/socialPetRepo.js';
@@ -133,6 +134,7 @@ describe('RpgService v2 (Affixes, Reforge, Abyss, Arena, Public Duel, Co-op Raid
     ).run();
 
     initRpgSchema(db);
+    runMigrations(db);
     const profileRepo = new ProfileRepo(db);
     const rpgRepo = new RpgRepo(db);
     const rpg1 = new RpgService(db, rpgRepo, profileRepo, { timezone: 'Asia/Shanghai' });
@@ -161,7 +163,8 @@ describe('RpgService v2 (Affixes, Reforge, Abyss, Arena, Public Duel, Co-op Raid
     const idlePreview = rpg1.previewIdleHarvest('g1', 'vet', now);
     expect(idlePreview.accruedMs).toBe(12 * 3_600_000);
 
-    // Second RpgService instantiation is 100% idempotent (no duplicate dust, identical affixes)
+    // Second runMigrations & RpgService instantiation is 100% idempotent (no duplicate dust, identical affixes)
+    runMigrations(db);
     const rpg2 = new RpgService(db, rpgRepo, profileRepo, { timezone: 'Asia/Shanghai' });
     const leg2 = rpg2.listItems('g1', 'vet').find((it) => it.rarity === 'legendary')!;
     expect(leg2.affixes).toEqual(leg.affixes);

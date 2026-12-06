@@ -34,9 +34,10 @@ describe('blackjackService', () => {
   it('handles start, hit, stand, double down, and atomic balance settlement', () => {
     const db = createDatabase(':memory:');
     const profileRepo = new ProfileRepo(db);
+    const bjRepo = new BlackjackRepo(db);
     profileRepo.addCoins('g1', 'u1', 1000);
 
-    const manager = new BlackjackManager(db, profileRepo);
+    const manager = new BlackjackManager(db, profileRepo, bjRepo);
     const fixedDeck: Card[] = [
       { rank: '2', suit: '♣' },
       { rank: '10', suit: '♠' },

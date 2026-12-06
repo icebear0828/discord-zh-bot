@@ -15,6 +15,7 @@ import {
   IMAGE_MODEL_V45_FULL,
   IMAGE_MODEL_V5_FULL,
 } from '../../src/config/defaults.js';
+import { runMigrations } from '../../src/db/migrations.js';
 import { ImageRepo } from '../../src/db/repositories/imageRepo.js';
 import {
   handleImageButton,
@@ -100,6 +101,7 @@ describe('Image model switching (NAI V5 Full <-> NAI V4.5 Full)', () => {
       VALUES ('g1', 'legacy-u1', '16:9', 1000);
     `);
 
+    runMigrations(rawDb);
     const repo = new ImageRepo(rawDb);
     expect(repo.getUserPrefs('g1', 'legacy-u1')).toMatchObject({
       aspectRatio: '16:9',

@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { drawCommand } from '../../src/commands/ai/draw.js';
 import { img2imgCommand } from '../../src/commands/ai/img2img.js';
 import { IMAGE_MODEL_V5_FULL } from '../../src/config/defaults.js';
+import { runMigrations } from '../../src/db/migrations.js';
 import { ImageRepo } from '../../src/db/repositories/imageRepo.js';
 import { handleImageStringSelect } from '../../src/interactions/imageHandler.js';
 import type { ImageClient, ImageGenerateRequest } from '../../src/services/imageClient.js';
@@ -218,6 +219,7 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
         PRIMARY KEY (guild_id, user_id)
       );
     `);
+    runMigrations(rawDb);
     const migratedRepo = new ImageRepo(rawDb);
     expect(migratedRepo.getUserPrefs('g1', 'u1').stylePreset).toBeNull();
     migratedRepo.upsertUserPrefs('g1', 'u1', { stylePreset: 'style_04a' });

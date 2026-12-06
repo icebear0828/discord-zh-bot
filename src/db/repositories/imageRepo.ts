@@ -11,6 +11,7 @@ import {
   type NaiCharCaptionCenter,
   type NaiStylePresetId,
 } from '../../types/domainTypes.js';
+import { isRecord } from '../../utils/common.js';
 
 export type ImageGenStatus = 'ok' | 'error';
 
@@ -182,34 +183,6 @@ CREATE TABLE IF NOT EXISTS image_user_prefs (
 
 export function initImageSchema(db: Database.Database): void {
   db.exec(IMAGE_SCHEMA_SQL);
-  const genCols = db.pragma('table_info(image_generations)') as Array<{ name: string }>;
-  if (!genCols.some((col) => col.name === 'char_captions_json')) {
-    db.exec("ALTER TABLE image_generations ADD COLUMN char_captions_json TEXT NOT NULL DEFAULT '[]';");
-  }
-  if (!genCols.some((col) => col.name === 'use_coords')) {
-    db.exec('ALTER TABLE image_generations ADD COLUMN use_coords INTEGER NOT NULL DEFAULT 0;');
-  }
-  if (!genCols.some((col) => col.name === 'strength')) {
-    db.exec('ALTER TABLE image_generations ADD COLUMN strength REAL;');
-  }
-  if (!genCols.some((col) => col.name === 'noise')) {
-    db.exec('ALTER TABLE image_generations ADD COLUMN noise REAL;');
-  }
-
-  const cols = db.pragma('table_info(image_user_prefs)') as Array<{ name: string }>;
-  if (!cols.some((col) => col.name === 'batch_count')) {
-    db.exec('ALTER TABLE image_user_prefs ADD COLUMN batch_count INTEGER;');
-  }
-  if (!cols.some((col) => col.name === 'model')) {
-    db.exec('ALTER TABLE image_user_prefs ADD COLUMN model TEXT;');
-  }
-  if (!cols.some((col) => col.name === 'style_preset')) {
-    db.exec('ALTER TABLE image_user_prefs ADD COLUMN style_preset TEXT;');
-  }
-}
-
-function isObjectRecord(val: unknown): val is Record<string, unknown> {
-  return typeof val === 'object' && val !== null && !Array.isArray(val);
 }
 
 function parseCharCaptionsJson(raw: string | undefined): NaiCharCaption[] {
@@ -219,7 +192,7 @@ function parseCharCaptionsJson(raw: string | undefined): NaiCharCaption[] {
     if (!Array.isArray(parsed)) return [];
     const out: NaiCharCaption[] = [];
     for (const item of parsed) {
-      if (!isObjectRecord(item)) continue;
+      if (!isRecord(item)) continue;
       const caption = typeof item['char_caption'] === 'string' ? item['char_caption'].trim() : '';
       if (!caption) continue;
       const uc = typeof item['uc'] === 'string' && item['uc'].trim() ? item['uc'].trim() : undefined;
@@ -228,7 +201,7 @@ function parseCharCaptionsJson(raw: string | undefined): NaiCharCaption[] {
         const validCenters: NaiCharCaptionCenter[] = [];
         for (const c of item['centers']) {
           if (
-            isObjectRecord(c) &&
+            isRecord(c) &&
             typeof c['x'] === 'number' &&
             Number.isFinite(c['x']) &&
             typeof c['y'] === 'number' &&

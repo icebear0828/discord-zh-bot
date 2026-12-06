@@ -1,3 +1,4 @@
+import { parseNumberArray, parseStringArray } from '../../jsonHelpers.js';
 import type {
   DuelChallengeRecord,
   DuelChallengeSqlRow,
@@ -94,26 +95,6 @@ export function parseRpsHistory(raw: string): RpsRoundEntry[] {
       });
     }
     return list;
-  } catch {
-    return [];
-  }
-}
-
-export function parseStringArray(raw: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is string => typeof item === 'string');
-  } catch {
-    return [];
-  }
-}
-
-export function parseNumberArray(raw: string): number[] {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is number => typeof item === 'number' && Number.isFinite(item));
   } catch {
     return [];
   }

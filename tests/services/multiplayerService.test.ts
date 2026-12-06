@@ -8,7 +8,7 @@ import { RedPacketRepo, initRedPacketSchema } from '../../src/db/repositories/re
 import { ChaosService } from '../../src/services/chaosService.js';
 import { MultiplayerService } from '../../src/services/multiplayerService.js';
 
-function setup(withDuelRepo = false) {
+function setup() {
   const db = createDatabase(':memory:');
   initRedPacketSchema(db);
   initChaosSchema(db);
@@ -17,7 +17,7 @@ function setup(withDuelRepo = false) {
   const profileRepo = new ProfileRepo(db);
   const redPacketRepo = new RedPacketRepo(db);
   const chaosRepo = new ChaosRepo(db);
-  const duelRepo = withDuelRepo ? new DuelRepo(db) : undefined;
+  const duelRepo = new DuelRepo(db);
   const chaos = new ChaosService(db, configRepo, profileRepo, chaosRepo);
   const svc = new MultiplayerService(db, profileRepo, redPacketRepo, chaosRepo, duelRepo);
   return { db, profileRepo, redPacketRepo, chaosRepo, duelRepo, chaos, svc };
@@ -370,7 +370,7 @@ describe('multiplayerService - pvp dice duel', () => {
   });
 
   it('settles duel win, loss, and tie atomically with frozen challenger bet', () => {
-    const { db, profileRepo, svc } = setup(true);
+    const { db, profileRepo, svc } = setup();
     profileRepo.addCoins('g1', 'p1', 500);
     profileRepo.addCoins('g1', 'p2', 500);
 
@@ -449,7 +449,7 @@ describe('multiplayerService - pvp dice duel', () => {
   });
 
   it('persists duels via DuelRepo, checks expiry before permission, refunds on decline/expire, and blocks 1-coin bounty collusion', () => {
-    const { db, profileRepo, redPacketRepo, chaosRepo, duelRepo, chaos, svc } = setup(true);
+    const { db, profileRepo, redPacketRepo, chaosRepo, duelRepo, chaos, svc } = setup();
     profileRepo.addCoins('g1', 'p1', 5000);
     profileRepo.addCoins('g1', 'p2', 5000);
     profileRepo.addCoins('g1', 'placer', 5000);
@@ -503,7 +503,7 @@ describe('multiplayerService - pvp dice duel', () => {
       expect(exp3?.status).toBe('expired');
       expect(profileRepo.getOrCreate('g1', 'p1').coins).toBe(4750);
       // d4 still pending in DB until expired
-      expect(duelRepo?.getById(d4.duel.id)?.status).toBe('pending');
+      expect(duelRepo.getById(d4.duel.id)?.status).toBe('pending');
       const expRest = svcAfterRestart.expireDueDuels(210_000);
       expect(expRest).toHaveLength(1);
       expect(expRest[0]?.id).toBe(d4.duel.id);

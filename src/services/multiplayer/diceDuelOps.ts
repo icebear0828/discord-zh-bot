@@ -7,7 +7,6 @@ import {
 } from '../../config/economyConstants.js';
 import {
   mapDuelRecord,
-  MAX_DUELS_IN_MEMORY,
   type AcceptDuelResult,
   type CreateDuelResult,
   type DeclineDuelResult,
@@ -16,80 +15,30 @@ import {
   type MultiplayerDeps,
 } from './multiplayerTypes.js';
 
-export interface DiceDuelState {
-  duels: Map<string, DuelChallenge>;
-}
-
-function loadDuelRaw(
-  deps: MultiplayerDeps,
-  state: DiceDuelState,
-  duelId: string,
-): DuelChallenge | null {
-  if (deps.duelRepo) {
-    const rec = deps.duelRepo.getById(duelId);
-    return rec ? mapDuelRecord(rec) : null;
-  }
-  return state.duels.get(duelId) ?? null;
+function loadDuelRaw(deps: MultiplayerDeps, duelId: string): DuelChallenge | null {
+  const rec = deps.duelRepo.getById(duelId);
+  return rec ? mapDuelRecord(rec) : null;
 }
 
 function transitionDuelStatus(
   deps: MultiplayerDeps,
-  state: DiceDuelState,
   duelId: string,
   nextStatus: DuelStatus,
   expectedStatus: DuelStatus,
 ): boolean {
-  if (deps.duelRepo) {
-    return deps.duelRepo.updateStatus(duelId, nextStatus, expectedStatus);
-  }
-  const duel = state.duels.get(duelId);
-  if (!duel || duel.status !== expectedStatus) return false;
-  duel.status = nextStatus;
-  return true;
+  return deps.duelRepo.updateStatus(duelId, nextStatus, expectedStatus);
 }
 
-function generateDuelId(deps: MultiplayerDeps, state: DiceDuelState): string {
+function generateDuelId(deps: MultiplayerDeps): string {
   let id = randomBytes(4).toString('hex');
-  while (deps.duelRepo ? deps.duelRepo.getById(id) !== null : state.duels.has(id)) {
+  while (deps.duelRepo.getById(id) !== null) {
     id = randomBytes(4).toString('hex');
   }
   return id;
 }
 
-function cleanupInMemoryDuels(
-  deps: MultiplayerDeps,
-  state: DiceDuelState,
-  nowMs: number,
-): void {
-  expireDueDuelsOp(deps, state, nowMs);
-  for (const [id, duel] of state.duels) {
-    if (duel.status !== 'pending' && duel.expiresAt <= nowMs) {
-      state.duels.delete(id);
-    }
-  }
-  if (state.duels.size > MAX_DUELS_IN_MEMORY) {
-    for (const [id, duel] of state.duels) {
-      if (duel.status !== 'pending') {
-        state.duels.delete(id);
-      }
-    }
-  }
-  while (state.duels.size > MAX_DUELS_IN_MEMORY) {
-    const oldestKey = state.duels.keys().next().value;
-    if (oldestKey === undefined) {
-      break;
-    }
-    const victim = state.duels.get(oldestKey);
-    if (victim && victim.status === 'pending') {
-      deps.profileRepo.addCoins(victim.guildId, victim.challengerId, victim.bet);
-    }
-    state.duels.delete(oldestKey);
-  }
-}
-
 export function createDuelOp(
   deps: MultiplayerDeps,
-  state: DiceDuelState,
   guildId: string,
   channelId: string,
   challengerId: string,
@@ -116,72 +65,40 @@ export function createDuelOp(
     const challengerBalance = challenger.coins - bet;
     deps.profileRepo.save({ ...challenger, coins: challengerBalance });
 
-    if (!deps.duelRepo) {
-      cleanupInMemoryDuels(deps, state, nowMs);
-    }
-
-    const id = generateDuelId(deps, state);
+    const id = generateDuelId(deps);
     const expiresAt = nowMs + ttlMs;
-
-    if (deps.duelRepo) {
-      const created = deps.duelRepo.create({
-        id,
-        guildId,
-        channelId,
-        challengerId,
-        opponentId,
-        bet,
-        status: 'pending',
-        createdAt: nowMs,
-        expiresAt,
-      });
-      return { ok: true, duel: mapDuelRecord(created), challengerBalance };
-    }
-
-    const duel: DuelChallenge = {
+    const created = deps.duelRepo.create({
       id,
       guildId,
       channelId,
-      messageId: null,
       challengerId,
       opponentId,
       bet,
       status: 'pending',
       createdAt: nowMs,
       expiresAt,
-    };
-    state.duels.set(id, duel);
-
-    return { ok: true, duel: { ...duel }, challengerBalance };
+    });
+    return { ok: true, duel: mapDuelRecord(created), challengerBalance };
   })();
 }
 
 export function bindDuelMessageOp(
   deps: MultiplayerDeps,
-  state: DiceDuelState,
   duelId: string,
   messageId: string,
 ): void {
-  if (deps.duelRepo) {
-    deps.duelRepo.bindMessageId(duelId, messageId);
-    return;
-  }
-  const duel = state.duels.get(duelId);
-  if (duel) {
-    duel.messageId = messageId;
-  }
+  deps.duelRepo.bindMessageId(duelId, messageId);
 }
 
 export function acceptDuelOp(
   deps: MultiplayerDeps,
-  state: DiceDuelState,
   duelId: string,
   acceptorId: string,
   nowMs = Date.now(),
   rng: () => number = Math.random,
 ): AcceptDuelResult {
   return deps.db.transaction((): AcceptDuelResult => {
-    const duel = loadDuelRaw(deps, state, duelId);
+    const duel = loadDuelRaw(deps, duelId);
     if (!duel) {
       return { ok: false, reason: 'not_found' };
     }
@@ -192,7 +109,7 @@ export function acceptDuelOp(
       return { ok: false, reason: 'already_resolved' };
     }
     if (duel.expiresAt <= nowMs) {
-      if (transitionDuelStatus(deps, state, duel.id, 'expired', 'pending')) {
+      if (transitionDuelStatus(deps, duel.id, 'expired', 'pending')) {
         deps.profileRepo.addCoins(duel.guildId, duel.challengerId, duel.bet);
       }
       return { ok: false, reason: 'expired' };
@@ -214,7 +131,7 @@ export function acceptDuelOp(
       return { ok: false, reason: 'opponent_insufficient_funds' };
     }
 
-    if (!transitionDuelStatus(deps, state, duel.id, 'completed', 'pending')) {
+    if (!transitionDuelStatus(deps, duel.id, 'completed', 'pending')) {
       return { ok: false, reason: 'already_resolved' };
     }
 
@@ -301,13 +218,12 @@ export function acceptDuelOp(
 
 export function declineDuelOp(
   deps: MultiplayerDeps,
-  state: DiceDuelState,
   duelId: string,
   actorId: string,
   nowMs = Date.now(),
 ): DeclineDuelResult {
   return deps.db.transaction((): DeclineDuelResult => {
-    const duel = loadDuelRaw(deps, state, duelId);
+    const duel = loadDuelRaw(deps, duelId);
     if (!duel) {
       return { ok: false, reason: 'not_found' };
     }
@@ -318,7 +234,7 @@ export function declineDuelOp(
       return { ok: false, reason: 'already_resolved' };
     }
     if (duel.expiresAt <= nowMs) {
-      if (transitionDuelStatus(deps, state, duel.id, 'expired', 'pending')) {
+      if (transitionDuelStatus(deps, duel.id, 'expired', 'pending')) {
         deps.profileRepo.addCoins(duel.guildId, duel.challengerId, duel.bet);
       }
       return { ok: false, reason: 'expired' };
@@ -327,7 +243,7 @@ export function declineDuelOp(
       return { ok: false, reason: 'not_participant' };
     }
 
-    if (!transitionDuelStatus(deps, state, duel.id, 'declined', 'pending')) {
+    if (!transitionDuelStatus(deps, duel.id, 'declined', 'pending')) {
       return { ok: false, reason: 'already_resolved' };
     }
     deps.profileRepo.addCoins(duel.guildId, duel.challengerId, duel.bet);
@@ -338,16 +254,15 @@ export function declineDuelOp(
 
 export function expireDuelIfDueOp(
   deps: MultiplayerDeps,
-  state: DiceDuelState,
   duelId: string,
   nowMs = Date.now(),
 ): DuelChallenge | null {
   return deps.db.transaction((): DuelChallenge | null => {
-    const duel = loadDuelRaw(deps, state, duelId);
+    const duel = loadDuelRaw(deps, duelId);
     if (!duel || duel.status !== 'pending' || duel.expiresAt > nowMs) {
       return null;
     }
-    if (!transitionDuelStatus(deps, state, duel.id, 'expired', 'pending')) {
+    if (!transitionDuelStatus(deps, duel.id, 'expired', 'pending')) {
       return null;
     }
     deps.profileRepo.addCoins(duel.guildId, duel.challengerId, duel.bet);
@@ -357,42 +272,30 @@ export function expireDuelIfDueOp(
 
 export function expireDueDuelsOp(
   deps: MultiplayerDeps,
-  state: DiceDuelState,
   nowMs = Date.now(),
 ): DuelChallenge[] {
   const expired: DuelChallenge[] = [];
-  if (deps.duelRepo) {
-    const due = deps.duelRepo.listDuePending(nowMs);
-    for (const item of due) {
-      const res = expireDuelIfDueOp(deps, state, item.id, nowMs);
-      if (res) expired.push(res);
-    }
-    return expired;
-  }
-
-  for (const duel of state.duels.values()) {
-    if (duel.status === 'pending' && duel.expiresAt <= nowMs) {
-      const res = expireDuelIfDueOp(deps, state, duel.id, nowMs);
-      if (res) expired.push(res);
-    }
+  const due = deps.duelRepo.listDuePending(nowMs);
+  for (const item of due) {
+    const res = expireDuelIfDueOp(deps, item.id, nowMs);
+    if (res) expired.push(res);
   }
   return expired;
 }
 
 export function getDuelOp(
   deps: MultiplayerDeps,
-  state: DiceDuelState,
   duelId: string,
   nowMs = Date.now(),
 ): DuelChallenge | null {
-  const duel = loadDuelRaw(deps, state, duelId);
+  const duel = loadDuelRaw(deps, duelId);
   if (!duel) {
     return null;
   }
   if (duel.status === 'pending' && duel.expiresAt <= nowMs) {
-    const expired = expireDuelIfDueOp(deps, state, duel.id, nowMs);
+    const expired = expireDuelIfDueOp(deps, duel.id, nowMs);
     if (expired) return expired;
   }
-  const latest = loadDuelRaw(deps, state, duelId);
+  const latest = loadDuelRaw(deps, duelId);
   return latest ? { ...latest } : null;
 }

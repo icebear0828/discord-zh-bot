@@ -6,8 +6,10 @@ import { join } from 'node:path';
 import {
   DEFAULT_NAI_NEGATIVE_PROMPT,
   DEFAULT_NAI_POSITIVE_PROMPT,
+  LEGACY_DEFAULT_NAI_NEGATIVE_PROMPT,
 } from '../../src/config/defaults.js';
 import { createDatabase } from '../../src/db/database.js';
+import { LATEST_SCHEMA_VERSION, runMigrations } from '../../src/db/migrations.js';
 import { initSchema } from '../../src/db/schema.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import { GiveawayRepo } from '../../src/db/repositories/giveawayRepo.js';
@@ -26,8 +28,10 @@ describe('database schema', () => {
 
       const journalMode = db.pragma('journal_mode', { simple: true });
       const fk = db.pragma('foreign_keys', { simple: true });
+      const userVersion = db.pragma('user_version', { simple: true });
       expect(String(journalMode).toLowerCase()).toBe('wal');
       expect(fk).toBe(1);
+      expect(userVersion).toBe(LATEST_SCHEMA_VERSION);
 
       const tables = db
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
@@ -176,8 +180,10 @@ describe('database schema', () => {
     `);
 
     initSchema(db);
+    runMigrations(db);
     // Idempotent second call should also succeed
     initSchema(db);
+    runMigrations(db);
 
     const cols = db.pragma('table_info(member_profiles)') as Array<{ name: string }>;
     const colNames = cols.map((c) => c.name);
@@ -258,7 +264,9 @@ describe('database schema', () => {
     `);
 
     initSchema(db);
+    runMigrations(db);
     initSchema(db);
+    runMigrations(db);
 
     const cols = db.pragma('table_info(guild_configs)') as Array<{ name: string }>;
     const colNames = cols.map((c) => c.name);
@@ -471,6 +479,7 @@ describe('database schema', () => {
         PRIMARY KEY (guild_id, user_id)
       );
     `);
+    runMigrations(legacyImgDb);
     const migratedRepo = new ImageRepo(legacyImgDb);
     const migratedCols = (
       legacyImgDb.pragma('table_info(image_user_prefs)') as Array<{ name: string }>
@@ -548,7 +557,9 @@ describe('database schema', () => {
     `);
 
     initSchema(db);
+    runMigrations(db);
     initSchema(db);
+    runMigrations(db);
 
     const shopCols = (db.pragma('table_info(shop_items)') as Array<{ name: string }>).map(
       (c) => c.name,
@@ -721,7 +732,9 @@ describe('database schema', () => {
 
     // Must succeed twice idempotently without losing legacy rows
     initSchema(db);
+    runMigrations(db);
     initSchema(db);
+    runMigrations(db);
 
     const getColNames = (table: string): string[] =>
       (db.pragma(`table_info(${table})`) as Array<{ name: string }>).map((c) => c.name);
@@ -829,7 +842,9 @@ describe('database schema', () => {
     `);
 
     initRpgSchema(db);
+    runMigrations(db);
     initRpgSchema(db);
+    runMigrations(db);
 
     const rpgRepo = new RpgRepo(db);
     const char = rpgRepo.getCharacter('g1', 'legacy-hero');
@@ -852,8 +867,8 @@ describe('database schema', () => {
       elixirBuysToday: 0,
       trialPillsStaged: 0,
       trialUseGuard: false,
-      arcaneDust: 0,
-      dustBackfilled: false,
+      arcaneDust: 156,
+      dustBackfilled: true,
       abyssClearedTier: 0,
       arenaRating: 1000,
       arenaFightsToday: 0,
@@ -921,7 +936,9 @@ describe('database schema', () => {
     `);
 
     initSchema(db);
+    runMigrations(db);
     initSchema(db);
+    runMigrations(db);
 
     const tables = db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'rpg_runs'")
@@ -932,5 +949,129 @@ describe('database schema', () => {
     expect(rows).toEqual([{ guild_id: 'g-legacy' }]);
 
     db.close();
+  });
+
+  it('upgrades a user_version=0 legacy SQLite file on createDatabase and preserves intentional small admin economy afterwards', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'zhbot-legacy-file-'));
+    const dbFile = join(dir, 'legacy.db');
+    try {
+      const legacyDb = new Database(dbFile);
+      legacyDb.exec(`
+        CREATE TABLE guild_configs (
+          guild_id TEXT PRIMARY KEY,
+          modules_json TEXT NOT NULL,
+          admin_role_ids_json TEXT NOT NULL,
+          leveling_config_json TEXT NOT NULL,
+          economy_config_json TEXT NOT NULL,
+          welcome_config_json TEXT NOT NULL,
+          ticket_config_json TEXT NOT NULL,
+          ai_config_json TEXT NOT NULL DEFAULT '{}',
+          image_config_json TEXT NOT NULL DEFAULT '{}',
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE rpg_characters (
+          guild_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          class_key TEXT NOT NULL CHECK (class_key IN ('warrior', 'mage', 'ranger', 'paladin')),
+          class_selected INTEGER NOT NULL DEFAULT 0,
+          level INTEGER NOT NULL DEFAULT 1,
+          xp INTEGER NOT NULL DEFAULT 0,
+          stamina INTEGER NOT NULL DEFAULT 5,
+          last_stamina_date TEXT,
+          stamina_buys_today INTEGER NOT NULL DEFAULT 0,
+          max_chapter_cleared INTEGER NOT NULL DEFAULT 0,
+          total_clears INTEGER NOT NULL DEFAULT 0,
+          total_boss_kills INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (guild_id, user_id)
+        );
+        CREATE TABLE rpg_items (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          guild_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          slot TEXT NOT NULL CHECK (slot IN ('weapon', 'armor', 'accessory')),
+          rarity TEXT NOT NULL CHECK (rarity IN ('common', 'uncommon', 'rare', 'epic', 'legendary')),
+          base_hp INTEGER NOT NULL DEFAULT 0,
+          base_atk INTEGER NOT NULL DEFAULT 0,
+          base_def INTEGER NOT NULL DEFAULT 0,
+          base_crit_bp INTEGER NOT NULL DEFAULT 0,
+          enhance_level INTEGER NOT NULL DEFAULT 0,
+          equipped INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL
+        );
+      `);
+      legacyDb
+        .prepare(
+          `INSERT INTO guild_configs (
+            guild_id, modules_json, admin_role_ids_json, leveling_config_json,
+            economy_config_json, welcome_config_json, ticket_config_json,
+            ai_config_json, image_config_json, updated_at
+          ) VALUES (?, '{}', '[]', '{}', ?, '{}', '{}', '{}', ?, 1000)`,
+        )
+        .run(
+          'g_old',
+          JSON.stringify({ dailyBase: 200, workMin: 80, workMax: 220, bankInterestMax: 500 }),
+          JSON.stringify({ defaultNegativePrompt: LEGACY_DEFAULT_NAI_NEGATIVE_PROMPT }),
+        );
+      legacyDb
+        .prepare(
+          `INSERT INTO rpg_characters (
+            guild_id, user_id, class_key, class_selected, level, xp, stamina,
+            last_stamina_date, stamina_buys_today, max_chapter_cleared, total_clears, total_boss_kills, updated_at
+          ) VALUES ('g_old', 'u_old', 'warrior', 1, 10, 0, 5, NULL, 0, 2, 5, 5, 1000)`,
+        )
+        .run();
+      legacyDb
+        .prepare(
+          `INSERT INTO rpg_items (
+            guild_id, user_id, name, slot, rarity, base_hp, base_atk, base_def, base_crit_bp, enhance_level, equipped, created_at
+          ) VALUES ('g_old', 'u_old', '古剑', 'weapon', 'legendary', 100, 120, 10, 500, 0, 1, 1000)`,
+        )
+        .run();
+      expect(legacyDb.pragma('user_version', { simple: true })).toBe(0);
+      legacyDb.close();
+
+      // Opening with createDatabase runs v1 migrations and advances user_version to 1
+      const upgradedDb = createDatabase(dbFile);
+      expect(upgradedDb.pragma('user_version', { simple: true })).toBe(LATEST_SCHEMA_VERSION);
+
+      const guildRepo = new GuildConfigRepo(upgradedDb);
+      const upgradedCfg = guildRepo.getOrCreate('g_old');
+      expect(upgradedCfg.economy.dailyBase).toBe(5000);
+      expect(upgradedCfg.economy.workMax).toBe(5000);
+      expect(upgradedCfg.imageGen.defaultNegativePrompt).toBe(DEFAULT_NAI_NEGATIVE_PROMPT);
+
+      const rpgRepo = new RpgRepo(upgradedDb);
+      const hero = rpgRepo.getCharacter('g_old', 'u_old');
+      expect(hero?.arcaneDust).toBe(80);
+      expect(hero?.dustBackfilled).toBe(true);
+      const items = rpgRepo.listItems('g_old', 'u_old');
+      expect(items[0]?.affixesAwakened).toBe(true);
+      expect(items[0]?.affixes).toHaveLength(3);
+      expect(items[0]?.legendaryEffect).not.toBeNull();
+
+      // Intentional small admin economy settings survive getOrCreate() and DB reopen!
+      guildRepo.updateEconomy('g_old', {
+        ...upgradedCfg.economy,
+        dailyBase: 200,
+        workMax: 300,
+      });
+      expect(guildRepo.getOrCreate('g_old').economy).toMatchObject({
+        dailyBase: 200,
+        workMax: 300,
+      });
+      upgradedDb.close();
+
+      const reopenedDb = createDatabase(dbFile);
+      const reopenedRepo = new GuildConfigRepo(reopenedDb);
+      expect(reopenedRepo.getOrCreate('g_old').economy).toMatchObject({
+        dailyBase: 200,
+        workMax: 300,
+      });
+      reopenedDb.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

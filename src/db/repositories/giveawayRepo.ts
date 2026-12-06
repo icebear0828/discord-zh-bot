@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { parseStringArray } from '../jsonHelpers.js';
 
 export interface GiveawayRecord {
   id: number;
@@ -32,14 +33,6 @@ interface GiveawayRow {
   created_at: number;
 }
 
-function parseWinners(raw: string): string[] {
-  const parsed: unknown = JSON.parse(raw);
-  if (!Array.isArray(parsed)) {
-    return [];
-  }
-  return parsed.filter((x): x is string => typeof x === 'string');
-}
-
 function mapGiveaway(row: GiveawayRow): GiveawayRecord {
   return {
     id: row.id,
@@ -53,7 +46,7 @@ function mapGiveaway(row: GiveawayRow): GiveawayRecord {
     requiredRoleId: row.required_role_id,
     endsAt: row.ends_at,
     ended: row.ended === 1,
-    winners: parseWinners(row.winners_json),
+    winners: parseStringArray(row.winners_json),
     createdAt: row.created_at,
   };
 }

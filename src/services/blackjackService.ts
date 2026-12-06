@@ -104,52 +104,23 @@ export function formatHand(hand: readonly Card[]): string {
 }
 
 export class BlackjackManager {
-  private readonly games = new Map<string, BlackjackGame>();
-  private readonly blackjackRepo?: BlackjackRepo;
-  private readonly creditLoanService?: CreditLoanService;
-
   constructor(
     private readonly db: Database.Database,
     private readonly profileRepo: ProfileRepo,
-    blackjackRepoOrCreditLoan?: BlackjackRepo | CreditLoanService,
-    creditLoanService?: CreditLoanService,
-  ) {
-    if (blackjackRepoOrCreditLoan) {
-      if ('isDeadbeatBlocked' in blackjackRepoOrCreditLoan) {
-        this.creditLoanService = blackjackRepoOrCreditLoan;
-      } else {
-        this.blackjackRepo = blackjackRepoOrCreditLoan;
-        this.creditLoanService = creditLoanService;
-      }
-    } else {
-      this.creditLoanService = creditLoanService;
-    }
-  }
-
-  private key(guildId: string, userId: string): string {
-    return `${guildId}:${userId}`;
-  }
+    private readonly blackjackRepo: BlackjackRepo,
+    private readonly creditLoanService?: CreditLoanService,
+  ) {}
 
   private loadRawGame(guildId: string, userId: string): BlackjackGame | null {
-    if (this.blackjackRepo) {
-      return this.blackjackRepo.get(guildId, userId);
-    }
-    return this.games.get(this.key(guildId, userId)) ?? null;
+    return this.blackjackRepo.get(guildId, userId);
   }
 
   private persistGame(game: BlackjackGame): void {
-    const k = this.key(game.guildId, game.userId);
-    this.games.set(k, game);
-    this.blackjackRepo?.upsert(game);
+    this.blackjackRepo.upsert(game);
   }
 
   private removeGame(guildId: string, userId: string): boolean {
-    const k = this.key(guildId, userId);
-    const removedMem = this.games.delete(k);
-    if (this.blackjackRepo) {
-      return this.blackjackRepo.delete(guildId, userId);
-    }
-    return removedMem;
+    return this.blackjackRepo.delete(guildId, userId);
   }
 
   private expireSingleIfDue(
@@ -198,9 +169,7 @@ export class BlackjackManager {
 
   expireDueGames(nowMs = Date.now()): ExpiredBlackjackResult[] {
     return this.db.transaction((): ExpiredBlackjackResult[] => {
-      const dueGames: BlackjackGame[] = this.blackjackRepo
-        ? this.blackjackRepo.listExpired(nowMs)
-        : [...this.games.values()].filter((g) => g.expiresAt <= nowMs);
+      const dueGames = this.blackjackRepo.listExpired(nowMs);
 
       const results: ExpiredBlackjackResult[] = [];
       for (const game of dueGames) {

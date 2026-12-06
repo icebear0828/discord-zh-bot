@@ -137,52 +137,6 @@ CREATE INDEX IF NOT EXISTS idx_rpg_raids_guild_leader_status
   ON rpg_raids (guild_id, leader_id, status);
 `;
 
-function ensureRpgColumn(
-  db: Database.Database,
-  table: string,
-  column: string,
-  definition: string,
-): void {
-  const cols = db.pragma(`table_info(${table})`) as Array<{ name: string }>;
-  if (!cols.some((col) => col.name === column)) {
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
-  }
-}
-
 export function initRpgSchema(db: Database.Database): void {
   db.exec(RPG_SCHEMA_SQL);
-
-  ensureRpgColumn(db, 'rpg_characters', 'last_idle_claim_at', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_characters', 'injured_until', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_characters', 'breakthrough_pity', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_characters', 'total_breakthroughs', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_characters', 'promo_pills', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_characters', 'guard_elixirs', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_characters', 'pill_buys_today', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_characters', 'elixir_buys_today', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_characters', 'trial_pills_staged', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_characters', 'trial_use_guard', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_characters', 'arcane_dust', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_characters', 'dust_backfilled', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_characters', 'abyss_cleared_tier', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_characters', 'arena_rating', 'INTEGER NOT NULL DEFAULT 1000');
-  ensureRpgColumn(db, 'rpg_characters', 'arena_fights_today', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_characters', 'arena_reward_date', 'TEXT');
-  ensureRpgColumn(db, 'rpg_characters', 'coop_tickets_today', 'INTEGER NOT NULL DEFAULT 0');
-
-  ensureRpgColumn(db, 'rpg_items', 'affixes_json', "TEXT NOT NULL DEFAULT '[]'");
-  ensureRpgColumn(db, 'rpg_items', 'legendary_effect', 'TEXT');
-  ensureRpgColumn(db, 'rpg_items', 'locked', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_items', 'affixes_awakened', 'INTEGER NOT NULL DEFAULT 0');
-
-  ensureRpgColumn(db, 'rpg_raids', 'boss_max_hp', 'INTEGER NOT NULL DEFAULT 0');
-  ensureRpgColumn(db, 'rpg_raids', 'boss_remaining_hp', 'INTEGER NOT NULL DEFAULT 0');
-
-  db.exec(`
-    CREATE INDEX IF NOT EXISTS idx_rpg_characters_realm_lb
-      ON rpg_characters (guild_id, level DESC, xp DESC, total_breakthroughs DESC, total_boss_kills DESC);
-
-    CREATE INDEX IF NOT EXISTS idx_rpg_characters_arena_lb
-      ON rpg_characters (guild_id, class_selected, arena_rating DESC, level DESC, total_boss_kills DESC);
-  `);
 }

@@ -100,4 +100,9 @@ export class TicketRepo {
       .run(closedAt, closedBy, channelId);
     return this.getByChannel(channelId);
   }
+
+  deleteByChannel(channelId: string): boolean {
+    const res = this.db.prepare('DELETE FROM tickets WHERE channel_id = ?').run(channelId);
+    return res.changes > 0;
+  }
 }

@@ -5,6 +5,7 @@ import {
   DEFAULT_AI_CONFIG,
 } from '../../src/config/defaults.js';
 import { createDatabase } from '../../src/db/database.js';
+import { runMigrations } from '../../src/db/migrations.js';
 import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import {
@@ -1648,6 +1649,8 @@ describe('aiService helpers & AiMemoryRepo', () => {
         JSON.stringify(parsedOld),
         'g_fb_legacy',
       );
+      db.pragma('user_version = 0');
+      runMigrations(db);
       const migrated = guildConfigRepo.getOrCreate('g_fb_legacy');
       expect(migrated.ai.fallbackModel).toBeNull();
       expect(migrated.ai.maxTokens).toBe(4096);

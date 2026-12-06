@@ -125,11 +125,7 @@ export class TicketService {
     const run = (): void => {
       this.releaseReservation(guildId, creatorId, reservationId);
       if (!channelId) return;
-      if (activeDb) {
-        activeDb.prepare('DELETE FROM tickets WHERE channel_id = ?').run(channelId);
-      } else {
-        this.ticketRepo.close(channelId, 'system:rollback', Date.now());
-      }
+      this.ticketRepo.deleteByChannel(channelId);
     };
 
     if (activeDb) {

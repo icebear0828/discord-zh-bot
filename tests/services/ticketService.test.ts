@@ -101,6 +101,25 @@ describe('ticketService', () => {
     svc.rollbackTicket('g1', 'u1', 'ch-2', r2.reservationId);
     expect(svc.canOpenTicket('g1', 'u1').openCount).toBe(0);
     expect(svc.getByChannel('ch-2')).toBeNull();
+    expect(ticketRepo.deleteByChannel('ch-2')).toBe(false);
+
+    // TicketService without an injected db instance still deletes rolled-back tickets via TicketRepo.deleteByChannel
+    const svcNoDb = new TicketService(configRepo, ticketRepo);
+    const r4 = svcNoDb.reserveTicketSlot('g1', 'u2');
+    expect(r4.ok).toBe(true);
+    if (!r4.ok) throw new Error('expected r4 ok');
+    svcNoDb.finalizeReservedTicket({
+      guildId: 'g1',
+      channelId: 'ch-rollback-nodb',
+      creatorId: 'u2',
+      subject: '无DB句柄回滚测试',
+      ticketNumber: r4.ticketNumber,
+      reservationId: r4.reservationId,
+    });
+    expect(svcNoDb.getByChannel('ch-rollback-nodb')?.status).toBe('open');
+    svcNoDb.rollbackTicket('g1', 'u2', 'ch-rollback-nodb', r4.reservationId);
+    expect(svcNoDb.getByChannel('ch-rollback-nodb')).toBeNull();
+    expect(svcNoDb.canOpenTicket('g1', 'u2').openCount).toBe(0);
 
     db.close();
   });
