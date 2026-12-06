@@ -28,8 +28,15 @@ import {
   V5_WATERCOLOR_UC,
   type AiOcProfile,
   type OcOutfitPreset,
+  type OcPosePreset,
   type SelfieSkillSpec,
 } from '../../src/services/aiOcSelfie.js';
+import {
+  FALLBACK_OC_POSES,
+  loadOcPosesFromDisk,
+} from '../../src/services/ocPoseCatalog.js';
+
+const HAS_EXTERNAL_POSES_FILE = fs.existsSync(path.resolve('./data/ai-packs/oc-poses.json'));
 import { inferDuoCouplingPosition } from '../../src/services/ai/selfie/selfieBodyFocus.js';
 import { AiPackStore } from '../../src/services/aiPackStore.js';
 import { AiService, cleanAiOutput } from '../../src/services/aiService.js';
@@ -171,6 +178,118 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     expect(customResolved.appearance).not.toMatch(/\b1girl\b/i);
     expect(customResolved.costumeUpper).toBe('black turtleneck collar,');
     expect(customResolved.costumeFull).toBe('black turtleneck collar,');
+  });
+
+  it('loads external oc-poses.json via loadOcPosesFromDisk with mtime hot-reload, malformed-entry filtering, fallback, and AiOcPresetStore sibling merge', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-poses-reload-'));
+    tempDirs.push(tmpDir);
+    const posesFile = path.join(tmpDir, 'oc-poses.json');
+    const presetsFile = path.join(tmpDir, 'oc-presets.json');
+
+    // 1. Missing file falls back cleanly to FALLBACK_OC_POSES
+    expect(loadOcPosesFromDisk(posesFile)).toBe(FALLBACK_OC_POSES);
+
+    // 2. Empty poses array or invalid JSON also falls back to FALLBACK_OC_POSES
+    fs.writeFileSync(posesFile, JSON.stringify({ version: '1.0.0', poses: [] }), 'utf8');
+    expect(loadOcPosesFromDisk(posesFile)).toBe(FALLBACK_OC_POSES);
+    fs.writeFileSync(posesFile, '{not valid json', 'utf8');
+    expect(loadOcPosesFromDisk(posesFile)).toBe(FALLBACK_OC_POSES);
+
+    // 3. Valid wrapped `{ version, poses }` skips malformed items and loads valid entries
+    const poseA: OcPosePreset = {
+      id: 'disk_pose_a',
+      name: '磁盘动作A',
+      cluster: 'stand_casual',
+      tier: 'sfw',
+      framing: 'full',
+      defaultAngle: 'front',
+      keywordsZh: ['磁盘动作'],
+      actionTags: 'standing relaxed, gentle smile, looking at viewer',
+      sentence: 'The girl stands relaxed with a gentle smile,',
+    };
+    const poseB: OcPosePreset = {
+      id: 'disk_pose_b',
+      name: '磁盘动作B',
+      cluster: 'cute_heart',
+      tier: 'sfw',
+      framing: 'upper',
+      defaultAngle: 'three_quarter',
+      keywordsZh: ['磁盘比心'],
+      actionTags: 'heart hands, bright wink, looking at viewer',
+      sentence: 'The girl makes a bright heart gesture with both hands,',
+    };
+    fs.writeFileSync(
+      posesFile,
+      JSON.stringify({
+        version: '1.0.0',
+        poses: [
+          poseA,
+          { id: 'bad_missing_sentence', actionTags: 'smile' },
+          { id: 'bad_tier', tier: 'invalid_tier', cluster: 'stand_casual', framing: 'upper', defaultAngle: 'front', actionTags: 'a', sentence: 'b,' },
+        ],
+      }),
+      'utf8',
+    );
+    const loadedV1 = loadOcPosesFromDisk(posesFile);
+    expect(loadedV1).toHaveLength(1);
+    expect(loadedV1[0]?.id).toBe('disk_pose_a');
+
+    // 4. Raw array format + mtime hot-reload picks up added pose immediately
+    const futureSec = Math.floor(Date.now() / 1000) + 10;
+    fs.writeFileSync(posesFile, JSON.stringify([poseA, poseB]), 'utf8');
+    fs.utimesSync(posesFile, futureSec, futureSec);
+    const loadedV2 = loadOcPosesFromDisk(posesFile);
+    expect(loadedV2.map((p) => p.id)).toEqual(['disk_pose_a', 'disk_pose_b']);
+
+    // 5. AiOcPresetStore merges sibling oc-poses.json with oc-presets.json `poses` overrides by id & hot-reloads sibling changes
+    fs.writeFileSync(
+      presetsFile,
+      JSON.stringify({
+        schemaVersion: 2,
+        profiles: [SAMPLE_OC_ALPHA],
+        poses: [
+          { ...poseA, actionTags: 'overridden pose a tags, warm smile' },
+          {
+            id: 'pack_extra_pose',
+            name: '扩展动作',
+            cluster: 'cute_peace',
+            tier: 'sfw',
+            framing: 'upper',
+            defaultAngle: 'front',
+            keywordsZh: ['扩展动作'],
+            actionTags: 'peace sign, cheerful grin',
+            sentence: 'The girl flashes a cheerful peace sign,',
+          },
+        ],
+      }),
+      'utf8',
+    );
+    const store = new AiOcPresetStore(presetsFile);
+    const merged1 = store.listPoses();
+    expect(merged1.map((p) => p.id)).toEqual(['disk_pose_a', 'disk_pose_b', 'pack_extra_pose']);
+    expect(merged1.find((p) => p.id === 'disk_pose_a')?.actionTags).toContain('overridden pose a tags');
+
+    // Updating ONLY sibling oc-poses.json triggers AiOcPresetStore reload without touching oc-presets.json
+    const poseC: OcPosePreset = {
+      id: 'disk_pose_c',
+      name: '磁盘动作C',
+      cluster: 'sit_relaxed',
+      tier: 'sfw',
+      framing: 'full',
+      defaultAngle: 'front',
+      keywordsZh: ['磁盘坐姿'],
+      actionTags: 'sitting calmly, warm smile',
+      sentence: 'The girl sits calmly with a warm smile,',
+    };
+    fs.writeFileSync(posesFile, JSON.stringify({ version: '1.1.0', poses: [poseA, poseB, poseC] }), 'utf8');
+    fs.utimesSync(posesFile, futureSec + 5, futureSec + 5);
+    const merged2 = store.listPoses();
+    expect(merged2.map((p) => p.id)).toEqual([
+      'disk_pose_a',
+      'disk_pose_b',
+      'disk_pose_c',
+      'pack_extra_pose',
+    ]);
   });
 
   it('strips hallucinated [SELFIE: {...}] and [OC_IMAGE: ...] tags cleanly including multiline JSON and nested brackets', () => {
@@ -588,9 +707,9 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     ctx.db.close();
   });
 
-  it('provides full 288-pose catalog across 4 safety tiers, 5 camera angles, Chinese keyword hits, and anti-repeat rotation', () => {
+  it('provides pose catalog across 5 safety tiers, 5 camera angles, Chinese keyword hits, and anti-repeat rotation', () => {
     const poses = listBuiltinOcPoses();
-    expect(poses.length).toBeGreaterThanOrEqual(288);
+    expect(poses.length).toBeGreaterThanOrEqual(12);
 
     const tiers = new Set(poses.map((p) => p.tier));
     expect(tiers.has('sfw')).toBe(true);
@@ -599,10 +718,13 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     expect(tiers.has('duo_hug')).toBe(true);
     expect(tiers.has('duo_nsfw')).toBe(true);
 
-    const duoCount = poses.filter((p) => p.tier === 'duo_hug' || p.tier === 'duo_nsfw').length;
-    expect(duoCount).toBeGreaterThanOrEqual(75);
-    const sfwCount = poses.filter((p) => p.tier === 'sfw').length;
-    expect(sfwCount).toBeGreaterThanOrEqual(98);
+    if (HAS_EXTERNAL_POSES_FILE) {
+      expect(poses.length).toBeGreaterThanOrEqual(288);
+      const duoCount = poses.filter((p) => p.tier === 'duo_hug' || p.tier === 'duo_nsfw').length;
+      expect(duoCount).toBeGreaterThanOrEqual(75);
+      const sfwCount = poses.filter((p) => p.tier === 'sfw').length;
+      expect(sfwCount).toBeGreaterThanOrEqual(98);
+    }
 
     // Every pose must have clean non-empty actionTags and sentence
     for (const p of poses) {
@@ -1059,10 +1181,12 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     const yogaIds = Array.from({ length: 15 }, (_, idx) =>
       `full_sexy_p${String(66 + idx).padStart(3, '0')}`,
     );
-    for (const id of yogaIds) {
-      const found = poses.find((p) => p.id === id);
-      expect(found, `missing pose ${id}`).toBeDefined();
-      expect(found?.tier, `pose ${id} should be spicy`).toBe('spicy');
+    if (HAS_EXTERNAL_POSES_FILE) {
+      for (const id of yogaIds) {
+        const found = poses.find((p) => p.id === id);
+        expect(found, `missing pose ${id}`).toBeDefined();
+        expect(found?.tier, `pose ${id} should be spicy`).toBe('spicy');
+      }
     }
 
     // Rolling 25 consecutive nsfw_open / default NSFW full-body shots never picks yoga poses p066..p080
@@ -1129,21 +1253,23 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     expect(statusPrompt).not.toContain('无遮挡褪衣');
     expect(statusPrompt).not.toContain('遮胸内衣');
 
-    // 2. Chest-shielding/covering poses are reclassified to 'spicy' so 'nsfw' tier stays unobstructed
-    const poses = listBuiltinOcPoses();
-    const chestCoveringIds = [
-      'upper_p052',
-      'upper_p053',
-      'upper_p054',
-      'upper_p061',
-      'upper_p073',
-      'upper_p078',
-      'full_sexy_p062',
-    ];
-    for (const id of chestCoveringIds) {
-      const found = poses.find((p) => p.id === id);
-      expect(found, `missing pose ${id}`).toBeDefined();
-      expect(found?.tier, `pose ${id} should be spicy`).toBe('spicy');
+    // 2. Chest-shielding/covering poses are reclassified to 'spicy' when full external catalog is present
+    if (HAS_EXTERNAL_POSES_FILE) {
+      const poses = listBuiltinOcPoses();
+      const chestCoveringIds = [
+        'upper_p052',
+        'upper_p053',
+        'upper_p054',
+        'upper_p061',
+        'upper_p073',
+        'upper_p078',
+        'full_sexy_p062',
+      ];
+      for (const id of chestCoveringIds) {
+        const found = poses.find((p) => p.id === id);
+        expect(found, `missing pose ${id}`).toBeDefined();
+        expect(found?.tier, `pose ${id} should be spicy`).toBe('spicy');
+      }
     }
 
     // 3. Custom OC WITHOUT costumeNsfw still undresses via DEFAULT_COSTUME_NSFW + anti-garment negative weights,
@@ -1199,10 +1325,37 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
   });
 
   it('upgrades framing to full (2:3) whenever full-body catalog poses match by ID, keyword, duo, or NSFW rotation without cropping legs', () => {
+    const fullUpgradeTestPoses: readonly OcPosePreset[] = [
+      ...FALLBACK_OC_POSES,
+      {
+        id: 'full_sexy_p018',
+        name: 'M字开腿卧姿',
+        cluster: 'nsfw_open',
+        tier: 'nsfw',
+        framing: 'full',
+        defaultAngle: 'front',
+        keywordsZh: ['M字开腿'],
+        actionTags: 'lying on back, m legs, legs apart, heavy blush, looking at viewer',
+        sentence: 'Lying back in an M-leg posture gazing toward the camera,',
+      },
+      {
+        id: 'full_sexy_p075',
+        name: '横叉一字马',
+        cluster: 'spicy_curve',
+        tier: 'spicy',
+        framing: 'full',
+        defaultAngle: 'front',
+        keywordsZh: ['横叉一字马', '一字马'],
+        actionTags: 'middle split, flexible posture, confident blush, looking at viewer',
+        sentence: 'Seated cleanly in a full middle split while smiling at the viewer,',
+      },
+    ];
+
     // 1. Omitted framing in spec preserves undefined spec.framing and upgrades to full (2:3) on full-body pose ID
     const omittedFramingSpec: SelfieSkillSpec = { pose: 'full_sexy_p018', nsfw: true };
     const mLegShot = compileOcSelfiePrompt({
       oc: SAMPLE_OC_ALPHA,
+      poses: fullUpgradeTestPoses,
       spec: omittedFramingSpec,
       userContent: '脱掉衣服来张M字开腿色图',
       allowNsfw: true,
@@ -1217,6 +1370,7 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     // 2. Even if LLM passed framing:'portrait' or 'upper', exact full-body pose IDs (including spicy p075 in NSFW mode) or Chinese keywords upgrade to full
     const splitShot = compileOcSelfiePrompt({
       oc: SAMPLE_OC_ALPHA,
+      poses: fullUpgradeTestPoses,
       spec: {
         framing: 'portrait',
         pose: 'full_sexy_p075',
@@ -1239,6 +1393,7 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     for (let i = 0; i < 12; i++) {
       const shot = compileOcSelfiePrompt({
         oc: SAMPLE_OC_ALPHA,
+        poses: fullUpgradeTestPoses,
         spec: { pose: 'nsfw_open', nsfw: true },
         userContent: '发张脱掉衣服的色图',
         allowNsfw: true,

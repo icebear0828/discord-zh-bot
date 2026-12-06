@@ -16,6 +16,7 @@ import { handleImageStringSelect } from '../../src/interactions/imageHandler.js'
 import type { ImageClient, ImageGenerateRequest } from '../../src/services/imageClient.js';
 import {
   applyNaiStylePresetToPrompt,
+  detectNaiSceneTraits,
   isValidNaiStylePresetId,
   NAI_STYLE_PRESET_CHOICES,
   resolveNaiStylePreset,
@@ -199,6 +200,32 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
       finalNegativePrompt: 'lowres',
     });
     expect(style08Night.prompt).not.toContain('dark room, night');
+  });
+
+  it('detects NAI scene lighting, environment, night vs bright daylight, and hardcore traits via detectNaiSceneTraits', () => {
+    const daylight = detectNaiSceneTraits('1girl, solo, sunlit cafe terrace, warm daylight');
+    expect(daylight.hasExplicitLight).toBe(true);
+    expect(daylight.hasExplicitScene).toBe(true);
+    expect(daylight.isBrightDaylight).toBe(true);
+    expect(daylight.isExplicitNight).toBe(false);
+    expect(daylight.hasExplicitNsfw).toBe(false);
+    expect(daylight.isHardcoreExplicit).toBe(false);
+
+    const nightSky = detectNaiSceneTraits('1girl, moonlight, starry sky, twilight balcony');
+    expect(nightSky.hasExplicitLight).toBe(true);
+    expect(nightSky.hasExplicitScene).toBe(true);
+    expect(nightSky.isExplicitNight).toBe(true);
+    expect(nightSky.isBrightDaylight).toBe(false);
+
+    const hardcore = detectNaiSceneTraits('nsfw, 1girl, 1boy, cowgirl, penetration, bedroom');
+    expect(hardcore.hasExplicitScene).toBe(true);
+    expect(hardcore.hasExplicitNsfw).toBe(true);
+    expect(hardcore.isHardcoreExplicit).toBe(true);
+
+    const neutral = detectNaiSceneTraits('1girl, solo, standing, smile');
+    expect(neutral.hasExplicitLight).toBe(false);
+    expect(neutral.hasExplicitScene).toBe(false);
+    expect(neutral.hasExplicitNsfw).toBe(false);
   });
 
   it('persists user style_preset in SQLite, wires img:pref_style workbench select within <=5 rows, and supports /draw style option override', async () => {

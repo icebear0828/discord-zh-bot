@@ -16,6 +16,54 @@ import {
 
 export { sanitizeStoredAiSelfieConfig };
 
+interface SanitizedCostumeFields {
+  bodyAnchors?: string;
+  costumeNsfw?: string;
+  costumePortrait: string;
+  costumeUpper: string;
+  costumeFull: string;
+  silhouetteGuard: string;
+}
+
+function sanitizeCostumeFields(
+  raw: Record<string, unknown>,
+  fallbackPortrait?: string,
+): SanitizedCostumeFields | null {
+  const rawPortrait = typeof raw['costumePortrait'] === 'string' ? raw['costumePortrait'] : '';
+  const rawUpper = typeof raw['costumeUpper'] === 'string' ? raw['costumeUpper'] : '';
+  const rawFull = typeof raw['costumeFull'] === 'string' ? raw['costumeFull'] : '';
+
+  const costumePortrait =
+    normalizeOcCostumeTier(rawPortrait.slice(0, 1500)) ||
+    normalizeOcCostumeTier(rawUpper.slice(0, 1800)) ||
+    normalizeOcCostumeTier(rawFull.slice(0, 2000)) ||
+    (fallbackPortrait ?? '');
+  if (!costumePortrait) return null;
+
+  const costumeUpper = normalizeOcCostumeTier(rawUpper.slice(0, 1800)) || costumePortrait;
+  const costumeFull = normalizeOcCostumeTier(rawFull.slice(0, 2000)) || costumeUpper;
+
+  const rawBodyAnchors = typeof raw['bodyAnchors'] === 'string' ? raw['bodyAnchors'].trim() : '';
+  const bodyAnchors = rawBodyAnchors
+    ? ensureTrailingComma(sanitizeTagSegment(rawBodyAnchors.slice(0, 800)))
+    : undefined;
+  const rawCostumeNsfw = typeof raw['costumeNsfw'] === 'string' ? raw['costumeNsfw'].trim() : '';
+  const costumeNsfw = rawCostumeNsfw
+    ? normalizeOcCostumeTier(rawCostumeNsfw.slice(0, 2000)) || undefined
+    : undefined;
+  const rawGuard = typeof raw['silhouetteGuard'] === 'string' ? raw['silhouetteGuard'].trim() : '';
+  const silhouetteGuard = rawGuard ? ensureTrailingComma(rawGuard.slice(0, 400)) : '';
+
+  return {
+    ...(bodyAnchors ? { bodyAnchors } : {}),
+    ...(costumeNsfw ? { costumeNsfw } : {}),
+    costumePortrait,
+    costumeUpper,
+    costumeFull,
+    silhouetteGuard,
+  };
+}
+
 export function sanitizeExternalOutfitPreset(raw: unknown): OcOutfitPreset | null {
   if (!isRecord(raw)) return null;
   const id = typeof raw['id'] === 'string' ? raw['id'].trim() : '';
@@ -29,18 +77,8 @@ export function sanitizeExternalOutfitPreset(raw: unknown): OcOutfitPreset | nul
     return null;
   }
 
-  const rawPortrait = typeof raw['costumePortrait'] === 'string' ? raw['costumePortrait'] : '';
-  const rawUpper = typeof raw['costumeUpper'] === 'string' ? raw['costumeUpper'] : '';
-  const rawFull = typeof raw['costumeFull'] === 'string' ? raw['costumeFull'] : '';
-
-  const costumePortrait =
-    normalizeOcCostumeTier(rawPortrait.slice(0, 1500)) ||
-    normalizeOcCostumeTier(rawUpper.slice(0, 1800)) ||
-    normalizeOcCostumeTier(rawFull.slice(0, 2000));
-  if (!costumePortrait) return null;
-
-  const costumeUpper = normalizeOcCostumeTier(rawUpper.slice(0, 1800)) || costumePortrait;
-  const costumeFull = normalizeOcCostumeTier(rawFull.slice(0, 2000)) || costumeUpper;
+  const costumeFields = sanitizeCostumeFields(raw);
+  if (!costumeFields) return null;
 
   const name =
     typeof raw['name'] === 'string' && raw['name'].trim()
@@ -57,16 +95,6 @@ export function sanitizeExternalOutfitPreset(raw: unknown): OcOutfitPreset | nul
   const hairAccessory = rawHair
     ? ensureTrailingComma(sanitizeTagSegment(rawHair.slice(0, 600)))
     : undefined;
-  const rawBodyAnchors = typeof raw['bodyAnchors'] === 'string' ? raw['bodyAnchors'].trim() : '';
-  const bodyAnchors = rawBodyAnchors
-    ? ensureTrailingComma(sanitizeTagSegment(rawBodyAnchors.slice(0, 800)))
-    : undefined;
-  const rawCostumeNsfw = typeof raw['costumeNsfw'] === 'string' ? raw['costumeNsfw'].trim() : '';
-  const costumeNsfw = rawCostumeNsfw
-    ? normalizeOcCostumeTier(rawCostumeNsfw.slice(0, 2000)) || undefined
-    : undefined;
-  const rawGuard = typeof raw['silhouetteGuard'] === 'string' ? raw['silhouetteGuard'].trim() : '';
-  const silhouetteGuard = rawGuard ? ensureTrailingComma(rawGuard.slice(0, 400)) : '';
   const themeHint =
     typeof raw['themeHint'] === 'string' && raw['themeHint'].trim()
       ? raw['themeHint'].trim().slice(0, 400)
@@ -85,12 +113,7 @@ export function sanitizeExternalOutfitPreset(raw: unknown): OcOutfitPreset | nul
     ootdEligible,
     ...(ootdPool ? { ootdPool } : {}),
     ...(hairAccessory ? { hairAccessory } : {}),
-    ...(bodyAnchors ? { bodyAnchors } : {}),
-    ...(costumeNsfw ? { costumeNsfw } : {}),
-    costumePortrait,
-    costumeUpper,
-    costumeFull,
-    silhouetteGuard,
+    ...costumeFields,
     ...(themeHint ? { themeHint } : {}),
     ...(keywordsZh && keywordsZh.length > 0 ? { keywordsZh } : {}),
   };
@@ -175,33 +198,13 @@ export function sanitizeExternalOcProfile(raw: unknown): AiOcProfile | null {
   const defaultHairAccessory = rawDefaultHair
     ? ensureTrailingComma(sanitizeTagSegment(rawDefaultHair.slice(0, 600)))
     : undefined;
-  const rawBodyAnchors = typeof raw['bodyAnchors'] === 'string' ? raw['bodyAnchors'].trim() : '';
-  const bodyAnchors = rawBodyAnchors
-    ? ensureTrailingComma(sanitizeTagSegment(rawBodyAnchors.slice(0, 800)))
-    : undefined;
-  const rawCostumeNsfw = typeof raw['costumeNsfw'] === 'string' ? raw['costumeNsfw'].trim() : '';
-  const costumeNsfw = rawCostumeNsfw
-    ? normalizeOcCostumeTier(rawCostumeNsfw.slice(0, 2000)) || undefined
-    : undefined;
   const appearance = rawAppearance
     ? normalizeOcAppearance(rawAppearance.slice(0, 1500))
     : normalizeOcAppearance(
         `${baseAppearance ?? ''} ${defaultHairAccessory ?? ''}`.trim().slice(0, 1500),
       );
 
-  const rawPortrait = typeof raw['costumePortrait'] === 'string' ? raw['costumePortrait'] : '';
-  const rawUpper = typeof raw['costumeUpper'] === 'string' ? raw['costumeUpper'] : '';
-  const rawFull = typeof raw['costumeFull'] === 'string' ? raw['costumeFull'] : '';
-
-  const costumePortrait =
-    normalizeOcCostumeTier(rawPortrait.slice(0, 1500)) ||
-    normalizeOcCostumeTier(rawUpper.slice(0, 1800)) ||
-    normalizeOcCostumeTier(rawFull.slice(0, 2000)) ||
-    DEFAULT_CUSTOM_OC_CONFIG.costumePortrait;
-  const costumeUpper = normalizeOcCostumeTier(rawUpper.slice(0, 1800)) || costumePortrait;
-  const costumeFull = normalizeOcCostumeTier(rawFull.slice(0, 2000)) || costumeUpper;
-  const rawGuard = typeof raw['silhouetteGuard'] === 'string' ? raw['silhouetteGuard'].trim() : '';
-  const silhouetteGuard = rawGuard ? ensureTrailingComma(rawGuard.slice(0, 400)) : '';
+  const costumeFields = sanitizeCostumeFields(raw, DEFAULT_CUSTOM_OC_CONFIG.costumePortrait)!;
 
   const name =
     typeof raw['name'] === 'string' && raw['name'].trim()
@@ -243,13 +246,8 @@ export function sanitizeExternalOcProfile(raw: unknown): AiOcProfile | null {
     ...(baseAppearanceZh ? { baseAppearanceZh } : {}),
     ...(baseAppearance ? { baseAppearance } : {}),
     ...(defaultHairAccessory ? { defaultHairAccessory } : {}),
-    ...(bodyAnchors ? { bodyAnchors } : {}),
-    ...(costumeNsfw ? { costumeNsfw } : {}),
     appearance,
-    costumePortrait,
-    costumeUpper,
-    costumeFull,
-    silhouetteGuard,
+    ...costumeFields,
     defaultThemeHint,
     ...(outfits.length > 0 ? { outfits } : {}),
   };

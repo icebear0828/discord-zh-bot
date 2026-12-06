@@ -3,13 +3,17 @@ import { BUILTIN_OC_POSES, type OcCameraAngle, type OcPosePreset } from '../../o
 import { createOtherBotTurnFilter, stripBotMention } from '../aiTextAndMentions.js';
 import { isSafetyRefusalReply } from '../aiSafetyAndTokens.js';
 import type { RawContextMessage } from '../aiTypes.js';
-import type {
-  AiOcProfile,
-  OcOutfitPreset,
-  OcSelfieFraming,
-  OcSelfieStyle,
-  SelfieSkillSpec,
-} from './selfieTypesAndDefaults.js';
+import { applyDeterministicBodyPartFocus } from './selfieBodyFocus.js';
+import {
+  BODY_PART_TRIGGER_NOUN_SOURCE,
+  EXPLICIT_LOWER_CLOSEUP_RE,
+  EXPLICIT_NON_FULL_FRAMING_RE,
+  FOOT_FOCUS_RE,
+  GARMENT_TRIGGER_NOUN_SOURCE,
+  RP_REFUSAL_CLAUSE_RE,
+  SELFIE_NEGATION_RE,
+  STYLE08_DEFAULT_R18_BEDROOM_SCENE,
+} from './selfieLexicon.js';
 import {
   findShotOutfitPreset,
   getOutfitOotdPool,
@@ -19,20 +23,15 @@ import {
   matchesOutfitKeywords,
   matchWardrobeOutfitByKeywords,
 } from './selfieOutfitsAndOotd.js';
-import {
-  applyDeterministicBodyPartFocus,
-  BODY_PART_TRIGGER_NOUN_SOURCE,
-  EXPLICIT_LOWER_CLOSEUP_RE,
-  FOOT_FOCUS_RE,
-} from './selfieBodyFocus.js';
 import { inferRoleplayAutoSceneTraits } from './selfieRoleplayAuto.js';
 import { hasExplicitDuoIntent, hasExplicitUserNsfwIntent } from './selfieTagParser.js';
-
-const GARMENT_TRIGGER_NOUN_SOURCE =
-  '(?:黑丝|白丝|肉丝|灰丝|网袜|渔网袜|丝袜|吊带袜|过膝袜|连裤袜|长筒袜|光脚|赤足|裸足|高跟鞋?|水手服|JK|jk|校服|学院制服|女仆装?|兔女郎|泳装|泳衣|比基尼|死库水|旗袍|护士服?|OL装?|职业装|包臀裙|体操服|运动服|瑜伽裤|巫女服?|修女服?|晚礼服|礼服裙|睡衣|睡裙|居家服|洋装|夏装|和服|振袖|毛衣|皮裙|百褶裙|吊带裙|衬衫|男友衬衫|猫娘装?|新衣服|别的衣服)';
-
-const SELFIE_NEGATION_RE =
-  /(?:不用|不要|不必|别|无需|甭|禁止|不准|不能|无法|没法)(?:拍照|拍了|再拍|发图|发照|发张|生图|出图|画|拍(?=$|[，。！!？?\s]))|口头说|文字说就行|(?:怎么|咋|如何|为什么|为啥)(?:才能|要|让|叫|不|没)?[\p{L}\p{N}]{0,8}(?:生图|发图|出图|拍照|发照|生成[\p{L}]{0,3}图)|(?:生|发|出|拍|生成)不了[\p{L}]{0,2}(?:图|照)/u;
+import type {
+  AiOcProfile,
+  OcOutfitPreset,
+  OcSelfieFraming,
+  OcSelfieStyle,
+  SelfieSkillSpec,
+} from './selfieTypesAndDefaults.js';
 
 const USER_SHARING_OWN_IMAGE_RE =
   /(?:我|刚)?(?:发|拍|截|传)了?一?[张套幅个点]?(?:图|截图|照片|图片)?给你(?:看|瞅|鉴|分析)|这[张幅个](?:图|截图|照片|图片)/u;
@@ -183,8 +182,6 @@ const RESET_TO_OOTD_RE =
 const ASKING_TODAY_OOTD_RE = /(?:今天?的?|今日(?:的)?)(?:穿搭|衣服|ootd)/i;
 const EXPLICIT_OUTFIT_CHANGE_ACTION_RE =
   /(?:换上?|穿上?|套上?|脱掉?|脱下|脱了|扒下?|扒掉|扒了|褪下?|褪掉|褪了|剥下?|剥掉|剥了|剥干净|不穿|别穿|没穿|光着?脚|赤足|裸足|光腿|裸腿|穿好|换好|换成)/u;
-const REPLY_OUTFIT_REFUSAL_CLAUSE_RE =
-  /(?:才不|不给你|想得美|别想|不肯|拒绝)[^，。！？!?,;\n]{0,18}/gu;
 
 export function extractRecentSelfieContextTurns(params: {
   currentMessageId: string;
@@ -222,51 +219,61 @@ export function extractRecentSelfieContextTurns(params: {
   return out;
 }
 
+const ANIMAL_COMPANION_RULES: readonly { pattern: RegExp; animal: string }[] = [
+  { pattern: /(?:抱|撸|摸|陪|同框|一只)[\s\S]{0,6}(?:小?猫咪?|橘猫|白猫|黑猫)/, animal: 'cat' },
+  { pattern: /(?:抱|撸|摸|陪|同框|一只)[\s\S]{0,6}(?:柴犬|小?狗|狗狗|金毛)/, animal: 'dog' },
+  { pattern: /(?:抱|撸|摸|陪|同框|一只)[\s\S]{0,6}(?:小?白兔|兔子)/, animal: 'rabbit' },
+  { pattern: /(?:抱|撸|摸|陪|同框|一只)[\s\S]{0,6}(?:小?狐狸)/, animal: 'fox' },
+];
+
 function inferAnimalCompanion(userContent: string): string | undefined {
-  if (/(?:抱|撸|摸|陪|同框|一只)[\s\S]{0,6}(?:小?猫咪?|橘猫|白猫|黑猫)/.test(userContent)) {
-    return 'cat';
-  }
-  if (/(?:抱|撸|摸|陪|同框|一只)[\s\S]{0,6}(?:柴犬|小?狗|狗狗|金毛)/.test(userContent)) {
-    return 'dog';
-  }
-  if (/(?:抱|撸|摸|陪|同框|一只)[\s\S]{0,6}(?:小?白兔|兔子)/.test(userContent)) {
-    return 'rabbit';
-  }
-  if (/(?:抱|撸|摸|陪|同框|一只)[\s\S]{0,6}(?:小?狐狸)/.test(userContent)) {
-    return 'fox';
+  for (const rule of ANIMAL_COMPANION_RULES) {
+    if (rule.pattern.test(userContent)) return rule.animal;
   }
   return undefined;
 }
 
+const TURN_SCENE_TAG_RULES: readonly { pattern: RegExp; nsfw: string; sfw: string }[] = [
+  {
+    pattern: /卧室|床上|被窝|枕头|床照|私房/,
+    nsfw: STYLE08_DEFAULT_R18_BEDROOM_SCENE,
+    sfw: 'cozy bedroom interior, dark walnut headboard, warm side window light, soft rumpled sheets',
+  },
+  {
+    pattern: /浴室|洗澡|泡澡|温泉|浴缸/,
+    nsfw: 'bright sunlit steamy bathroom, dark charcoal stone bath rim, clear daylight through frosted side window, glass shower droplets, dewy atmosphere',
+    sfw: 'steamy warm wooden bathroom, soft amber ambient glow, water droplets',
+  },
+  {
+    pattern: /教室|课桌|学校|走廊/,
+    nsfw: 'bright sunlit classroom interior, wooden school desk, clear blue sky through side window, crisp daylight',
+    sfw: 'sunlit dark-wood school corridor, warm afternoon side window light',
+  },
+  {
+    pattern: /海边|沙滩|大海|泳池/,
+    nsfw: 'sparkling turquoise ocean shoreline, vibrant cobalt-blue summer sky, warm sunlight',
+    sfw: 'sparkling turquoise ocean shoreline, vibrant cobalt-blue summer sky, warm sunlight',
+  },
+  {
+    pattern: /咖啡|下午茶|甜品/,
+    nsfw: 'bright sunlit wooden cafe interior, crisp morning side window sunlight, clear blue sky outside',
+    sfw: 'cozy dark-walnut cafe interior, warm side window sunlight, dark wooden table',
+  },
+  {
+    pattern: /阳台|天台|夜色|夜景/,
+    nsfw: 'twilight balcony, deep evening sky, warm golden bokeh city lights, gentle breeze',
+    sfw: 'twilight balcony, deep evening sky, warm golden bokeh city lights, gentle breeze',
+  },
+];
+
 function inferSceneTags(userContent: string, nsfw: boolean): string {
-  if (/卧室|床上|被窝|枕头|床照|私房/.test(userContent)) {
-    return nsfw
-      ? 'light oak headboard, white pillows, deep slate-blue bedsheets, sunlit wooden window at right, bright sunlit morning bedroom, clear blue sky outside side window, crisp morning side sunlight, soft airy daylight'
-      : 'cozy bedroom interior, dark walnut headboard, warm side window light, soft rumpled sheets';
-  }
-  if (/浴室|洗澡|泡澡|温泉|浴缸/.test(userContent)) {
-    return nsfw
-      ? 'bright sunlit steamy bathroom, dark charcoal stone bath rim, clear daylight through frosted side window, glass shower droplets, dewy atmosphere'
-      : 'steamy warm wooden bathroom, soft amber ambient glow, water droplets';
-  }
-  if (/教室|课桌|学校|走廊/.test(userContent)) {
-    return nsfw
-      ? 'bright sunlit classroom interior, wooden school desk, clear blue sky through side window, crisp daylight'
-      : 'sunlit dark-wood school corridor, warm afternoon side window light';
-  }
-  if (/海边|沙滩|大海|泳池/.test(userContent)) {
-    return 'sparkling turquoise ocean shoreline, vibrant cobalt-blue summer sky, warm sunlight';
-  }
-  if (/咖啡|下午茶|甜品/.test(userContent)) {
-    return nsfw
-      ? 'bright sunlit wooden cafe interior, crisp morning side window sunlight, clear blue sky outside'
-      : 'cozy dark-walnut cafe interior, warm side window sunlight, dark wooden table';
-  }
-  if (/阳台|天台|夜色|夜景/.test(userContent)) {
-    return 'twilight balcony, deep evening sky, warm golden bokeh city lights, gentle breeze';
+  for (const rule of TURN_SCENE_TAG_RULES) {
+    if (rule.pattern.test(userContent)) {
+      return nsfw ? rule.nsfw : rule.sfw;
+    }
   }
   return nsfw
-    ? 'light oak headboard, white pillows, deep slate-blue bedsheets, sunlit wooden window at right, bright sunlit morning bedroom, clear blue sky outside side window, crisp morning side sunlight, soft airy daylight'
+    ? STYLE08_DEFAULT_R18_BEDROOM_SCENE
     : 'rich dark walnut wood interior, warm side window sunlight, soft golden rim lighting';
 }
 
@@ -274,9 +281,6 @@ const FULL_BODY_OUTFIT_OR_LOWER_CUE_RE = new RegExp(
   `(?:穿搭|这身|那套|新衣服|换一?[套身]|衣柜|鞋|靴|下半身|腿呢|脚呢|批呢|没看到(?:脚|腿|批|逼|穴|下半身)|${GARMENT_TRIGGER_NOUN_SOURCE})`,
   'u',
 );
-
-const EXPLICIT_NON_FULL_FRAMING_RE =
-  /(?:四格|表情包|\bsticker\b|\bchibi\b|q版|二头身|大头|脸部特写|特写照|怼脸|头像|半身|上半身)/i;
 
 export function hasExplicitNonFullFramingRequest(userContent: string): boolean {
   return EXPLICIT_NON_FULL_FRAMING_RE.test(userContent);
@@ -391,7 +395,6 @@ export function inferOcSelfieSpecFromTurn(params: {
       (hasExplicitDuoIntent(intentText) || Boolean(rpTraits?.duo)),
   );
 
-  // Resolve full outfit + partial legwear/footwear overrides across current turn, previous turn, Bot confirmation, and recent context
   let resolvedOutfitId: string | undefined;
   let fallbackThemeOutfit: string | undefined;
   let garmentMods: {
@@ -402,7 +405,7 @@ export function inferOcSelfieSpecFromTurn(params: {
   } = {};
 
   if (!RESET_TO_OOTD_RE.test(userContent)) {
-    const cleanedReplyForOutfit = assistantReply.replace(REPLY_OUTFIT_REFUSAL_CLAUSE_RE, ' ');
+    const cleanedReplyForOutfit = assistantReply.replace(RP_REFUSAL_CLAUSE_RE, ' ');
     const candidates: Array<{ text: string; source: 'user' | 'prev' | 'reply' | 'history' }> = [
       { text: userContent, source: 'user' },
       ...(previousSameUserTurn?.trim()

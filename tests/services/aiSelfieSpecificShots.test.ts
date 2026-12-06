@@ -214,7 +214,24 @@ function createSelfieTestHarness(
   packStore.ensureInitialized();
   fs.writeFileSync(
     path.join(tmpDir, 'oc-presets.json'),
-    JSON.stringify({ schemaVersion: 2, profiles: [TEST_OC] }),
+    JSON.stringify({
+      schemaVersion: 2,
+      profiles: [TEST_OC],
+      poses: [
+        {
+          id: 'full_nsfw_p085',
+          name: 'M腿双手掰开',
+          cluster: 'nsfw_spread',
+          tier: 'nsfw',
+          framing: 'full',
+          defaultAngle: 'low',
+          keywordsZh: ['双手掰开'],
+          actionTags:
+            'lying on back, m legs, foreshortening, spreading own pussy, pussy focus, 1.15::open pussy, pink pussy::, hairless, uncensored',
+          sentence: 'Lying back in foreshortened view while gently spreading her own pussy,',
+        },
+      ],
+    }),
     'utf8',
   );
 

@@ -1,10 +1,18 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_OC_POSES } from '../../src/services/ocPoseCatalog.js';
+import {
+  BUILTIN_OC_POSES,
+  FALLBACK_OC_POSES,
+  type OcPosePreset,
+} from '../../src/services/ocPoseCatalog.js';
 import { compileOcSelfiePrompt } from '../../src/services/ai/selfie/selfiePromptCompiler.js';
 import { resetPoseRotationState } from '../../src/services/ai/selfie/selfiePoseSelector.js';
 import { inferRoleplayAutoSceneTraits } from '../../src/services/ai/selfie/selfieRoleplayAuto.js';
 import { inferOcSelfieSpecFromTurn } from '../../src/services/ai/selfie/selfieTurnInference.js';
 import type { AiOcProfile } from '../../src/services/ai/selfie/selfieTypesAndDefaults.js';
+
+const HAS_EXTERNAL_POSES_FILE = fs.existsSync(path.resolve('./data/ai-packs/oc-poses.json'));
 
 const TEST_BAIHUJI: AiOcProfile = {
   id: 'crimson_camellia',
@@ -26,43 +34,140 @@ const TEST_BAIHUJI: AiOcProfile = {
   defaultThemeHint: 'bright sunlit morning bedroom',
 };
 
-describe('Expanded Style 08 V5 R18 pose catalog (323+ poses) & multi-pose rotation', () => {
-  it('registers all 22 new Style 08 V5 verified poses (duo_p064..p083 & full_nsfw_p094..p095) with unique IDs', () => {
-    expect(BUILTIN_OC_POSES.length).toBeGreaterThanOrEqual(323);
+const INLINE_EXPANDED_TEST_POSES: readonly OcPosePreset[] = [
+  {
+    id: 'duo_p023',
+    name: '面对面跨坐环颈',
+    cluster: 'duo_intimate',
+    tier: 'duo_nsfw',
+    framing: 'upper',
+    defaultAngle: 'low',
+    keywordsZh: ['面对面骑乘', '骑乘位'],
+    actionTags:
+      'straddling partner, cowgirl position, leaning forward close over viewer, hanging bare breasts, 1.35::vaginal, penis, penetration, pussy juice::, source#sex, uncensored',
+    partnerActionTags: 'pov, lying on back, erect penis, faceless male, target#sex',
+    sentence: 'Straddling on top in a close POV cowgirl pose, the flushed girl leans forward,',
+    guard: '-1.8::male face::',
+  },
+  {
+    id: 'duo_p018',
+    name: '反向骑乘',
+    cluster: 'duo_intimate',
+    tier: 'duo_nsfw',
+    framing: 'upper',
+    defaultAngle: 'three_quarter',
+    keywordsZh: ['反向骑乘', '反骑'],
+    actionTags:
+      'reverse cowgirl position, looking back over shoulder, 1.35::vaginal, penis, penetration::, source#sex, uncensored',
+    partnerActionTags: 'pov, lying on back, faceless male, target#sex',
+    sentence: 'Riding in reverse cowgirl while glancing back over her shoulder,',
+    guard: '-1.8::male face::',
+  },
+  {
+    id: 'duo_p062',
+    name: '坐怀拥抱交缠',
+    cluster: 'duo_intimate',
+    tier: 'duo_nsfw',
+    framing: 'upper',
+    defaultAngle: 'front',
+    keywordsZh: ['坐怀交缠'],
+    actionTags:
+      'sitting on lap, cowgirl position, clinging close, 1.35::vaginal, penis, penetration::, source#sex, uncensored',
+    partnerActionTags: 'sitting, holding waist, faceless male, target#sex',
+    sentence: 'Seated closely on his lap with arms around his neck,',
+    guard: '-1.8::male face::',
+  },
+  {
+    id: 'duo_p003',
+    name: '传教士抬腿',
+    cluster: 'duo_intimate',
+    tier: 'duo_nsfw',
+    framing: 'upper',
+    defaultAngle: 'three_quarter',
+    keywordsZh: ['传教士抬腿'],
+    actionTags:
+      'lying on back, missionary, 1.35::vaginal, penis, penetration, pussy juice::, target#sex, uncensored',
+    partnerActionTags: 'leaning over girl, faceless male, source#sex',
+    sentence: 'Lying back on rumpled sheets gazing up intently,',
+    guard: '-1.8::male face::',
+  },
+  {
+    id: 'duo_p074',
+    name: '抱腿深压',
+    cluster: 'duo_intimate',
+    tier: 'duo_nsfw',
+    framing: 'upper',
+    defaultAngle: 'high',
+    keywordsZh: ['抱腿深压', '种付压'],
+    actionTags:
+      'mating press, legs folded back, 1.35::vaginal, penis, penetration::, target#sex, uncensored',
+    partnerActionTags: 'pressing down over girl, faceless male, source#sex',
+    sentence: 'Pressed deeply into the sheets with legs held high,',
+    guard: '-1.8::male face::',
+  },
+  {
+    id: 'duo_p075',
+    name: '压腕传教士',
+    cluster: 'duo_intimate',
+    tier: 'duo_nsfw',
+    framing: 'upper',
+    defaultAngle: 'high',
+    keywordsZh: ['压腕'],
+    actionTags:
+      'wrists pinned above head, missionary, 1.35::vaginal, penis, penetration::, target#sex, uncensored',
+    partnerActionTags: 'pinning wrists, faceless male, source#sex',
+    sentence: 'With both wrists pinned gently above her head on the pillow,',
+    guard: '-1.8::male face::',
+  },
+  {
+    id: 'duo_p064',
+    name: '跪姿深喉口交',
+    cluster: 'duo_intimate',
+    tier: 'duo_nsfw',
+    framing: 'upper',
+    defaultAngle: 'high',
+    keywordsZh: ['口交深喉', '深喉口交', '口交'],
+    actionTags:
+      'kneeling, fellatio, sucking penis, looking up at viewer, saliva, source#fellatio, uncensored',
+    partnerActionTags: 'pov, standing, erect penis, faceless male, target#fellatio',
+    sentence: 'Kneeling close in POV while gazing up with watery eyes during fellatio,',
+    guard: '-1.8::male face::',
+  },
+  {
+    id: 'duo_p069',
+    name: '丝袜足交',
+    cluster: 'duo_intimate',
+    tier: 'duo_nsfw',
+    framing: 'full',
+    defaultAngle: 'front',
+    keywordsZh: ['丝袜足交', '足交'],
+    actionTags: 'sitting reclined, footjob, stockinged feet, feet focus, source#footjob, uncensored',
+    partnerActionTags: 'pov, erect penis between feet, faceless male, target#footjob',
+    sentence: 'Reclining playfully with both stockinged feet pressed forward in POV,',
+    guard: '-1.8::male face::',
+  },
+];
 
-    const ids = BUILTIN_OC_POSES.map((p) => p.id);
-    expect(new Set(ids).size).toBe(ids.length);
+describe('Fallback OC pose catalog & specialized roleplay routing (clean worktree safe)', () => {
+  it('provides 12 clean non-explicit fallback poses covering all 5 OcPoseTiers and all 3 catalog framings', () => {
+    expect(FALLBACK_OC_POSES).toHaveLength(12);
+    const ids = FALLBACK_OC_POSES.map((p) => p.id);
+    expect(new Set(ids).size).toBe(12);
+    expect(ids).toContain('upper_p008');
+    expect(ids).toContain('duo_p003');
+    expect(ids).toContain('duo_p053');
+    expect(FALLBACK_OC_POSES.some((p) => p.cluster === 'sit_relaxed')).toBe(true);
 
-    const expectedNewIds = [
-      'duo_p064',
-      'duo_p065',
-      'duo_p066',
-      'duo_p067',
-      'duo_p068',
-      'duo_p069',
-      'duo_p070',
-      'duo_p071',
-      'duo_p072',
-      'duo_p073',
-      'duo_p074',
-      'duo_p075',
-      'duo_p076',
-      'duo_p077',
-      'duo_p078',
-      'duo_p079',
-      'duo_p080',
-      'duo_p081',
-      'duo_p082',
-      'duo_p083',
-      'full_nsfw_p094',
-      'full_nsfw_p095',
-    ];
-    for (const id of expectedNewIds) {
-      expect(ids).toContain(id);
+    const tiers = new Set(FALLBACK_OC_POSES.map((p) => p.tier));
+    expect([...tiers].sort()).toEqual(['duo_hug', 'duo_nsfw', 'nsfw', 'sfw', 'spicy']);
+
+    const framings = new Set(FALLBACK_OC_POSES.map((p) => p.framing));
+    expect([...framings].sort()).toEqual(['full', 'portrait', 'upper']);
+
+    for (const pose of FALLBACK_OC_POSES) {
+      const combined = `${pose.actionTags} ${pose.partnerActionTags ?? ''} ${pose.sentence}`;
+      expect(combined).not.toMatch(/\b(?:pussy|penis|vaginal|penetration|fellatio|cum|masturbat)/i);
     }
-
-    const duoNsfwCount = BUILTIN_OC_POSES.filter((p) => p.tier === 'duo_nsfw').length;
-    expect(duoNsfwCount).toBeGreaterThanOrEqual(60);
   });
 
   it('routes specialized R18 roleplay acts (oral/paizuri/handjob/footjob/facial/bondage/prone/spooning/wall/shower/bath/desk/sofa/window/sitting-grab) in #文爱', () => {
@@ -186,14 +291,14 @@ describe('Expanded Style 08 V5 R18 pose catalog (323+ poses) & multi-pose rotati
     }
   });
 
-  it('rotates deterministically through multi-pose pools without repeating on consecutive turns', () => {
+  it('rotates deterministically through multi-pose pools and guards service close-ups using inline pose fixtures', () => {
     resetPoseRotationState();
 
-    // Consecutive cowgirl turns: first picks flagship duo_p023, then rotates to duo_p018 / duo_p062
     const cowgirlIds: string[] = [];
     for (let i = 0; i < 3; i++) {
       const spec = inferOcSelfieSpecFromTurn({
         oc: TEST_BAIHUJI,
+        poses: INLINE_EXPANDED_TEST_POSES,
         userContent: '坐上来自己动吧',
         assistantReply: '嗯啊……坐上来自己晃腰把整根吞进去了……',
         allowNsfw: true,
@@ -202,22 +307,23 @@ describe('Expanded Style 08 V5 R18 pose catalog (323+ poses) & multi-pose rotati
       expect(spec?.duo).toBe(true);
       const compiled = compileOcSelfiePrompt({
         oc: TEST_BAIHUJI,
+        poses: INLINE_EXPANDED_TEST_POSES,
         spec: spec!,
         userContent: '坐上来自己动吧',
         allowNsfw: true,
         allowTrustedSpecIntent: true,
-        rotationScopeKey: 'wenai-rot-test',
+        rotationScopeKey: 'wenai-rot-inline',
       });
       cowgirlIds.push(compiled.poseId ?? '');
     }
     expect(cowgirlIds[0]).toBe('duo_p023');
     expect(new Set(cowgirlIds).size).toBe(3);
 
-    // Consecutive missionary turns rotate across duo_p003 / duo_p074 / duo_p075
     const missionaryIds: string[] = [];
     for (let i = 0; i < 3; i++) {
       const spec = inferOcSelfieSpecFromTurn({
         oc: TEST_BAIHUJI,
+        poses: INLINE_EXPANDED_TEST_POSES,
         userContent: '把你压在床上用传教士操你',
         assistantReply: '哈啊……被你压在身下顶得好深……',
         allowNsfw: true,
@@ -225,33 +331,29 @@ describe('Expanded Style 08 V5 R18 pose catalog (323+ poses) & multi-pose rotati
       });
       const compiled = compileOcSelfiePrompt({
         oc: TEST_BAIHUJI,
+        poses: INLINE_EXPANDED_TEST_POSES,
         spec: spec!,
         userContent: '把你压在床上用传教士操你',
         allowNsfw: true,
         allowTrustedSpecIntent: true,
-        rotationScopeKey: 'wenai-rot-missionary',
+        rotationScopeKey: 'wenai-rot-missionary-inline',
       });
       missionaryIds.push(compiled.poseId ?? '');
     }
     expect(missionaryIds[0]).toBe('duo_p003');
     expect(new Set(missionaryIds).size).toBe(3);
-  });
 
-  it('guards oral/paizuri/handjob/footjob/facial close-ups from injecting conflicting parted-lips or bottomless pussy tags, and triggers in normal channels', () => {
-    resetPoseRotationState();
-
-    // Oral deepthroat in normal channel -> mouth-busy expression (no parted lips/panting) and no bottomless/pussy zoom-out
     const oralSpec = inferOcSelfieSpecFromTurn({
       oc: TEST_BAIHUJI,
+      poses: INLINE_EXPANDED_TEST_POSES,
       userContent: '拍张给我口交深喉的涩图看看',
       assistantReply: '唔姆……给你拍一张……',
       allowNsfw: true,
       autoChannelMode: false,
     });
-    expect(oralSpec?.nsfw).toBe(true);
-    expect(oralSpec?.duo).toBe(true);
     const oralCompiled = compileOcSelfiePrompt({
       oc: TEST_BAIHUJI,
+      poses: INLINE_EXPANDED_TEST_POSES,
       spec: oralSpec!,
       userContent: '拍张给我口交深喉的涩图看看',
       allowNsfw: true,
@@ -262,18 +364,17 @@ describe('Expanded Style 08 V5 R18 pose catalog (323+ poses) & multi-pose rotati
     expect(oralCompiled.prompt).not.toContain('parted lips, panting');
     expect(oralCompiled.prompt).not.toMatch(/Character 1:[^\n]*bottomless, pussy/);
 
-    // Footjob in normal channel -> triggers duo_p069 without injecting pussy zoom-out
     const footSpec = inferOcSelfieSpecFromTurn({
       oc: TEST_BAIHUJI,
+      poses: INLINE_EXPANDED_TEST_POSES,
       userContent: '来张丝袜足交的色图',
       assistantReply: '用脚帮你夹住啦~',
       allowNsfw: true,
       autoChannelMode: false,
     });
-    expect(footSpec?.nsfw).toBe(true);
-    expect(footSpec?.duo).toBe(true);
     const footCompiled = compileOcSelfiePrompt({
       oc: TEST_BAIHUJI,
+      poses: INLINE_EXPANDED_TEST_POSES,
       spec: footSpec!,
       userContent: '来张丝袜足交的色图',
       allowNsfw: true,
@@ -283,3 +384,139 @@ describe('Expanded Style 08 V5 R18 pose catalog (323+ poses) & multi-pose rotati
     expect(footCompiled.prompt).not.toMatch(/Character 1:[^\n]*bottomless, pussy/);
   });
 });
+
+describe.runIf(HAS_EXTERNAL_POSES_FILE)(
+  'Expanded Style 08 V5 R18 pose catalog (323+ poses from data/ai-packs/oc-poses.json)',
+  () => {
+    it('registers all 22 new Style 08 V5 verified poses (duo_p064..p083 & full_nsfw_p094..p095) with unique IDs', () => {
+      expect(BUILTIN_OC_POSES.length).toBeGreaterThanOrEqual(323);
+
+      const ids = BUILTIN_OC_POSES.map((p) => p.id);
+      expect(new Set(ids).size).toBe(ids.length);
+
+      const expectedNewIds = [
+        'duo_p064',
+        'duo_p065',
+        'duo_p066',
+        'duo_p067',
+        'duo_p068',
+        'duo_p069',
+        'duo_p070',
+        'duo_p071',
+        'duo_p072',
+        'duo_p073',
+        'duo_p074',
+        'duo_p075',
+        'duo_p076',
+        'duo_p077',
+        'duo_p078',
+        'duo_p079',
+        'duo_p080',
+        'duo_p081',
+        'duo_p082',
+        'duo_p083',
+        'full_nsfw_p094',
+        'full_nsfw_p095',
+      ];
+      for (const id of expectedNewIds) {
+        expect(ids).toContain(id);
+      }
+
+      const duoNsfwCount = BUILTIN_OC_POSES.filter((p) => p.tier === 'duo_nsfw').length;
+      expect(duoNsfwCount).toBeGreaterThanOrEqual(60);
+    });
+
+    it('rotates deterministically through multi-pose pools on disk catalog without repeating', () => {
+      resetPoseRotationState();
+
+      const cowgirlIds: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const spec = inferOcSelfieSpecFromTurn({
+          oc: TEST_BAIHUJI,
+          userContent: '坐上来自己动吧',
+          assistantReply: '嗯啊……坐上来自己晃腰把整根吞进去了……',
+          allowNsfw: true,
+          autoChannelMode: true,
+        });
+        expect(spec?.duo).toBe(true);
+        const compiled = compileOcSelfiePrompt({
+          oc: TEST_BAIHUJI,
+          spec: spec!,
+          userContent: '坐上来自己动吧',
+          allowNsfw: true,
+          allowTrustedSpecIntent: true,
+          rotationScopeKey: 'wenai-rot-test',
+        });
+        cowgirlIds.push(compiled.poseId ?? '');
+      }
+      expect(cowgirlIds[0]).toBe('duo_p023');
+      expect(new Set(cowgirlIds).size).toBe(3);
+
+      const missionaryIds: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const spec = inferOcSelfieSpecFromTurn({
+          oc: TEST_BAIHUJI,
+          userContent: '把你压在床上用传教士操你',
+          assistantReply: '哈啊……被你压在身下顶得好深……',
+          allowNsfw: true,
+          autoChannelMode: true,
+        });
+        const compiled = compileOcSelfiePrompt({
+          oc: TEST_BAIHUJI,
+          spec: spec!,
+          userContent: '把你压在床上用传教士操你',
+          allowNsfw: true,
+          allowTrustedSpecIntent: true,
+          rotationScopeKey: 'wenai-rot-missionary',
+        });
+        missionaryIds.push(compiled.poseId ?? '');
+      }
+      expect(missionaryIds[0]).toBe('duo_p003');
+      expect(new Set(missionaryIds).size).toBe(3);
+    });
+
+    it('guards oral/footjob close-ups on disk catalog against conflicting parted-lips or pussy tags', () => {
+      resetPoseRotationState();
+
+      const oralSpec = inferOcSelfieSpecFromTurn({
+        oc: TEST_BAIHUJI,
+        userContent: '拍张给我口交深喉的涩图看看',
+        assistantReply: '唔姆……给你拍一张……',
+        allowNsfw: true,
+        autoChannelMode: false,
+      });
+      expect(oralSpec?.nsfw).toBe(true);
+      expect(oralSpec?.duo).toBe(true);
+      const oralCompiled = compileOcSelfiePrompt({
+        oc: TEST_BAIHUJI,
+        spec: oralSpec!,
+        userContent: '拍张给我口交深喉的涩图看看',
+        allowNsfw: true,
+      });
+      expect(oralCompiled.poseId).toBe('duo_p064');
+      expect(oralCompiled.charCaptions).toHaveLength(2);
+      expect(oralCompiled.prompt).toContain('fellatio');
+      expect(oralCompiled.prompt).not.toContain('parted lips, panting');
+      expect(oralCompiled.prompt).not.toMatch(/Character 1:[^\n]*bottomless, pussy/);
+
+      const footSpec = inferOcSelfieSpecFromTurn({
+        oc: TEST_BAIHUJI,
+        userContent: '来张丝袜足交的色图',
+        assistantReply: '用脚帮你夹住啦~',
+        allowNsfw: true,
+        autoChannelMode: false,
+      });
+      expect(footSpec?.nsfw).toBe(true);
+      expect(footSpec?.duo).toBe(true);
+      const footCompiled = compileOcSelfiePrompt({
+        oc: TEST_BAIHUJI,
+        spec: footSpec!,
+        userContent: '来张丝袜足交的色图',
+        allowNsfw: true,
+      });
+      expect(footCompiled.poseId).toBe('duo_p069');
+      expect(footCompiled.prompt).toContain('footjob');
+      expect(footCompiled.prompt).not.toMatch(/Character 1:[^\n]*bottomless, pussy/);
+    });
+  },
+);

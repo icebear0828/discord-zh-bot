@@ -35,4 +35,21 @@ describe('deployment automation & git hook guardrails', () => {
       expect(content).not.toMatch(/:-dmit\b/);
     }
   });
+
+  it('guards data/ai-packs/oc-poses.json against git tracking and syncs/verifies its hash in ship.sh', () => {
+    const shipContent = fs.readFileSync(path.join(ROOT, 'scripts/ship.sh'), 'utf-8');
+    const prePushContent = fs.readFileSync(path.join(ROOT, '.githooks/pre-push'), 'utf-8');
+
+    expect(shipContent).toContain('TRACKED_FORBIDDEN');
+    expect(shipContent).toContain('data/ai-packs/oc-poses.json');
+    expect(shipContent).toContain(
+      'for pack_file in oc-presets.json oc-poses.json input-sanitizer.json presets/qwen-rp-chat.json; do',
+    );
+    expect(shipContent).toContain('LOCAL_POSES_HASH');
+    expect(shipContent).toContain('REMOTE_POSES_HASH');
+
+    expect(prePushContent).toContain('TRACKED_FORBIDDEN');
+    expect(prePushContent).toContain('data/ai-packs/oc-poses.json');
+    expect(prePushContent).toContain('data/ai-packs/oc-presets.json');
+  });
 });

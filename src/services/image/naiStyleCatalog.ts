@@ -234,7 +234,44 @@ const BRIGHT_DAYLIGHT_PROMPT_RE =
 const EXPLICIT_NIGHT_SCENE_PROMPT_RE =
   /\b(?:night|nighttime|midnight|moonlight|starry\s+sky|evening\s+sky|city\s+lights|twilight)\b/i;
 
+const EXPLICIT_NSFW_PROMPT_RE =
+  /\b(?:nsfw|topless|bare\s+breasts?|nipples?|nude|naked)\b/i;
+
+const EXPLICIT_LIGHT_PROMPT_RE =
+  /\b(?:sunlight|daylight|moonlight|lighting|lamp|lantern|glow|backlit|backlighting|rim\s+light|spotlight|chiaroscuro|sunlit|sunny|twilight)\b/i;
+
+const EXPLICIT_SCENE_PROMPT_RE =
+  /\b(?:bedroom|bathroom|shower|bathtub|classroom|cafe|balcony|beach|ocean|seaside|corridor|terrace|outdoor|garden|conservatory|veranda|living\s+room|sofa|library|forest|courtyard|hall|desk|window)\b/i;
+
 const EXISTING_ARTIST_TAG_RE = /\bartist\s*:/i;
+
+export interface NaiSceneTraits {
+  hasExplicitLight: boolean;
+  hasExplicitScene: boolean;
+  isHardcoreExplicit: boolean;
+  isBrightDaylight: boolean;
+  isExplicitNight: boolean;
+  hasExplicitNsfw: boolean;
+}
+
+export function detectNaiSceneTraits(lowerText: string): NaiSceneTraits {
+  const isHardcoreExplicit = HARDCORE_EXPLICIT_PROMPT_RE.test(lowerText);
+  const isExplicitNight = EXPLICIT_NIGHT_SCENE_PROMPT_RE.test(lowerText);
+  const isBrightDaylight = !isExplicitNight && BRIGHT_DAYLIGHT_PROMPT_RE.test(lowerText);
+  const hasExplicitNsfw = isHardcoreExplicit || EXPLICIT_NSFW_PROMPT_RE.test(lowerText);
+  const hasExplicitLight =
+    isBrightDaylight || isExplicitNight || EXPLICIT_LIGHT_PROMPT_RE.test(lowerText);
+  const hasExplicitScene =
+    isBrightDaylight || isExplicitNight || EXPLICIT_SCENE_PROMPT_RE.test(lowerText);
+  return {
+    hasExplicitLight,
+    hasExplicitScene,
+    isHardcoreExplicit,
+    isBrightDaylight,
+    isExplicitNight,
+    hasExplicitNsfw,
+  };
+}
 
 export function resolveNaiStylePreset(
   raw: string | null | undefined,
@@ -340,11 +377,11 @@ export function applyNaiStylePresetToPrompt(params: {
   }
 
   const promptText = params.finalPrompt.trim();
-  const isHardcore = HARDCORE_EXPLICIT_PROMPT_RE.test(promptText);
-  const isBright = BRIGHT_DAYLIGHT_PROMPT_RE.test(promptText);
-  const isExplicitNight = EXPLICIT_NIGHT_SCENE_PROMPT_RE.test(promptText);
-  const hasExplicitNsfw =
-    isHardcore || /\b(?:nsfw|topless|bare\s+breasts?|nipples?|nude|naked)\b/i.test(promptText);
+  const traits = detectNaiSceneTraits(promptText.toLowerCase());
+  const isHardcore = traits.isHardcoreExplicit;
+  const isBright = traits.isBrightDaylight;
+  const isExplicitNight = traits.isExplicitNight;
+  const hasExplicitNsfw = traits.hasExplicitNsfw;
 
   const chosenArtist =
     isHardcore && preset.hardcoreArtistString ? preset.hardcoreArtistString : preset.artistString;

@@ -1,4 +1,5 @@
 import type { OcPosePreset, OcPoseTier } from '../../ocPoseCatalog.js';
+import { SPECIALIZED_NSFW_POSE_CLUSTERS, splitPromptClauses } from './selfieLexicon.js';
 
 // Bounded LRU state for anti-repeat pose rotation per channel/guild scope
 const MAX_POSE_ROTATION_SCOPES = 256;
@@ -20,9 +21,7 @@ function recordAndPickPoseWithLru(
   const historySet = new Set(history);
   const fresh = candidates.filter((c) => !historySet.has(c.id));
   const pool = fresh.length > 0 ? fresh : candidates;
-  const chosen = preferFirstFresh
-    ? pool[0]!
-    : pool[globalPoseSequence % pool.length]!;
+  const chosen = preferFirstFresh ? pool[0]! : pool[globalPoseSequence % pool.length]!;
   if (!preferFirstFresh) {
     globalPoseSequence = (globalPoseSequence + 1) % 1_000_000;
   }
@@ -121,11 +120,7 @@ export function selectCatalogPose(params: {
   // 1. Exact pose ID match or explicit `pool:id1,id2,...` ordered LRU rotation (only within allowed safety tier!)
   if (trimmedReq) {
     if (trimmedReq.startsWith('pool:')) {
-      const requestedIds = trimmedReq
-        .slice(5)
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const requestedIds = splitPromptClauses(trimmedReq.slice(5));
       const poolCandidates: OcPosePreset[] = [];
       for (const reqId of requestedIds) {
         const hit = allowedPool.find((p) => p.id.toLowerCase() === reqId);
@@ -148,10 +143,9 @@ export function selectCatalogPose(params: {
   }
 
   // 2. Direct Chinese keyword match in userContent (preferring specialized sub-cluster first when requested, with LRU rotation on ties)
-  const isSpecializedNsfwCluster =
-    trimmedReq === 'nsfw_present' ||
-    trimmedReq === 'nsfw_spread' ||
-    trimmedReq === 'nsfw_masturbate';
+  const isSpecializedNsfwCluster = Boolean(
+    trimmedReq && SPECIALIZED_NSFW_POSE_CLUSTERS.has(trimmedReq),
+  );
   const requestedClusterPool = isSpecializedNsfwCluster
     ? allowedPool.filter((p) => p.cluster === trimmedReq)
     : [];

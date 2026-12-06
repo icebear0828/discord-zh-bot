@@ -53,6 +53,23 @@ const SAMPLE_OC: AiOcProfile = {
   outfits: [SAMPLE_OUTFIT],
 };
 
+const DUO_P023_TEST_POSE = {
+  id: 'duo_p023',
+  name: '面对面跨坐环颈',
+  cluster: 'duo_intimate',
+  tier: 'duo_nsfw',
+  framing: 'upper',
+  defaultAngle: 'low',
+  keywordsZh: ['面对面骑乘', '骑乘位'],
+  actionTags:
+    'straddling partner, girl on top, cowgirl position, leaning forward close over viewer, hanging bare breasts swaying forward, looking down at viewer, source#sex, 1.35::vaginal, penis, penetration, pussy juice, cum::, uncensored',
+  partnerActionTags:
+    'pov, lying on back out of frame at bottom edge, erect penis buried inside girl wet pussy, head cropped out of frame, faceless male, target#sex',
+  sentence:
+    'In an intimate sunlit POV close-up looking up from below, the flushed girl straddles on top leaning low over the viewer,',
+  guard: '-1.8::male face::',
+};
+
 function createTestAppCtx(params: {
   llmReplies: string[];
   packStore?: AiPackStore;
@@ -193,7 +210,7 @@ describe('NAI V5 anti-thigh-crop guardrails & #文爱区 auto-selfie channel mod
     packStore.ensureInitialized();
     fs.writeFileSync(
       path.join(tmpDir, 'oc-presets.json'),
-      JSON.stringify({ schemaVersion: 2, profiles: [SAMPLE_OC] }),
+      JSON.stringify({ schemaVersion: 2, profiles: [SAMPLE_OC], poses: [DUO_P023_TEST_POSE] }),
       'utf8',
     );
 

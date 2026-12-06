@@ -1,9 +1,11 @@
+import { stripExtraCharactersFromNegative } from '../../image/prompt/naiPromptMerger.js';
 import { sanitizeTagSegment, splitTopLevelTags } from '../../imagePromptProcessor.js';
 import {
+  escapeRegexLiteral,
   EXPLICIT_DUO_INTENT_RE,
   EXPLICIT_TAG_FILTER_RE,
   EXPLICIT_USER_NSFW_RE,
-} from './selfieTypesAndDefaults.js';
+} from './selfieLexicon.js';
 
 const SELFIE_SKILL_TAG_RE = /\[(?:SELFIE|OC_IMAGE)\s*:(?:\s*\{[\s\S]*?\}\s*\]|[^\]]*\])/gi;
 
@@ -62,7 +64,7 @@ export function extractAnimalSpeciesWord(animalTag: string): string | null {
   const lower = animalTag.toLowerCase();
   const known = ['cat', 'dog', 'fox', 'rabbit', 'bunny', 'wolf', 'bird', 'owl', 'tiger', 'hamster'];
   for (const word of known) {
-    if (new RegExp(`\\b${word}\\b`).test(lower)) {
+    if (new RegExp(`\\b${escapeRegexLiteral(word)}\\b`).test(lower)) {
       return word === 'bunny' ? 'rabbit' : word;
     }
   }
@@ -88,5 +90,5 @@ export function extractGuardInnerTerms(
 }
 
 export function removeExtraCharactersFromUc(uc: string): string {
-  return uc.replace(/\bextra characters,\s*/gi, '');
+  return stripExtraCharactersFromNegative(uc);
 }

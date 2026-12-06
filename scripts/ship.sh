@@ -27,7 +27,7 @@ if [[ "${DEPLOY_ALLOW_DIRTY:-0}" != "1" ]] && [[ -n "$(git status --porcelain)" 
 fi
 
 # Security redline: ensure private files are never tracked in the public repository
-TRACKED_FORBIDDEN="$(git ls-files 'data/ai-packs/oc-presets.json' 'data/ai-chat-archive/*' '.env' '.env.*' | grep -v '^\.env\.example$' || true)"
+TRACKED_FORBIDDEN="$(git ls-files 'data/ai-packs/oc-presets.json' 'data/ai-packs/oc-poses.json' 'data/ai-packs/input-sanitizer.json' 'data/ai-chat-archive/*' '.env' '.env.*' | grep -v '^\.env\.example$' || true)"
 if [[ -n "$TRACKED_FORBIDDEN" ]]; then
   echo "❌ [ship] Forbidden private file tracked by git:" >&2
   echo "$TRACKED_FORBIDDEN" >&2
@@ -56,7 +56,7 @@ if [[ "${DEPLOY_SKIP_PUSH:-0}" != "1" ]]; then
 fi
 
 echo "📦 [ship] Syncing gitignored private AI packs (preserving remote custom cards & DB)..."
-for pack_file in oc-presets.json input-sanitizer.json presets/qwen-rp-chat.json; do
+for pack_file in oc-presets.json oc-poses.json input-sanitizer.json presets/qwen-rp-chat.json; do
   local_pack="data/ai-packs/${pack_file}"
   if [[ -f "$local_pack" ]]; then
     remote_pack_dir="$(dirname "${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}")"
@@ -78,10 +78,14 @@ ssh "$DEPLOY_SSH_HOST" "
   done
 "
 
-echo "🩺 [ship] Verifying remote service health, commit SHA, and OC pack hash..."
+echo "🩺 [ship] Verifying remote service health, commit SHA, and private AI pack hashes..."
 LOCAL_OC_HASH=""
 if [[ -f "data/ai-packs/oc-presets.json" ]]; then
   LOCAL_OC_HASH="$(shasum -a 256 data/ai-packs/oc-presets.json | cut -c1-8)"
+fi
+LOCAL_POSES_HASH=""
+if [[ -f "data/ai-packs/oc-poses.json" ]]; then
+  LOCAL_POSES_HASH="$(shasum -a 256 data/ai-packs/oc-poses.json | cut -c1-8)"
 fi
 
 sleep 2
@@ -99,8 +103,12 @@ VERIFY_OUT="$(ssh "$DEPLOY_SSH_HOST" "
   if [[ -f '${DEPLOY_REMOTE_DIR}/data/ai-packs/oc-presets.json' ]]; then
     REMOTE_OC_HASH=\$(sha256sum '${DEPLOY_REMOTE_DIR}/data/ai-packs/oc-presets.json' | cut -c1-8)
   fi
+  REMOTE_POSES_HASH=''
+  if [[ -f '${DEPLOY_REMOTE_DIR}/data/ai-packs/oc-poses.json' ]]; then
+    REMOTE_POSES_HASH=\$(sha256sum '${DEPLOY_REMOTE_DIR}/data/ai-packs/oc-poses.json' | cut -c1-8)
+  fi
   BOOT_LOG=\$(journalctl -u ${DEPLOY_SERVICE} -n 25 --no-pager | grep -E '\\[boot\\]|\\[bot\\]' | tail -n 2 || true)
-  printf 'STATUS=%s\nEXTRA_STATUSES=%s\nREMOTE_SHA=%s\nREMOTE_OC_HASH=%s\nBUILD_JSON=%s\nBOOT_LOG=%s\n' \"\$STATUS\" \"\${EXTRA_STATUSES:-none}\" \"\$REMOTE_SHA\" \"\$REMOTE_OC_HASH\" \"\$(echo \"\$BUILD_JSON\" | tr -d '\n')\" \"\$BOOT_LOG\"
+  printf 'STATUS=%s\nEXTRA_STATUSES=%s\nREMOTE_SHA=%s\nREMOTE_OC_HASH=%s\nREMOTE_POSES_HASH=%s\nBUILD_JSON=%s\nBOOT_LOG=%s\n' \"\$STATUS\" \"\${EXTRA_STATUSES:-none}\" \"\$REMOTE_SHA\" \"\$REMOTE_OC_HASH\" \"\$REMOTE_POSES_HASH\" \"\$(echo \"\$BUILD_JSON\" | tr -d '\n')\" \"\$BOOT_LOG\"
 ")"
 
 echo "$VERIFY_OUT"
@@ -121,5 +129,9 @@ if [[ -n "$LOCAL_OC_HASH" ]] && ! grep -q "^REMOTE_OC_HASH=${LOCAL_OC_HASH}$" <<
   echo "❌ [ship] Remote oc-presets.json hash mismatch (expected ${LOCAL_OC_HASH})!" >&2
   exit 1
 fi
+if [[ -n "$LOCAL_POSES_HASH" ]] && ! grep -q "^REMOTE_POSES_HASH=${LOCAL_POSES_HASH}$" <<<"$VERIFY_OUT"; then
+  echo "❌ [ship] Remote oc-poses.json hash mismatch (expected ${LOCAL_POSES_HASH})!" >&2
+  exit 1
+fi
 
-echo "✅ [ship] Live in production: commit ${LOCAL_SHORT} (OC hash: ${LOCAL_OC_HASH:-none})"
+echo "✅ [ship] Live in production: commit ${LOCAL_SHORT} (OC hash: ${LOCAL_OC_HASH:-none}, poses hash: ${LOCAL_POSES_HASH:-none})"

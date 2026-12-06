@@ -19,13 +19,31 @@ import {
   type OcPosePreset,
   type OcPoseTier,
 } from '../../ocPoseCatalog.js';
+import {
+  EXPLICIT_DUO_INTENT_RE,
+  EXPLICIT_FULL_NUDE_REQUEST_RE,
+  EXPLICIT_NUDITY_OUTFIT_TAG_RE,
+  EXPLICIT_TAG_FILTER_RE,
+  EXPLICIT_USER_NSFW_RE,
+  SPICY_POSE_HINT_RE,
+  USER_UNDRESS_INTENT_RE,
+  YURI_DUO_RE,
+} from './selfieLexicon.js';
 
 export {
   DEFAULT_AI_SELFIE_CONFIG,
   DEFAULT_CUSTOM_OC_CONFIG,
+  EXPLICIT_DUO_INTENT_RE,
+  EXPLICIT_FULL_NUDE_REQUEST_RE,
+  EXPLICIT_NUDITY_OUTFIT_TAG_RE,
+  EXPLICIT_TAG_FILTER_RE,
+  EXPLICIT_USER_NSFW_RE,
   isRecord,
   OC_CAMERA_ANGLE_TAGS,
+  SPICY_POSE_HINT_RE,
+  USER_UNDRESS_INTENT_RE,
   VALID_OC_PRESET_ID_RE,
+  YURI_DUO_RE,
   type AiCustomOcConfig,
   type AiOcPresetKey,
   type AiSelfieConfig,
@@ -113,18 +131,97 @@ export interface CompiledOcSelfiePrompt {
   outfitId?: string;
 }
 
-// NovelAI V5 Undesired Content (UC) presets per framing and rendering style (calibrated with full hand/anatomy & anti-flat-cel guards)
-export const V5_SOLO_UC =
-  '2::extra characters, extra fingers, extra toes, extra digits, fewer digits, fused fingers, mutated hands, poorly drawn hands, claw, extra arms, extra legs, fused legs, duplicate object, hair over eyes, obscured eyes, logo, watermark, signature, text, deformed, 3d, realistic, photorealistic, anime screencap, flat color, simple shading, retro artstyle, 1990s (style), 2000s (style), ::, lowres, blurry, out of focus, overexposed, washed out, harsh spotlight, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, too many watermarks, negative space, blank page, @_@, bad anatomy, bad hands, long neck, twisted neck, mismatched pupils';
+// Shared core components for NovelAI V5 Undesired Content (UC) presets
+export const V5_SOLO_UC_CORE = {
+  heavyHands:
+    'extra fingers, extra toes, extra digits, fewer digits, fused fingers, mutated hands, poorly drawn hands, claw',
+  heavyRender: 'deformed, 3d, realistic, photorealistic',
+  qualityTail:
+    'scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, displeasing, chromatic aberration, dithering',
+  anatomyTail: '@_@, bad anatomy, bad hands',
+} as const;
 
-export const V5_WATERCOLOR_UC =
-  '2::extra characters, extra fingers, extra toes, extra digits, fewer digits, fused fingers, mutated hands, poorly drawn hands, claw, extra arms, duplicate object, hair over eyes, logo, watermark, signature, text, deformed, 3d, realistic, photorealistic, ::, lowres, blurry, out of focus, harsh spotlight, artistic error, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, too many watermarks, @_@, bad anatomy, bad hands, long neck, twisted neck, mismatched pupils';
+function buildV5UcPreset(spec: {
+  heavyPrefix?: readonly string[];
+  heavyMiddle?: readonly string[];
+  heavySuffix?: readonly string[];
+  tailLight?: readonly string[];
+  includeFilmGrain?: boolean;
+  includeHalftone?: boolean;
+  includeMultipleViews?: boolean;
+  tailPage?: readonly string[];
+  includeNeckGuards?: boolean;
+}): string {
+  const heavy = [
+    ...(spec.heavyPrefix ?? []),
+    V5_SOLO_UC_CORE.heavyHands,
+    ...(spec.heavyMiddle ?? []),
+    V5_SOLO_UC_CORE.heavyRender,
+    ...(spec.heavySuffix ?? []),
+  ].join(', ');
+  const tail = [
+    'lowres, blurry, out of focus',
+    ...(spec.tailLight ?? []),
+    'artistic error',
+    ...(spec.includeFilmGrain ? ['film grain'] : []),
+    V5_SOLO_UC_CORE.qualityTail,
+    ...(spec.includeHalftone ? ['halftone, screentone'] : []),
+    ...(spec.includeMultipleViews ? ['multiple views'] : []),
+    'too many watermarks',
+    ...(spec.tailPage ?? []),
+    V5_SOLO_UC_CORE.anatomyTail,
+    ...(spec.includeNeckGuards ? ['long neck, twisted neck'] : []),
+    'mismatched pupils',
+  ].join(', ');
+  return `2::${heavy}, ::, ${tail}`;
+}
 
-export const V5_GRAPHIC_UC =
-  '2::extra characters, extra fingers, extra toes, extra digits, fewer digits, fused fingers, mutated hands, poorly drawn hands, claw, extra arms, watermark, signature, deformed, 3d, realistic, photorealistic, ::, lowres, blurry, out of focus, overexposed, washed out, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, displeasing, chromatic aberration, dithering, too many watermarks, blank page, @_@, bad anatomy, bad hands, long neck, twisted neck, mismatched pupils';
+export const V5_SOLO_UC = buildV5UcPreset({
+  heavyPrefix: ['extra characters'],
+  heavyMiddle: [
+    'extra arms, extra legs, fused legs, duplicate object, hair over eyes, obscured eyes, logo, watermark, signature, text',
+  ],
+  heavySuffix: [
+    'anime screencap, flat color, simple shading, retro artstyle, 1990s (style), 2000s (style)',
+  ],
+  tailLight: ['overexposed, washed out, harsh spotlight'],
+  includeFilmGrain: true,
+  includeHalftone: true,
+  includeMultipleViews: true,
+  tailPage: ['negative space, blank page'],
+  includeNeckGuards: true,
+});
 
-export const V5_STICKER_UC =
-  '2::extra fingers, extra toes, extra digits, fewer digits, fused fingers, mutated hands, poorly drawn hands, claw, logo, watermark, signature, deformed, 3d, realistic, photorealistic, ::, lowres, blurry, out of focus, overexposed, washed out, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, displeasing, chromatic aberration, dithering, halftone, screentone, too many watermarks, blank page, @_@, bad anatomy, bad hands, mismatched pupils';
+export const V5_WATERCOLOR_UC = buildV5UcPreset({
+  heavyPrefix: ['extra characters'],
+  heavyMiddle: ['extra arms, duplicate object, hair over eyes, logo, watermark, signature, text'],
+  tailLight: ['harsh spotlight'],
+  includeFilmGrain: false,
+  includeHalftone: true,
+  includeMultipleViews: true,
+  includeNeckGuards: true,
+});
+
+export const V5_GRAPHIC_UC = buildV5UcPreset({
+  heavyPrefix: ['extra characters'],
+  heavyMiddle: ['extra arms, watermark, signature'],
+  tailLight: ['overexposed, washed out'],
+  includeFilmGrain: true,
+  includeHalftone: false,
+  includeMultipleViews: false,
+  tailPage: ['blank page'],
+  includeNeckGuards: true,
+});
+
+export const V5_STICKER_UC = buildV5UcPreset({
+  heavyMiddle: ['logo, watermark, signature'],
+  tailLight: ['overexposed, washed out'],
+  includeFilmGrain: true,
+  includeHalftone: true,
+  includeMultipleViews: false,
+  tailPage: ['blank page'],
+  includeNeckGuards: false,
+});
 
 export const ANTI_CENSOR_UC_TAGS =
   'censored, mosaic censoring, bar censor, light censor, pointillism censor';
@@ -137,21 +234,12 @@ export const NSFW_UNDRESS_NEG15_TERMS =
 export const NSFW_OUTFIT_EXPOSURE_NEG15_TERMS =
   'covering breasts, covering nipples, hands covering breasts, pasties, nippleless, covering crotch, hands covering crotch, panties covering pussy, underwear covering crotch, convenient censoring, pubic hair';
 
-export const EXPLICIT_FULL_NUDE_REQUEST_RE =
-  /(?:脱光|全裸|一丝不挂|光着身子|赤身裸体|全身脱掉|衣服全?脱掉|把衣服脱了|不穿衣服|连衣服都没穿|\b(?:completely\s+nude|fully\s+nude|strip\s+naked|all\s+clothes\s+off)\b)/i;
-
 export const R18_POSITIVE_PREFIX = 'nsfw';
 
 export const DEFAULT_NSFW_BODY_ANCHORS = 'smooth dewy skin, slender waist, curvy,';
 
 export const DEFAULT_COSTUME_NSFW =
   'completely nude, topless, bare breasts, nipples, bottomless, pussy, pink pussy, hairless, no bra, no panties,';
-
-export const EXPLICIT_NUDITY_OUTFIT_TAG_RE =
-  /\b(?:nude|naked|topless|bare\s+breasts?|nipples?)\b/i;
-
-export const USER_UNDRESS_INTENT_RE =
-  /(?:脱|全裸|裸|果体|不穿|一丝不挂|光着|露胸|露点|露奶|色图|涩图|瑟瑟|r18|nsfw|nude|naked|topless)/i;
 
 export const DEFAULT_CUSTOM_OC_WARDROBE: readonly OcOutfitPreset[] = [
   {
@@ -224,20 +312,6 @@ export const VALID_PO_CLUSTERS: ReadonlySet<string> = new Set<OcPoseCluster>([
   'duo_cuddle',
   'duo_intimate',
 ]);
-
-export const EXPLICIT_USER_NSFW_RE =
-  /(?:\br18g?\b|\bnsfw\b|\bhentai\b|\bnude\b|\bnaked\b|\btopless\b|\bbottomless\b|\bsex\b|\berotic\b|\blewd\b|涩图|色图|瑟瑟|涩涩|黄图|裸体|全裸|半裸|脱光|脱衣|脱掉|脱下|不穿|私房(?:照|写真)|床照|福利照|福利图|深夜福利|衣服怎么穿上了|怎么(?:又|还)?穿(?:上|着)?衣服|没批|色一点|涩一点|更色|更涩|过分一点|来点刺激|大尺度|尺度大|内衣照|无码|露奶|露点|露胸|露逼|露穴|露乳|白虎(?!姬)|白虎穴|小穴|嫩穴|蜜穴|骚穴|阴部|下体|(?<!审|报|受)批(?!评|判|准|改|发|量|次|注|示|复|阅|文|件|条)|掰开|拨开|扒开|张开腿|分开腿|(?:把|双|两)?腿[\p{L}]{0,2}(?:张开|分开|掰开)|M字?(?:腿|开腿|掰开|手扣)|私处|做爱|后入|骑乘|传教士|正常位|交合处?|结合处|抽插|自慰|手扣|掰开扣|扣逼|抠逼|扣穴|抠穴|扣湿|扣出水|揉(?:小)?豆豆|揉阴蒂|摸豆豆|摸下面|手指插|插手指|自己(?:扣|抠|摸)|内射|口交|深喉|舔肉棒|吃鸡巴|帮我口|乳交|夹乳|胸推|手交|撸杆|撸管|帮我撸|足交|颜射|射脸|射一脸|射胸|丝带缚腕|捆绑|绑床头|俯卧压床|侧卧抬腿|侧入|抱腿深压|种付压|压腕|火车便当|悬空抱干|淋浴贴玻璃|浴缸后入|情趣内衣|透视装|真空上阵|胖次|内裤|底裤|丁字裤|裙底|掀裙|走光|擦边)/iu;
-
-export const EXPLICIT_DUO_INTENT_RE =
-  /(?:双人|合照|情侣照|双女主?|百合|\b2girls\b|\b1boy\b|和我一起|跟我一起|抱抱我|抱着你|抱着我|环抱你|从背后抱|背后环抱|坐我腿上|坐在?膝上|坐怀|公主抱|横抱你|壁咚|耳边低语|十指紧扣|相拥|贴脸依偎|同眠|抱着睡|骑乘位?|反骑|传教士|正常位|后入位?|侧入位?|侧卧抬腿|俯卧压床|抱腿深压|种付压|压腕|火车便当|悬空抱干|口交|深喉|帮我口|吃鸡巴|舔肉棒|乳交|夹乳|胸推|手交|撸杆|撸管|帮我撸|足交|颜射|射脸|射一脸|射胸|丝带缚腕|绑床头|淋浴贴玻璃|浴缸后入|双人瑟瑟|双人涩图|和我做爱|跟我做爱)/i;
-
-export const YURI_DUO_RE = /(?:百合|双女主?|女女|\b2girls\b|\byuri\b|闺蜜贴贴|两个女孩)/i;
-
-export const SPICY_POSE_HINT_RE =
-  /(?:性感|撩人|魅惑|曲线|事业线|显身材|火辣|诱惑|顶胯|翘臀|S形|兔女郎|纯欲)/i;
-
-export const EXPLICIT_TAG_FILTER_RE =
-  /\b(?:nsfw|uncensored|rating\s*:\s*explicit|rating\s*:\s*questionable|completely\s+nude|nude|naked|topless|bottomless|nipples?|areolae?|pussy|open\s+pussy|pussy\s+focus|cleft\s+of\s+venus|bare\s+ass|crotchless|vaginal?|penis|cum|sex|masturbat\w*|fingering|clitoris|spread\s+legs|exposed\s+breasts?|bare\s+breasts?|cameltoe|anus|asshole)\b/i;
 
 export function ensureTrailingComma(text: string): string {
   const trimmed = text.trim().replace(/,+$/, '').trim();

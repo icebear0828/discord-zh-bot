@@ -1,14 +1,13 @@
 import { splitTopLevelTags } from '../../imagePromptProcessor.js';
+import {
+  DISTAL_FOOTWEAR_OR_SHIN_TAG_RE,
+  EYE_OR_HEAD_UC_NOISE_RE,
+  HEAD_AND_UPPER_APPEARANCE_TAG_RE,
+  PANTYHOSE_OR_TIGHTS_RE,
+  THIGHHIGHS_OR_STOCKINGS_RE,
+  UPPER_GARMENT_OR_BREAST_TAG_RE,
+} from './selfieLexicon.js';
 import { ensureTrailingComma } from './selfieTypesAndDefaults.js';
-
-const HEAD_AND_UPPER_APPEARANCE_TAG_RE =
-  /\b(?:hair|bangs|sidelocks|ahoge|updo|ponytail|twin\s*tails|twintails|braids?|bun|tendrils?|eyes?|pupils?|highlights|mole|freckles|glasses|earrings?|studs?|temple|forehead|cheeks?|lips?|mouth|chin|face|facial|headband|hairclip|hairpin|barrette|hair\s+ornament|beret|hat|cap|ribbon\s+bow|suzu\s+bell|camellia\s+flower|amethyst\s+gem|butterfly|breasts?|chest|cleavage|collarbone|shoulders?|neck)\b/i;
-
-const UPPER_GARMENT_OR_BREAST_TAG_RE =
-  /\b(?:throat|neck|necklace|choker|collar|neckerchief|necktie|bowtie|brooch|clasp|shoulders?|spaghetti\s+straps?|shoulder\s+straps?|camisole\s+strap|crossbody|mini\s+bag|shawl|cover-up|sleeves?|sleeve|cuffs?|wristlets?|wrist|gloves?|halter\s+top|crop\s+top|knit\s+top|summer\s+top|serafuku\s+top|blouse|shirt|sweater|cardigan|jacket|blazer|coat|capelet|cloak|bodice|corset|sweetheart\s+cups?|camisole(?!\s+mini)|bra|bralette|topless|bare\s+breasts?|breasts?|nipples?|underbust|torso\s+and\s+hips|obi\s+sash|obi)\b/i;
-
-const DISTAL_FOOTWEAR_OR_SHIN_TAG_RE =
-  /\b(?:shoes?|boots?|loafers?|sandals?|pumps?|heels?|mary\s+janes?|sneakers?|slippers?|anklet|ankle\s+straps?|ankle\s+socks?|knee-high\s+socks?|over-the-knee|tabi\s+socks?|shins?|calves|calf|bare\s+feet|bare\s+indoor\s+feet|barefoot|no\s+shoes?)\b/i;
 
 export type LowerLegwearKind = 'pantyhose' | 'thighhighs' | 'bare';
 export type LowerBottomKind = 'skirt' | 'shorts' | 'leotard' | 'dress' | 'none';
@@ -19,9 +18,9 @@ export function classifyLowerCostumeTraits(costumeLine: string): {
   bottomKind: LowerBottomKind;
 } {
   const lower = costumeLine.toLowerCase();
-  const legwearKind: LowerLegwearKind = /\b(?:pantyhose|tights)\b/.test(lower)
+  const legwearKind: LowerLegwearKind = PANTYHOSE_OR_TIGHTS_RE.test(lower)
     ? 'pantyhose'
-    : /\b(?:thighhighs?|thigh-high|stockings?|garter)\b/.test(lower)
+    : THIGHHIGHS_OR_STOCKINGS_RE.test(lower)
       ? 'thighhighs'
       : 'bare';
 
@@ -171,8 +170,6 @@ export function buildLowerBodyCostumeLine(
 
   return ensureTrailingComma(kept.join(', '));
 }
-
-const EYE_OR_HEAD_UC_NOISE_RE = /\b(?:hair over eyes|obscured eyes|mismatched pupils|long neck|twisted neck),\s*/gi;
 
 export function cleanUcForLowerCloseUp(uc: string): string {
   return uc.replace(EYE_OR_HEAD_UC_NOISE_RE, '');

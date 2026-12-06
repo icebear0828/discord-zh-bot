@@ -3,14 +3,17 @@ import { BUILTIN_OC_POSES, type OcPosePreset } from '../../ocPoseCatalog.js';
 import { LlmError, type LlmClient, type LlmUsage } from '../../llmClient.js';
 import { isSafetyRefusalReply } from '../aiSafetyAndTokens.js';
 import {
-  BACK_FOCUS_RE,
   buildBodyFocusCorpus,
-  DUO_COUPLING_CLOSEUP_RE,
   enforceFootFocusGuardrail,
   enforceGenitalFocusGuardrail,
+  hasMatchedCatalogPoseKeyword,
+} from './selfieBodyFocus.js';
+import {
+  BACK_FOCUS_RE,
+  BAREFOOT_LEGWEAR_TAGS,
+  DUO_COUPLING_CLOSEUP_RE,
   FOOT_FOCUS_RE,
   GENITAL_FOCUS_RE,
-  hasMatchedCatalogPoseKeyword,
   HIP_ASS_FOCUS_RE,
   LEG_FOCUS_RE,
   PANTIES_ASIDE_RE,
@@ -18,7 +21,7 @@ import {
   SOLO_MASTURBATION_FOCUS_RE,
   SPREAD_PUSSY_FOCUS_RE,
   WAIST_FOCUS_RE,
-} from './selfieBodyFocus.js';
+} from './selfieLexicon.js';
 import { listOcOutfits } from './selfieOutfitsAndOotd.js';
 import { compileOcSelfiePrompt } from './selfiePromptCompiler.js';
 import { sanitizeFieldTags } from './selfieTagParser.js';
@@ -335,7 +338,7 @@ export async function planSpecificSelfieShot(params: {
   }
   if (parsed['barefoot'] === true && !baseSpec.legwear) {
     merged.barefoot = true;
-    merged.legwear = 'bare legs, barefoot, no socks, no shoes';
+    merged.legwear = BAREFOOT_LEGWEAR_TAGS;
   }
   if (merged.framing === 'full' && (!plannedAspect || merged.aspect === '1:1')) {
     merged.aspect = '2:3';

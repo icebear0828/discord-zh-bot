@@ -5,7 +5,83 @@ import {
   inferOcSelfieSpecFromTurn,
   type AiOcProfile,
   type OcOutfitPreset,
+  type OcPosePreset,
 } from '../../src/services/aiOcSelfie.js';
+
+const PLAN_A_TEST_POSES: readonly OcPosePreset[] = [
+  {
+    id: 'full_nsfw_p091',
+    name: '拨开内裤特写',
+    cluster: 'nsfw_spread',
+    tier: 'nsfw',
+    framing: 'full',
+    defaultAngle: 'low',
+    keywordsZh: ['拨开内裤'],
+    actionTags:
+      'lying on back, m legs, foreshortening, panties aside, pulling white lace panties aside, 1.15::open pussy, pink pussy::, hairless, uncensored',
+    sentence: 'Reclining in foreshortened view while pulling her white lace panties aside,',
+  },
+  {
+    id: 'full_nsfw_p087',
+    name: 'M腿展示白虎',
+    cluster: 'nsfw_present',
+    tier: 'nsfw',
+    framing: 'full',
+    defaultAngle: 'low',
+    keywordsZh: ['M腿展示'],
+    actionTags:
+      'lying on back, m legs, legs spread wide, foreshortening, pussy focus, 1.15::open pussy, pink pussy::, hairless, uncensored',
+    sentence: 'Lying back in a foreshortened M-leg pose with blushing face and open thighs,',
+  },
+  {
+    id: 'full_nsfw_p085',
+    name: 'M腿双手掰开',
+    cluster: 'nsfw_spread',
+    tier: 'nsfw',
+    framing: 'full',
+    defaultAngle: 'low',
+    keywordsZh: ['双手掰开'],
+    actionTags:
+      'lying on back, m legs, foreshortening, spreading own pussy, pussy focus, 1.15::open pussy, pink pussy::, hairless, uncensored',
+    sentence: 'Lying back in foreshortened view while gently spreading her own pussy,',
+  },
+  {
+    id: 'full_nsfw_p081',
+    name: 'M掰开手扣',
+    cluster: 'nsfw_masturbate',
+    tier: 'nsfw',
+    framing: 'full',
+    defaultAngle: 'low',
+    keywordsZh: ['M掰开手扣', '掰开手扣'],
+    actionTags:
+      'lying on back, m legs, foreshortening, female masturbation, fingering own pussy, 1.15::open pussy, pink pussy, pussy juice::, hairless, uncensored',
+    sentence: 'Reclining in foreshortened view with M-legs wide while fingering herself,',
+  },
+  {
+    id: 'full_nsfw_p082',
+    name: '仰躺自慰揉豆',
+    cluster: 'nsfw_masturbate',
+    tier: 'nsfw',
+    framing: 'full',
+    defaultAngle: 'low',
+    keywordsZh: ['自慰揉豆'],
+    actionTags:
+      'lying on back, m legs, foreshortening, female masturbation, rubbing clitoris, 1.15::open pussy, pink pussy::, hairless, uncensored',
+    sentence: 'Lying back in foreshortened perspective with fingers teasing herself,',
+  },
+  {
+    id: 'full_nsfw_p092',
+    name: '猫式翘臀回眸',
+    cluster: 'nsfw_open',
+    tier: 'nsfw',
+    framing: 'full',
+    defaultAngle: 'three_quarter',
+    keywordsZh: ['猫式翘臀'],
+    actionTags:
+      'on all fours, from behind, ass focus, bare ass, pussy from behind, pink pussy, looking back over shoulder, hairless, uncensored',
+    sentence: 'Kneeling on all fours and looking back over her shoulder with her hips raised,',
+  },
+];
 
 const CAMELLIA_OUTFIT: OcOutfitPreset = {
   id: 'crimson_signature',
@@ -231,6 +307,7 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
     const asideCompiled = compileOcSelfiePrompt({
       oc: TEST_OC,
       activeOutfit: CAMELLIA_OUTFIT,
+      poses: PLAN_A_TEST_POSES,
       spec: asideSpec!,
       userContent: '把内裤拨到一边看看你的白虎小穴特写',
       allowNsfw: true,
@@ -260,6 +337,7 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
     const openCompiled = compileOcSelfiePrompt({
       oc: TEST_OC,
       activeOutfit: CAMELLIA_OUTFIT,
+      poses: PLAN_A_TEST_POSES,
       spec: openSpec!,
       userContent: '看看批',
       allowNsfw: true,
@@ -296,6 +374,7 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
     const spreadCompiled = compileOcSelfiePrompt({
       oc: TEST_OC,
       activeOutfit: CAMELLIA_OUTFIT,
+      poses: PLAN_A_TEST_POSES,
       spec: spreadSpec!,
       userContent: '有没有掰开来的色图看看',
       allowNsfw: true,
@@ -325,6 +404,7 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
     const fingerCompiled = compileOcSelfiePrompt({
       oc: TEST_OC,
       activeOutfit: CAMELLIA_OUTFIT,
+      poses: PLAN_A_TEST_POSES,
       spec: fingerSpec!,
       userContent: '来张M掰开手扣的图',
       allowNsfw: true,
@@ -346,6 +426,7 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
     const masturbateCompiled = compileOcSelfiePrompt({
       oc: TEST_OC,
       activeOutfit: CAMELLIA_OUTFIT,
+      poses: PLAN_A_TEST_POSES,
       spec: masturbateSpec!,
       userContent: '拍张自己扣逼自慰的照片看看',
       allowNsfw: true,
@@ -366,6 +447,7 @@ describe('Lower-body close-up framing (`lower`): triggers, outfit-aware cropping
     const assCompiled = compileOcSelfiePrompt({
       oc: TEST_OC,
       activeOutfit: CAMELLIA_OUTFIT,
+      poses: PLAN_A_TEST_POSES,
       spec: assSpec!,
       userContent: '来张翘臀屁股特写涩图',
       allowNsfw: true,
