@@ -10,11 +10,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { drawCommand } from '../../src/commands/ai/draw.js';
 import { img2imgCommand } from '../../src/commands/ai/img2img.js';
 import { IMAGE_MODEL_V5_FULL } from '../../src/config/defaults.js';
-import { createDatabase } from '../../src/db/database.js';
-import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import { ImageRepo } from '../../src/db/repositories/imageRepo.js';
 import { handleImageStringSelect } from '../../src/interactions/imageHandler.js';
-import { ImageClient, type ImageGenerateRequest } from '../../src/services/imageClient.js';
+import type { ImageClient, ImageGenerateRequest } from '../../src/services/imageClient.js';
 import {
   applyNaiStylePresetToPrompt,
   isValidNaiStylePresetId,
@@ -22,10 +20,8 @@ import {
   resolveNaiStylePreset,
   resolveSelfieAutoStyleSpec,
 } from '../../src/services/image/naiStyleCatalog.js';
-import { DefaultImagePromptProcessor } from '../../src/services/imagePromptProcessor.js';
-import { ImageService } from '../../src/services/imageService.js';
-import type { AppContext } from '../../src/ui/embeds.js';
 import { buildUserImageMenuView } from '../../src/ui/imageMenuBuilder.js';
+import { createTestHarness } from '../helpers/testContext.js';
 
 describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
   it('exposes none + all 8 verified style presets (including Style 08 V5 R18) with Discord-safe option lengths', () => {
@@ -82,7 +78,6 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
       isDuo: false,
       hasHardcoreExplicit: false,
       brightDaylightScene: false,
-      ocProfileId: 'crimson_camellia',
     });
     expect(r18Boudoir.presetId).toBe('style_08');
     expect(r18Boudoir.artistString).toBe(
@@ -107,7 +102,6 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
       isDuo: true,
       hasHardcoreExplicit: true,
       brightDaylightScene: false,
-      ocProfileId: 'crimson_camellia',
     });
     expect(r18Hardcore.presetId).toBe('style_08');
     expect(r18Hardcore.artistString).toBe(
@@ -233,12 +227,6 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
     rawDb.close();
 
     // Full workbench + /draw integration
-    const db = createDatabase(':memory:');
-    const guildConfig = new GuildConfigRepo(db);
-    const imageRepo = new ImageRepo(db);
-    const cfg = guildConfig.getOrCreate('g1');
-    guildConfig.updateImageGen('g1', { ...cfg.imageGen, cooldownSec: 0 });
-
     const tinyPng = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
       'base64',
@@ -254,19 +242,14 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
       getGalleryUrl: () => 'https://gallery.local',
       generate: generateSpy,
     } as unknown as ImageClient;
-    const imageService = new ImageService(
-      guildConfig,
-      imageRepo,
+    const { ctx, close } = createTestHarness({
       imageClient,
-      new DefaultImagePromptProcessor(),
-      { sleepFn: async () => undefined },
-    );
-    const ctx = {
-      db,
-      timezone: 'Asia/Shanghai',
-      repos: { guildConfig, image: imageRepo },
-      services: { image: imageService },
-    } as unknown as AppContext;
+      imageSleepFn: async () => undefined,
+    });
+    const guildConfig = ctx.repos.guildConfig;
+    const imageService = ctx.services.image!;
+    const cfg = guildConfig.getOrCreate('g1');
+    guildConfig.updateImageGen('g1', { ...cfg.imageGen, cooldownSec: 0 });
 
     expect(drawCommand.data.toJSON().options?.some((o) => o.name === 'style')).toBe(true);
     expect(img2imgCommand.data.toJSON().options?.some((o) => o.name === 'style')).toBe(true);
@@ -359,6 +342,6 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
     const lastCall = generateSpy.mock.calls.at(-1)?.[0];
     expect(lastCall?.prompt).not.toContain('yoneyama mai');
 
-    db.close();
+    close();
   });
 });

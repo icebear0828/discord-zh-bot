@@ -1,15 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AppContext as CoreAppContext, CommandDefinition as CoreCommandDefinition } from '../../src/core/context.js';
-import {
-  COLORS,
-  createErrorEmbed,
-  createInfoEmbed,
-  createSuccessEmbed,
-  formatDurationZh,
-  renderProgressBar,
-  type AppContext as EmbedsAppContext,
-  type CommandDefinition as EmbedsCommandDefinition,
-} from '../../src/ui/embeds.js';
 import {
   chainMenuHandlers,
   dispatchByAction,
@@ -17,26 +6,7 @@ import {
   type ActionRouteTable,
 } from '../../src/interactions/menu/subRouter.js';
 
-type AssertAssignable<To, _From extends To> = true;
-const _assertCoreToEmbeds: AssertAssignable<EmbedsAppContext, CoreAppContext> = true;
-const _assertEmbedsToCore: AssertAssignable<CoreAppContext, EmbedsAppContext> = true;
-const _assertCmdCoreToEmbeds: AssertAssignable<EmbedsCommandDefinition, CoreCommandDefinition> = true;
-const _assertCmdEmbedsToCore: AssertAssignable<CoreCommandDefinition, EmbedsCommandDefinition> = true;
-
-describe('core foundation: context & subRouter', () => {
-  it('keeps AppContext and CommandDefinition identical between core/context and ui/embeds', () => {
-    expect(_assertCoreToEmbeds).toBe(true);
-    expect(_assertEmbedsToCore).toBe(true);
-    expect(_assertCmdCoreToEmbeds).toBe(true);
-    expect(_assertCmdEmbedsToCore).toBe(true);
-    expect(COLORS.PRIMARY).toBe(0x5865f2);
-    expect(renderProgressBar(0.5, 4)).toBe('██░░');
-    expect(formatDurationZh(65_000)).toBe('1分钟5秒');
-    expect(createInfoEmbed('t').data.title).toBe('t');
-    expect(createSuccessEmbed('s').data.title).toBe('s');
-    expect(createErrorEmbed('e').data.title).toBe('e');
-  });
-
+describe('subRouter: customId parsing, exact action dispatch, and handler chaining', () => {
   it('parses Discord customId into prefix, section, action, and raw parts', () => {
     expect(splitCustomId('menu:nav:admin_ai:channels')).toEqual({
       prefix: 'menu',

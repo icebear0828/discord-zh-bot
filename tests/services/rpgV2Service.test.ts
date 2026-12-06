@@ -16,6 +16,7 @@ import {
   WORLD_BOSS_NORMAL_BONUS_CAP,
   generateShopRpgLoot,
   generateTierItem,
+  xpNeededForRpgLevel,
   type RpgServiceOptions,
 } from '../../src/services/rpgService.js';
 
@@ -713,6 +714,79 @@ describe('RpgService v2 (Affixes, Reforge, Abyss, Arena, Public Duel, Co-op Raid
     expect(vanguardDust).toBeLessThanOrEqual(18);
     expect(mvpDust).toBe(vanguardDust + 8);
     expect(rpgRepo.getCharacter('g1', 'archmage')?.arcaneDust).toBe(mvpDust);
+
+    db.close();
+  });
+
+  it('backfills lastIdleClaimAt from old updatedAt BEFORE cross-day reset overwrites updatedAt', () => {
+    const { db, rpgRepo, rpg } = createV2Fixture();
+    const oldUpdatedAt = Date.parse('2026-05-01T10:00:00+08:00');
+    const nextDayNow = Date.parse('2026-05-02T02:00:00+08:00'); // 16 hours later, crossed midnight
+    rpgRepo.createCharacter({
+      guildId: 'g1',
+      userId: 'u-legacy-idle',
+      classKey: 'warrior',
+      classSelected: true,
+      stamina: 1,
+      lastStaminaDate: '2026-05-01',
+      lastIdleClaimAt: 0,
+      dustBackfilled: true,
+      updatedAt: oldUpdatedAt,
+    });
+
+    const refreshed = rpg.getOrCreateCharacter('g1', 'u-legacy-idle', nextDayNow);
+    expect(refreshed.lastIdleClaimAt).toBe(oldUpdatedAt);
+    expect(refreshed.updatedAt).toBe(nextDayNow);
+    expect(refreshed.lastStaminaDate).toBe('2026-05-02');
+    expect(refreshed.stamina).toBe(5);
+
+    const preview = rpg.previewIdleHarvest('g1', 'u-legacy-idle', nextDayNow);
+    expect(preview.accruedMs).toBe(16 * 3_600_000);
+    expect(preview.canClaim).toBe(true);
+
+    db.close();
+  });
+
+  it('allows system auto-settlement of public trials when actorUserId === null and rejects non-owners', () => {
+    const { db, rpgRepo, rpg } = createV2Fixture();
+    const nowMs = Date.parse('2026-05-10T12:00:00+08:00');
+    rpg.chooseOrSwitchClass('g1', 'u-owner', 'paladin', nowMs);
+    const ch = rpgRepo.getCharacter('g1', 'u-owner')!;
+    rpgRepo.saveCharacter({
+      ...ch,
+      level: 9,
+      xp: xpNeededForRpgLevel(9),
+      updatedAt: nowMs,
+    });
+
+    const started = rpg.startPublicBreakthroughTrial('g1', 'ch-game', 'u-owner', nowMs);
+    expect(started.ok).toBe(true);
+    if (!started.ok) {
+      db.close();
+      return;
+    }
+
+    const wrongActor = rpg.settlePublicTrial(
+      started.trial.id,
+      'u-intruder',
+      nowMs + 61_000,
+      () => 0.01,
+    );
+    expect(wrongActor).toEqual({ ok: false, reason: 'not_owner' });
+
+    const autoSettled = rpg.settlePublicTrial(
+      started.trial.id,
+      null,
+      nowMs + 61_000,
+      () => 0.01,
+    );
+    expect(autoSettled.ok).toBe(true);
+    if (!autoSettled.ok) {
+      db.close();
+      return;
+    }
+    expect(autoSettled.succeeded).toBe(true);
+    expect(autoSettled.character.level).toBe(10);
 
     db.close();
   });

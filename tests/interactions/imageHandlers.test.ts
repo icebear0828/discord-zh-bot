@@ -1,6 +1,5 @@
 import {
   MessageFlags,
-  PermissionFlagsBits,
   type APIActionRowComponent,
   type APIEmbed,
   type APIMessageActionRowComponent,
@@ -17,13 +16,6 @@ import {
   DEFAULT_NAI_NEGATIVE_PROMPT,
   DEFAULT_NAI_POSITIVE_PROMPT,
 } from '../../src/config/defaults.js';
-import { createDatabase } from '../../src/db/database.js';
-import { CreditLoanRepo } from '../../src/db/repositories/creditLoanRepo.js';
-import { FunRepo } from '../../src/db/repositories/funRepo.js';
-import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
-import { ImageRepo } from '../../src/db/repositories/imageRepo.js';
-import { InviteRepo } from '../../src/db/repositories/inviteRepo.js';
-import { ProfileRepo } from '../../src/db/repositories/profileRepo.js';
 import {
   handleImageButton,
   handleImageModal,
@@ -34,14 +26,10 @@ import {
   tryHandleAdminImageStringSelect,
 } from '../../src/interactions/imageHandler.js';
 import { routeInteraction } from '../../src/interactions/router.js';
-import { CreditLoanService } from '../../src/services/creditLoanService.js';
-import { ImageClient } from '../../src/services/imageClient.js';
-import { DefaultImagePromptProcessor } from '../../src/services/imagePromptProcessor.js';
-import { ImageService } from '../../src/services/imageService.js';
-import { LevelingService } from '../../src/services/levelingService.js';
-import type { AppContext } from '../../src/ui/embeds.js';
+import type { ImageClient } from '../../src/services/imageClient.js';
 import { buildImageBatchResultMessages } from '../../src/ui/imageMenuBuilder.js';
 import type { MenuActor } from '../../src/ui/menuShared.js';
+import { createTestCtx, makeMockMember } from '../helpers/testContext.js';
 
 const TINY_PNG_BYTES = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -49,34 +37,12 @@ const TINY_PNG_BYTES = Buffer.from(
 );
 
 function makeMember(userId: string, admin = false) {
-  return {
-    id: userId,
-    displayName: `User-${userId}`,
-    permissions: {
-      has: (bit: bigint) =>
-        Boolean(
-          admin &&
-            (bit === PermissionFlagsBits.Administrator || bit === PermissionFlagsBits.ManageGuild),
-        ),
-    },
-    roles: {
-      cache: new Map<string, { id: string }>(),
-    },
-  };
+  return makeMockMember(userId, { isAdmin: admin });
 }
 
 function createImageTestCtx(opts?: {
   generateFn?: (req: unknown) => Promise<{ buffer: Buffer; model: string; attempts: number }>;
 }) {
-  const db = createDatabase(':memory:');
-  const guildConfig = new GuildConfigRepo(db);
-  const imageRepo = new ImageRepo(db);
-  const profile = new ProfileRepo(db);
-  const fun = new FunRepo(db);
-  const invite = new InviteRepo(db);
-  const creditLoanRepo = new CreditLoanRepo(db);
-  const creditLoan = new CreditLoanService(db, guildConfig, profile, creditLoanRepo, 'Asia/Shanghai');
-  const leveling = new LevelingService(guildConfig, profile, invite, creditLoan);
   const generateSpy = vi.fn(
     opts?.generateFn ??
       (async () => ({
@@ -91,33 +57,19 @@ function createImageTestCtx(opts?: {
     generate: generateSpy,
   } as unknown as ImageClient;
 
-  const imageService = new ImageService(
-    guildConfig,
-    imageRepo,
-    mockClient,
-    new DefaultImagePromptProcessor(),
-    { sleepFn: async () => undefined },
-  );
+  const ctx = createTestCtx({
+    imageClient: mockClient,
+    imageSleepFn: async () => undefined,
+  });
 
-  const ctx = {
-    db,
-    timezone: 'Asia/Shanghai',
-    repos: {
-      guildConfig,
-      image: imageRepo,
-      profile,
-      fun,
-      invite,
-      creditLoan: creditLoanRepo,
-    },
-    services: {
-      image: imageService,
-      leveling,
-      creditLoan,
-    },
-  } as unknown as AppContext;
-
-  return { db, guildConfig, imageRepo, generateSpy, imageService, ctx };
+  return {
+    db: ctx.db,
+    guildConfig: ctx.repos.guildConfig,
+    imageRepo: ctx.repos.image!,
+    generateSpy,
+    imageService: ctx.services.image!,
+    ctx,
+  };
 }
 
 describe('/draw command & img:* interactions', () => {

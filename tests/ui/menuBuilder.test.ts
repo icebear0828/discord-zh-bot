@@ -1,44 +1,9 @@
 import { ComponentType, type APIEmbed, type APIActionRowComponent, type APIMessageActionRowComponent } from 'discord.js';
 import { describe, expect, it } from 'vitest';
-import { createDatabase } from '../../src/db/database.js';
-import { ChaosRepo } from '../../src/db/repositories/chaosRepo.js';
-import { FunRepo } from '../../src/db/repositories/funRepo.js';
-import { GiveawayRepo } from '../../src/db/repositories/giveawayRepo.js';
-import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
-import { InviteRepo } from '../../src/db/repositories/inviteRepo.js';
-import { ProfileRepo } from '../../src/db/repositories/profileRepo.js';
-import { RedPacketRepo } from '../../src/db/repositories/redPacketRepo.js';
-import { RolePanelRepo } from '../../src/db/repositories/rolePanelRepo.js';
-import { ShopRepo } from '../../src/db/repositories/shopRepo.js';
-import { SocialPetRepo } from '../../src/db/repositories/socialPetRepo.js';
-import { TicketRepo } from '../../src/db/repositories/ticketRepo.js';
-import { WorldEventRepo } from '../../src/db/repositories/worldEventRepo.js';
-import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
-import { CreditLoanRepo } from '../../src/db/repositories/creditLoanRepo.js';
-import { ImageRepo } from '../../src/db/repositories/imageRepo.js';
-import { RpgRepo } from '../../src/db/repositories/rpgRepo.js';
-import { BlackjackManager, type Card } from '../../src/services/blackjackService.js';
-import { ChaosService } from '../../src/services/chaosService.js';
-import { CreditLoanService } from '../../src/services/creditLoanService.js';
-import { EconomyService } from '../../src/services/economyService.js';
-import { FunService } from '../../src/services/funService.js';
-import { GiveawayService } from '../../src/services/giveawayService.js';
-import { InviteService } from '../../src/services/inviteService.js';
-import { LevelingService } from '../../src/services/levelingService.js';
-import { MultiplayerService } from '../../src/services/multiplayerService.js';
-import { RolePanelService } from '../../src/services/rolePanelService.js';
-import { RpgService } from '../../src/services/rpgService.js';
-import { ShopService } from '../../src/services/shopService.js';
-import { SocialPetService } from '../../src/services/socialPetService.js';
-import { TicketService } from '../../src/services/ticketService.js';
-import { WorldEventService } from '../../src/services/worldEventService.js';
-import { LlmClient } from '../../src/services/llmClient.js';
-import { AiService } from '../../src/services/aiService.js';
-import { ImageClient } from '../../src/services/imageClient.js';
-import { ImageService } from '../../src/services/imageService.js';
+import type { Card } from '../../src/services/blackjackService.js';
 import { buildLeaderboardMessage } from '../../src/commands/leveling/leaderboard.js';
 import { buildNumberBombCard, buildRouletteCard } from '../../src/ui/chaosMenuBuilder.js';
-import type { AppContext } from '../../src/ui/embeds.js';
+import type { AppContext } from '../../src/core/context.js';
 import {
   buildAdminImageView,
   buildImageLobbyMessage,
@@ -59,104 +24,10 @@ import {
   buildWorldBossCard,
   buildWorldChestCard,
 } from '../../src/ui/worldEventMenuBuilder.js';
+import { createTestCtx as createBaseTestCtx } from '../helpers/testContext.js';
 
 function createTestCtx(): AppContext {
-  const db = createDatabase(':memory:');
-  const guildConfig = new GuildConfigRepo(db);
-  const profile = new ProfileRepo(db);
-  const shop = new ShopRepo(db);
-  const fun = new FunRepo(db);
-  const ticket = new TicketRepo(db);
-  const giveaway = new GiveawayRepo(db);
-  const invite = new InviteRepo(db);
-  const rolePanel = new RolePanelRepo(db);
-  const redPacket = new RedPacketRepo(db);
-  const chaos = new ChaosRepo(db);
-  const worldEvent = new WorldEventRepo(db);
-  const socialPet = new SocialPetRepo(db);
-  const aiMemory = new AiMemoryRepo(db);
-  const creditLoanRepo = new CreditLoanRepo(db);
-  const rpgRepo = new RpgRepo(db);
-  const imageRepo = new ImageRepo(db);
-  const llmClient = new LlmClient(undefined);
-  const imageClient = new ImageClient(undefined);
-  const creditLoan = new CreditLoanService(
-    db,
-    guildConfig,
-    profile,
-    creditLoanRepo,
-    'Asia/Shanghai',
-    chaos,
-  );
-  const rpg = new RpgService(db, rpgRepo, profile, {
-    timezone: 'Asia/Shanghai',
-    guildConfigRepo: guildConfig,
-    socialPetRepo: socialPet,
-    onCoinsEarned: (gId, uId, gross, src, now) => {
-      const r = creditLoan.garnishIncomingCoins(gId, uId, gross, src, now);
-      return { garnished: r.garnished, net: r.netAmount };
-    },
-    onCreditChange: (gId, uId, delta, reason, now) => {
-      creditLoan.adjustCredit(gId, uId, delta, reason, now);
-    },
-    getCreditScore: (gId, uId) => creditLoan.getCreditProfile(gId, uId).account.score,
-  });
-
-  return {
-    db,
-    timezone: 'Asia/Shanghai',
-    repos: {
-      guildConfig,
-      profile,
-      shop,
-      fun,
-      ticket,
-      giveaway,
-      invite,
-      rolePanel,
-      redPacket,
-      chaos,
-      worldEvent,
-      socialPet,
-      aiMemory,
-      creditLoan: creditLoanRepo,
-      rpg: rpgRepo,
-      image: imageRepo,
-    },
-    services: {
-      leveling: new LevelingService(guildConfig, profile, invite, creditLoan, rpg),
-      economy: new EconomyService(db, guildConfig, profile, 'Asia/Shanghai', chaos, creditLoan),
-      blackjack: new BlackjackManager(db, profile, creditLoan),
-      shop: new ShopService(db, profile, shop, {
-        guildConfigRepo: guildConfig,
-        chaosRepo: chaos,
-        socialPetRepo: socialPet,
-        creditLoanService: creditLoan,
-        timezone: 'Asia/Shanghai',
-      }),
-      fun: new FunService(db, profile, shop, fun, 'Asia/Shanghai'),
-      ticket: new TicketService(guildConfig, ticket),
-      giveaway: new GiveawayService(giveaway),
-      invite: new InviteService(invite),
-      rolePanel: new RolePanelService(rolePanel),
-      multiplayer: new MultiplayerService(db, profile, redPacket, chaos, creditLoan),
-      chaos: new ChaosService(db, guildConfig, profile, chaos, creditLoan),
-      worldEvent: new WorldEventService(db, guildConfig, profile, worldEvent, socialPet, creditLoan),
-      socialPet: new SocialPetService(
-        db,
-        guildConfig,
-        profile,
-        shop,
-        socialPet,
-        'Asia/Shanghai',
-        creditLoan,
-      ),
-      ai: new AiService(guildConfig, aiMemory, llmClient),
-      image: new ImageService(guildConfig, imageRepo, imageClient),
-      creditLoan,
-      rpg,
-    },
-  };
+  return createBaseTestCtx({ withImageService: true });
 }
 
 function assertDiscordMessageLimits(

@@ -1,27 +1,10 @@
 import { Events, type Client, type GuildMember, type PartialGuildMember } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
-import { createDatabase } from '../../src/db/database.js';
-import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
-import { InviteRepo } from '../../src/db/repositories/inviteRepo.js';
 import { registerGuildMemberAddEvent } from '../../src/events/guildMemberAdd.js';
 import { registerGuildMemberRemoveEvent } from '../../src/events/guildMemberRemove.js';
 import { registerInviteEvents } from '../../src/events/inviteEvents.js';
-import { InviteService } from '../../src/services/inviteService.js';
 import { renderTemplate } from '../../src/services/welcomeService.js';
-import type { AppContext } from '../../src/ui/embeds.js';
-
-function createMinimalCtx(): { ctx: AppContext; close: () => void } {
-  const db = createDatabase(':memory:');
-  const guildConfig = new GuildConfigRepo(db);
-  const inviteRepo = new InviteRepo(db);
-  const invite = new InviteService(inviteRepo);
-  const ctx = {
-    db,
-    repos: { guildConfig, invite: inviteRepo },
-    services: { invite },
-  } as unknown as AppContext;
-  return { ctx, close: () => db.close() };
-}
+import { createTestHarness as createMinimalCtx } from '../helpers/testContext.js';
 
 describe('welcomeService & welcome/invite events', () => {
   it('replaces known template tokens in a single pass without expanding user content', () => {

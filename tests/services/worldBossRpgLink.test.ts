@@ -2,43 +2,32 @@ import { MessageFlags, type ButtonInteraction } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ECONOMY_CONFIG } from '../../src/config/defaults.js';
 import { PET_BOSS_BONUS_CAP } from '../../src/config/economyConstants.js';
-import { createDatabase } from '../../src/db/database.js';
-import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
-import { ProfileRepo } from '../../src/db/repositories/profileRepo.js';
-import { SocialPetRepo } from '../../src/db/repositories/socialPetRepo.js';
-import { WorldEventRepo } from '../../src/db/repositories/worldEventRepo.js';
 import { handleWorldEventButton } from '../../src/interactions/worldEventHandler.js';
 import {
   RPG_BOSS_HEAVY_BONUS_CAP,
   RPG_BOSS_NORMAL_BONUS_CAP,
-  WorldEventService,
   type BossAttackMode,
   type RpgWorldBossBonus,
   type RpgWorldBossBridge,
 } from '../../src/services/worldEventService.js';
-import type { AppContext } from '../../src/ui/embeds.js';
 import {
   buildWorldBossCard,
   formatBossAttackLog,
   parseBossRewardsJson,
 } from '../../src/ui/worldEventMenuBuilder.js';
+import { createTestHarness } from '../helpers/testContext.js';
 
 function createFixture(rpgBridge?: RpgWorldBossBridge) {
-  const db = createDatabase(':memory:');
-  const configRepo = new GuildConfigRepo(db);
-  const profileRepo = new ProfileRepo(db);
-  const worldEventRepo = new WorldEventRepo(db);
-  const socialPetRepo = new SocialPetRepo(db);
-  const worldEvent = new WorldEventService(
-    db,
-    configRepo,
-    profileRepo,
-    worldEventRepo,
-    socialPetRepo,
-    undefined,
-    rpgBridge,
-  );
-  return { db, configRepo, profileRepo, worldEventRepo, socialPetRepo, worldEvent };
+  const { ctx } = createTestHarness({ worldBossBridge: rpgBridge });
+  return {
+    ctx,
+    db: ctx.db,
+    configRepo: ctx.repos.guildConfig,
+    profileRepo: ctx.repos.profile,
+    worldEventRepo: ctx.repos.worldEvent,
+    socialPetRepo: ctx.repos.socialPet,
+    worldEvent: ctx.services.worldEvent,
+  };
 }
 
 function makeButtonInteractionMock(options: {
@@ -277,26 +266,13 @@ describe('World Boss <-> RPG Bridge linkage (TDD)', () => {
       awardBossKillDust: () => new Map([['u-hero', 18]]),
     };
 
-    const { db, configRepo, profileRepo, worldEventRepo, socialPetRepo, worldEvent } =
-      createFixture(bridge);
+    const { ctx, db, configRepo, worldEvent } = createFixture(bridge);
     const cfg = configRepo.getOrCreate('g1');
     configRepo.updateGames('g1', {
       ...cfg.games,
       bossBaseHp: 320,
       bossRewardPool: 1000,
     });
-
-    const ctx = {
-      repos: {
-        guildConfig: configRepo,
-        profile: profileRepo,
-        worldEvent: worldEventRepo,
-        socialPet: socialPetRepo,
-      },
-      services: {
-        worldEvent,
-      },
-    } as unknown as AppContext;
 
     const boss = worldEvent.spawnBoss('g1', 'c1', Date.now(), () => 0.5);
 

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createDatabase } from '../../src/db/database.js';
@@ -20,7 +21,7 @@ import {
 } from '../../src/services/aiOcSelfie.js';
 import { shouldRunSidecarShotPlanner } from '../../src/services/ai/selfie/selfieShotPlanner.js';
 import { extractRecentSelfieContextTurns } from '../../src/services/ai/selfie/selfieTurnInference.js';
-import { AiPackStore } from '../../src/services/aiPackStore.js';
+import { AiPackStore, createBuiltinDefaultCard } from '../../src/services/aiPackStore.js';
 import { AiService } from '../../src/services/aiService.js';
 import { LlmClient } from '../../src/services/llmClient.js';
 
@@ -181,90 +182,108 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     expect(autoDefault.id).toBe('crimson_camellia');
 
     // End-to-end through AiService when activeCardId === 'baimaoji-sister'
+    const tmpPacksDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-multibot-'));
     const db = createDatabase(':memory:');
-    const guildConfigRepo = new GuildConfigRepo(db);
-    const aiMemoryRepo = new AiMemoryRepo(db);
-    const packStore = new AiPackStore(path.resolve('./data/ai-packs'));
-    packStore.ensureInitialized();
+    try {
+      const guildConfigRepo = new GuildConfigRepo(db);
+      const aiMemoryRepo = new AiMemoryRepo(db);
+      const packStore = new AiPackStore(tmpPacksDir);
+      packStore.ensureInitialized();
+      packStore.saveCard({
+        ...createBuiltinDefaultCard(),
+        id: 'baimaoji-sister',
+        name: '白毛姬',
+        personaName: '白毛姬',
+        identityPrompt: '你是慵懒成熟的银发御姐白毛姬。',
+      });
 
-    const capturedSystemPrompts: string[] = [];
-    const capturedModels: string[] = [];
-    const mockLlm = new LlmClient(
-      {
-        baseUrl: 'https://example.invalid/v1',
-        apiKey: 'k',
-        model: 'gemma-4-31b-rp-v0.3',
-        fallbackModel: '',
-        timeoutMs: 5000,
-        maxRetries: 0,
-        rateLimitMaxRetries: 0,
-      },
-      {
-        fetchFn: async (_url, init) => {
-          const body = JSON.parse(String(init?.body ?? '{}')) as {
-            model?: string;
-            messages?: Array<{ role: string; content: string }>;
-          };
-          if (body.model) capturedModels.push(body.model);
-          const sys = (body.messages ?? [])
-            .filter((m) => m.role === 'system')
-            .map((m) => m.content)
-            .join('\n');
-          capturedSystemPrompts.push(sys);
-          return new Response(
-            JSON.stringify({
-              model: 'gemma-4-31b-rp-v0.3',
-              choices: [{ message: { role: 'assistant', content: '行吧，姐姐拍一张给你瞧瞧。' }, finish_reason: 'stop' }],
-              usage: { prompt_tokens: 100, completion_tokens: 12, total_tokens: 112 },
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          );
+      const capturedSystemPrompts: string[] = [];
+      const capturedModels: string[] = [];
+      const mockLlm = new LlmClient(
+        {
+          baseUrl: 'https://example.invalid/v1',
+          apiKey: 'k',
+          model: 'gemma-4-31b-rp-v0.3',
+          fallbackModel: '',
+          timeoutMs: 5000,
+          maxRetries: 0,
+          rateLimitMaxRetries: 0,
         },
-      },
-    );
+        {
+          fetchFn: async (_url, init) => {
+            const body = JSON.parse(String(init?.body ?? '{}')) as {
+              model?: string;
+              messages?: Array<{ role: string; content: string }>;
+            };
+            if (body.model) capturedModels.push(body.model);
+            const sys = (body.messages ?? [])
+              .filter((m) => m.role === 'system')
+              .map((m) => m.content)
+              .join('\n');
+            capturedSystemPrompts.push(sys);
+            return new Response(
+              JSON.stringify({
+                model: 'gemma-4-31b-rp-v0.3',
+                choices: [
+                  {
+                    message: { role: 'assistant', content: '行吧，姐姐拍一张给你瞧瞧。' },
+                    finish_reason: 'stop',
+                  },
+                ],
+                usage: { prompt_tokens: 100, completion_tokens: 12, total_tokens: 112 },
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          },
+        },
+      );
 
-    const fakeOcStore = {
-      listProfiles: () => mockProfiles,
-      listPoses: () => [],
-      getProfile: (id: string) => mockProfiles.find((p) => p.id === id),
-      getFilePath: () => '',
-    } as unknown as AiOcPresetStore;
+      const fakeOcStore = {
+        listProfiles: () => mockProfiles,
+        listPoses: () => [],
+        getProfile: (id: string) => mockProfiles.find((p) => p.id === id),
+        getFilePath: () => '',
+      } as unknown as AiOcPresetStore;
 
-    const aiService = new AiService(
-      guildConfigRepo,
-      aiMemoryRepo,
-      mockLlm,
-      fetch,
-      packStore,
-      () => true,
-      'Asia/Shanghai',
-      undefined,
-      fakeOcStore,
-    );
-    aiService.setGuildActiveCard('g-sister', 'baimaoji-sister');
+      const aiService = new AiService(
+        guildConfigRepo,
+        aiMemoryRepo,
+        mockLlm,
+        fetch,
+        packStore,
+        () => true,
+        'Asia/Shanghai',
+        undefined,
+        fakeOcStore,
+      );
+      aiService.setGuildActiveCard('g-sister', 'baimaoji-sister');
 
-    expect(aiService.resolveActiveOcProfile(undefined, 'g-sister').id).toBe('baimaoji_sister');
+      expect(aiService.resolveActiveOcProfile(undefined, 'g-sister').id).toBe('baimaoji_sister');
 
-    const reply = await aiService.generateReply(
-      {
-        guildId: 'g-sister',
-        channelId: 'c1',
-        userId: 'u1',
-        userName: 'icebear',
-        messageId: 'msg-1',
-        userContent: '白毛姬给我发张全身自拍看看',
-      },
-      BOT_BAIMAOJI_ID,
-    );
-    expect(reply.ok).toBe(true);
-    if (reply.ok) {
-      expect(reply.model).toBe('gemma-4-31b-rp-v0.3');
-      expect(reply.selfiePrompt?.charCaptions[0]?.char_caption).toContain('golden-amber eyes');
-      expect(reply.selfiePrompt?.charCaptions[0]?.char_caption).not.toContain('crimson eyes');
+      const reply = await aiService.generateReply(
+        {
+          guildId: 'g-sister',
+          channelId: 'c1',
+          userId: 'u1',
+          userName: 'icebear',
+          messageId: 'msg-1',
+          userContent: '白毛姬给我发张全身自拍看看',
+        },
+        BOT_BAIMAOJI_ID,
+      );
+      expect(reply.ok).toBe(true);
+      if (reply.ok) {
+        expect(reply.model).toBe('gemma-4-31b-rp-v0.3');
+        expect(reply.selfiePrompt?.charCaptions[0]?.char_caption).toContain('golden-amber eyes');
+        expect(reply.selfiePrompt?.charCaptions[0]?.char_caption).not.toContain('crimson eyes');
+      }
+      expect(capturedModels).toEqual(['gemma-4-31b-rp-v0.3']);
+      expect(capturedSystemPrompts[0]).toContain('鎏金琥珀眼眸');
+      expect(capturedSystemPrompts[0]).not.toContain('红瞳少女');
+    } finally {
+      db.close();
+      fs.rmSync(tmpPacksDir, { recursive: true, force: true });
     }
-    expect(capturedModels).toEqual(['gemma-4-31b-rp-v0.3']);
-    expect(capturedSystemPrompts[0]).toContain('鎏金琥珀眼眸');
-    expect(capturedSystemPrompts[0]).not.toContain('红瞳少女');
   });
 
   it('protects 白毛姬 in input sanitizer and strips 白毛姬 filler in shot planner', () => {

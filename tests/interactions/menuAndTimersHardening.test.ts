@@ -9,23 +9,6 @@ import {
 } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
 import { MONITOR_RETENTION_MS } from '../../src/config/economyConstants.js';
-import { createDatabase } from '../../src/db/database.js';
-import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
-import { ChaosRepo } from '../../src/db/repositories/chaosRepo.js';
-import { CreditLoanRepo } from '../../src/db/repositories/creditLoanRepo.js';
-import { FunRepo } from '../../src/db/repositories/funRepo.js';
-import { GiveawayRepo } from '../../src/db/repositories/giveawayRepo.js';
-import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
-import { InviteRepo } from '../../src/db/repositories/inviteRepo.js';
-import { MonitorRepo } from '../../src/db/repositories/monitorRepo.js';
-import { ProfileRepo } from '../../src/db/repositories/profileRepo.js';
-import { RedPacketRepo } from '../../src/db/repositories/redPacketRepo.js';
-import { RolePanelRepo } from '../../src/db/repositories/rolePanelRepo.js';
-import { RpgRepo } from '../../src/db/repositories/rpgRepo.js';
-import { ShopRepo } from '../../src/db/repositories/shopRepo.js';
-import { SocialPetRepo } from '../../src/db/repositories/socialPetRepo.js';
-import { TicketRepo } from '../../src/db/repositories/ticketRepo.js';
-import { WorldEventRepo } from '../../src/db/repositories/worldEventRepo.js';
 import {
   runGamesTick,
   runGiveawayTick,
@@ -41,113 +24,12 @@ import {
   type MenuSupportedInteraction,
 } from '../../src/interactions/menuHelpers.js';
 import { formatFriendlyError, routeInteraction } from '../../src/interactions/router.js';
-import { AiService } from '../../src/services/aiService.js';
-import { BlackjackManager } from '../../src/services/blackjackService.js';
-import { ChaosService } from '../../src/services/chaosService.js';
-import { CreditLoanService } from '../../src/services/creditLoanService.js';
-import { EconomyService } from '../../src/services/economyService.js';
-import { FunService } from '../../src/services/funService.js';
-import { GiveawayService } from '../../src/services/giveawayService.js';
-import { InviteService } from '../../src/services/inviteService.js';
-import { LevelingService } from '../../src/services/levelingService.js';
-import { MultiplayerService } from '../../src/services/multiplayerService.js';
-import { RolePanelService } from '../../src/services/rolePanelService.js';
-import { RpgService } from '../../src/services/rpgService.js';
-import { ShopService } from '../../src/services/shopService.js';
-import { SocialPetService } from '../../src/services/socialPetService.js';
-import { TicketService } from '../../src/services/ticketService.js';
-import { WorldEventService } from '../../src/services/worldEventService.js';
-import { LlmClient } from '../../src/services/llmClient.js';
-import type { AppContext } from '../../src/ui/embeds.js';
 import type { BuiltMenuMessage } from '../../src/ui/menuShared.js';
-
-function createCtx(): AppContext {
-  const db = createDatabase(':memory:');
-  const guildConfig = new GuildConfigRepo(db);
-  const profile = new ProfileRepo(db);
-  const shop = new ShopRepo(db);
-  const fun = new FunRepo(db);
-  const ticket = new TicketRepo(db);
-  const giveaway = new GiveawayRepo(db);
-  const invite = new InviteRepo(db);
-  const rolePanel = new RolePanelRepo(db);
-  const redPacket = new RedPacketRepo(db);
-  const chaos = new ChaosRepo(db);
-  const worldEvent = new WorldEventRepo(db);
-  const socialPet = new SocialPetRepo(db);
-  const aiMemory = new AiMemoryRepo(db);
-  const monitor = new MonitorRepo(db);
-  const creditLoanRepo = new CreditLoanRepo(db);
-  const rpgRepo = new RpgRepo(db);
-  const llmClient = new LlmClient(undefined);
-  const creditLoan = new CreditLoanService(db, guildConfig, profile, creditLoanRepo, 'Asia/Shanghai', chaos);
-  const rpg = new RpgService(db, rpgRepo, profile, {
-    timezone: 'Asia/Shanghai',
-    guildConfigRepo: guildConfig,
-    socialPetRepo: socialPet,
-  });
-
-  return {
-    db,
-    timezone: 'Asia/Shanghai',
-    repos: {
-      guildConfig,
-      profile,
-      shop,
-      fun,
-      ticket,
-      giveaway,
-      invite,
-      rolePanel,
-      redPacket,
-      chaos,
-      worldEvent,
-      socialPet,
-      aiMemory,
-      creditLoan: creditLoanRepo,
-      rpg: rpgRepo,
-      monitor,
-    },
-    services: {
-      leveling: new LevelingService(guildConfig, profile, invite, creditLoan, rpg),
-      economy: new EconomyService(db, guildConfig, profile, 'Asia/Shanghai', chaos),
-      blackjack: new BlackjackManager(db, profile),
-      shop: new ShopService(db, profile, shop, {
-        guildConfigRepo: guildConfig,
-        chaosRepo: chaos,
-        socialPetRepo: socialPet,
-        timezone: 'Asia/Shanghai',
-      }),
-      fun: new FunService(db, profile, shop, fun, 'Asia/Shanghai'),
-      ticket: new TicketService(guildConfig, ticket),
-      giveaway: new GiveawayService(giveaway),
-      invite: new InviteService(invite),
-      rolePanel: new RolePanelService(rolePanel),
-      multiplayer: new MultiplayerService(db, profile, redPacket, chaos),
-      chaos: new ChaosService(db, guildConfig, profile, chaos),
-      worldEvent: new WorldEventService(db, guildConfig, profile, worldEvent, socialPet),
-      socialPet: new SocialPetService(db, guildConfig, profile, shop, socialPet, 'Asia/Shanghai'),
-      ai: new AiService(guildConfig, aiMemory, llmClient),
-      creditLoan,
-      rpg,
-    },
-  };
-}
-
-function makePerms(flags: readonly bigint[]) {
-  const set = new Set(flags);
-  return { has: (p: bigint) => set.has(p) };
-}
-
-function makeUser(id: string) {
-  return {
-    id,
-    username: `user-${id}`,
-    displayName: `User-${id}`,
-    bot: false,
-    displayAvatarURL: () => 'https://cdn.discordapp.com/embed/avatars/0.png',
-  };
-}
+import {
+  createTestCtx as createCtx,
+  makeMockUser as makeUser,
+  makePerms,
+} from '../helpers/testContext.js';
 
 describe('router error mapping, DM guard, and 15m token expiry degradation', () => {
   it('maps Discord error codes 50013/50001/10008/50027/10062/50035 accurately', () => {

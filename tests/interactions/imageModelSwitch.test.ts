@@ -1,6 +1,5 @@
 import Database from 'better-sqlite3';
 import {
-  PermissionFlagsBits,
   type APIActionRowComponent,
   type APIMessageActionRowComponent,
   type APIStringSelectComponent,
@@ -16,9 +15,6 @@ import {
   IMAGE_MODEL_V45_FULL,
   IMAGE_MODEL_V5_FULL,
 } from '../../src/config/defaults.js';
-import { createDatabase } from '../../src/db/database.js';
-import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
-import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import { ImageRepo } from '../../src/db/repositories/imageRepo.js';
 import {
   handleImageButton,
@@ -26,21 +22,17 @@ import {
   handleImageStringSelect,
 } from '../../src/interactions/imageHandler.js';
 import { routeInteraction } from '../../src/interactions/router.js';
-import { AiService } from '../../src/services/aiService.js';
-import {
+import type {
   ImageClient,
-  type ImageGenerateRequest,
+  ImageGenerateRequest,
 } from '../../src/services/imageClient.js';
-import { DefaultImagePromptProcessor } from '../../src/services/imagePromptProcessor.js';
-import { ImageService } from '../../src/services/imageService.js';
-import { LlmClient } from '../../src/services/llmClient.js';
 import { buildAdminAiView } from '../../src/ui/aiAdminMenuBuilder.js';
-import type { AppContext } from '../../src/ui/embeds.js';
 import {
   buildAdminImageView,
   buildUserImageMenuView,
 } from '../../src/ui/imageMenuBuilder.js';
 import type { MenuActor } from '../../src/ui/menuShared.js';
+import { createTestCtx, makeMockMember } from '../helpers/testContext.js';
 
 const TINY_PNG_BYTES = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -48,29 +40,10 @@ const TINY_PNG_BYTES = Buffer.from(
 );
 
 function makeMember(userId: string, admin = false) {
-  return {
-    id: userId,
-    displayName: `User-${userId}`,
-    permissions: {
-      has: (bit: bigint) =>
-        Boolean(
-          admin &&
-            (bit === PermissionFlagsBits.Administrator ||
-              bit === PermissionFlagsBits.ManageGuild),
-        ),
-    },
-    roles: {
-      cache: new Map<string, { id: string }>(),
-    },
-  };
+  return makeMockMember(userId, { isAdmin: admin });
 }
 
 function createModelSwitchTestCtx() {
-  const db = createDatabase(':memory:');
-  const guildConfig = new GuildConfigRepo(db);
-  const imageRepo = new ImageRepo(db);
-  const aiMemoryRepo = new AiMemoryRepo(db);
-
   const generateSpy = vi.fn(async (req: ImageGenerateRequest) => ({
     buffer: TINY_PNG_BYTES,
     model: req.model ?? IMAGE_MODEL_V5_FULL,
@@ -84,38 +57,26 @@ function createModelSwitchTestCtx() {
     generate: generateSpy,
   } as unknown as ImageClient;
 
-  const imageService = new ImageService(
-    guildConfig,
-    imageRepo,
-    mockImageClient,
-    new DefaultImagePromptProcessor(),
-    { sleepFn: async () => undefined },
-  );
+  const ctx = createTestCtx({
+    imageClient: mockImageClient,
+    imageSleepFn: async () => undefined,
+  });
 
-  const llmClient = new LlmClient(undefined);
-  const aiService = new AiService(guildConfig, aiMemoryRepo, llmClient);
-
-  const ctx = {
-    db,
-    timezone: 'Asia/Shanghai',
-    repos: {
-      guildConfig,
-      image: imageRepo,
-      aiMemory: aiMemoryRepo,
-    },
-    services: {
-      image: imageService,
-      ai: aiService,
-    },
-  } as unknown as AppContext;
-
-  const cfg = guildConfig.getOrCreate('g1');
-  guildConfig.updateImageGen('g1', {
+  const cfg = ctx.repos.guildConfig.getOrCreate('g1');
+  ctx.repos.guildConfig.updateImageGen('g1', {
     ...cfg.imageGen,
     cooldownSec: 0,
   });
 
-  return { db, guildConfig, imageRepo, generateSpy, imageService, aiService, ctx };
+  return {
+    db: ctx.db,
+    guildConfig: ctx.repos.guildConfig,
+    imageRepo: ctx.repos.image!,
+    generateSpy,
+    imageService: ctx.services.image!,
+    aiService: ctx.services.ai,
+    ctx,
+  };
 }
 
 describe('Image model switching (NAI V5 Full <-> NAI V4.5 Full)', () => {

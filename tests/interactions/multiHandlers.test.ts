@@ -6,23 +6,6 @@ import {
   type UserSelectMenuInteraction,
 } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
-import { createDatabase } from '../../src/db/database.js';
-import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
-import { BlackjackRepo } from '../../src/db/repositories/blackjackRepo.js';
-import { ChaosRepo } from '../../src/db/repositories/chaosRepo.js';
-import { DuelRepo } from '../../src/db/repositories/duelRepo.js';
-import { FunRepo } from '../../src/db/repositories/funRepo.js';
-import { GiveawayRepo } from '../../src/db/repositories/giveawayRepo.js';
-import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
-import { InviteRepo } from '../../src/db/repositories/inviteRepo.js';
-import { MonitorRepo } from '../../src/db/repositories/monitorRepo.js';
-import { ProfileRepo } from '../../src/db/repositories/profileRepo.js';
-import { RedPacketRepo } from '../../src/db/repositories/redPacketRepo.js';
-import { RolePanelRepo } from '../../src/db/repositories/rolePanelRepo.js';
-import { ShopRepo } from '../../src/db/repositories/shopRepo.js';
-import { SocialPetRepo } from '../../src/db/repositories/socialPetRepo.js';
-import { TicketRepo } from '../../src/db/repositories/ticketRepo.js';
-import { WorldEventRepo } from '../../src/db/repositories/worldEventRepo.js';
 import { handleChaosButton, handleChaosModal } from '../../src/interactions/chaosHandler.js';
 import {
   tryHandleGamesMenuButton,
@@ -37,27 +20,12 @@ import {
   handleWorldEventModal,
   handleWorldEventStringSelect,
 } from '../../src/interactions/worldEventHandler.js';
-import { AiService } from '../../src/services/aiService.js';
-import { BlackjackManager } from '../../src/services/blackjackService.js';
-import { ChaosService } from '../../src/services/chaosService.js';
-import { EconomyService } from '../../src/services/economyService.js';
-import { FunService } from '../../src/services/funService.js';
-import { GiveawayService } from '../../src/services/giveawayService.js';
-import { InviteService } from '../../src/services/inviteService.js';
-import { LevelingService } from '../../src/services/levelingService.js';
-import { MultiplayerService } from '../../src/services/multiplayerService.js';
-import { RolePanelService } from '../../src/services/rolePanelService.js';
-import { ShopService } from '../../src/services/shopService.js';
-import { SocialPetService } from '../../src/services/socialPetService.js';
-import { TicketService } from '../../src/services/ticketService.js';
-import { WorldEventService } from '../../src/services/worldEventService.js';
 import {
   buildNumberBombCard,
   buildPropsView,
   buildRouletteCard,
   buildRouletteView,
 } from '../../src/ui/chaosMenuBuilder.js';
-import type { AppContext } from '../../src/ui/embeds.js';
 import type { MenuActor } from '../../src/ui/menuShared.js';
 import {
   buildCpView,
@@ -69,86 +37,13 @@ import {
   buildWorldBossCard,
   buildWorldStatusView,
 } from '../../src/ui/worldEventMenuBuilder.js';
+import { createTestCtx } from '../helpers/testContext.js';
 
 interface MockPayload {
   content?: string;
   embeds?: Array<{ toJSON(): { title?: string; description?: string; footer?: { text?: string } } }>;
   components?: Array<{ toJSON(): { components: Array<Record<string, unknown>> } }>;
   flags?: number;
-}
-
-function createTestCtx(): AppContext {
-  const db = createDatabase(':memory:');
-  const guildConfig = new GuildConfigRepo(db);
-  const profile = new ProfileRepo(db);
-  const shop = new ShopRepo(db);
-  const fun = new FunRepo(db);
-  const ticket = new TicketRepo(db);
-  const giveaway = new GiveawayRepo(db);
-  const invite = new InviteRepo(db);
-  const rolePanel = new RolePanelRepo(db);
-  const redPacket = new RedPacketRepo(db);
-  const chaos = new ChaosRepo(db);
-  const worldEvent = new WorldEventRepo(db);
-  const socialPet = new SocialPetRepo(db);
-  const aiMemory = new AiMemoryRepo(db);
-  const blackjack = new BlackjackRepo(db);
-  const duel = new DuelRepo(db);
-  const monitor = new MonitorRepo(db);
-
-  const leveling = new LevelingService(guildConfig, profile);
-  const economy = new EconomyService(db, guildConfig, profile, 'Asia/Shanghai', chaos);
-  const blackjackSvc = new BlackjackManager(db, profile, blackjack);
-  const shopSvc = new ShopService(db, profile, shop, guildConfig, 'Asia/Shanghai', chaos, socialPet);
-  const funSvc = new FunService(fun);
-  const ticketSvc = new TicketService(db, guildConfig, ticket);
-  const giveawaySvc = new GiveawayService(db, giveaway);
-  const inviteSvc = new InviteService(db, invite);
-  const rolePanelSvc = new RolePanelService(rolePanel);
-  const multiplayerSvc = new MultiplayerService(db, profile, redPacket, chaos, duel);
-  const chaosSvc = new ChaosService(db, guildConfig, profile, chaos);
-  const worldEventSvc = new WorldEventService(db, guildConfig, profile, worldEvent, socialPet);
-  const socialPetSvc = new SocialPetService(db, guildConfig, profile, shop, socialPet, 'Asia/Shanghai');
-  const aiSvc = new AiService(guildConfig, aiMemory, profile, socialPet, null);
-
-  return {
-    db,
-    timezone: 'Asia/Shanghai',
-    repos: {
-      guildConfig,
-      profile,
-      shop,
-      fun,
-      ticket,
-      giveaway,
-      invite,
-      rolePanel,
-      redPacket,
-      chaos,
-      worldEvent,
-      socialPet,
-      aiMemory,
-      blackjack,
-      duel,
-      monitor,
-    },
-    services: {
-      leveling,
-      economy,
-      blackjack: blackjackSvc,
-      shop: shopSvc,
-      fun: funSvc,
-      ticket: ticketSvc,
-      giveaway: giveawaySvc,
-      invite: inviteSvc,
-      rolePanel: rolePanelSvc,
-      multiplayer: multiplayerSvc,
-      chaos: chaosSvc,
-      worldEvent: worldEventSvc,
-      socialPet: socialPetSvc,
-      ai: aiSvc,
-    },
-  };
 }
 
 function makeActor(id: string, isAdmin = false): MenuActor {

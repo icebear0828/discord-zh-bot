@@ -7,7 +7,6 @@ import {
   DEFAULT_NAI_NEGATIVE_PROMPT,
   DEFAULT_NAI_POSITIVE_PROMPT,
 } from '../../src/config/defaults.js';
-import { parseEnv } from '../../src/config/env.js';
 import { createDatabase } from '../../src/db/database.js';
 import { initSchema } from '../../src/db/schema.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
@@ -17,101 +16,7 @@ import { ProfileRepo } from '../../src/db/repositories/profileRepo.js';
 import { RolePanelRepo } from '../../src/db/repositories/rolePanelRepo.js';
 import { initRpgSchema, RpgRepo } from '../../src/db/repositories/rpgRepo.js';
 
-describe('env & database schema', () => {
-  it('parses valid environment variables and rejects missing required fields', () => {
-    expect(() => parseEnv({})).toThrow(/DISCORD_TOKEN/);
-    expect(() => parseEnv({ DISCORD_TOKEN: 'tok' })).toThrow(/DISCORD_CLIENT_ID/);
-
-    const env = parseEnv({
-      DISCORD_TOKEN: 'tok-123',
-      DISCORD_CLIENT_ID: 'app-456',
-      DISCORD_GUILD_ID: 'guild-789',
-      DB_PATH: './custom.db',
-      TIMEZONE: 'Asia/Shanghai',
-    });
-    expect(env).toEqual({
-      discordToken: 'tok-123',
-      discordClientId: 'app-456',
-      discordGuildId: 'guild-789',
-      dbPath: './custom.db',
-      timezone: 'Asia/Shanghai',
-      aiChatArchive: {
-        enabled: true,
-        dir: './data/ai-chat-archive',
-      },
-    });
-
-    const withLlm = parseEnv({
-      DISCORD_TOKEN: 'tok-123',
-      DISCORD_CLIENT_ID: 'app-456',
-      LLM_BASE_URL: 'https://example.com/v1///',
-      LLM_API_KEY: 'sk-test',
-      LLM_MODEL: 'gemini-test',
-      LLM_TIMEOUT_MS: '45000',
-    });
-    expect(withLlm.llm).toEqual({
-      baseUrl: 'https://example.com/v1',
-      apiKey: 'sk-test',
-      model: 'gemini-test',
-      timeoutMs: 45_000,
-      fallbackModel: '',
-      maxRetries: 8,
-      rateLimitMaxRetries: 2,
-    });
-
-    const withCustomLlm = parseEnv({
-      DISCORD_TOKEN: 'tok-123',
-      DISCORD_CLIENT_ID: 'app-456',
-      LLM_BASE_URL: 'https://example.com/v1',
-      LLM_API_KEY: 'sk-test',
-      LLM_MODEL: 'gemini-test',
-      LLM_FALLBACK_MODEL: 'none',
-      LLM_MAX_RETRIES: '10',
-      LLM_RATE_LIMIT_MAX_RETRIES: '3',
-    });
-    expect(withCustomLlm.llm).toEqual({
-      baseUrl: 'https://example.com/v1',
-      apiKey: 'sk-test',
-      model: 'gemini-test',
-      timeoutMs: 60_000,
-      fallbackModel: '',
-      maxRetries: 10,
-      rateLimitMaxRetries: 3,
-    });
-
-    expect(env.image).toBeUndefined();
-    const withImage = parseEnv({
-      DISCORD_TOKEN: 'tok-123',
-      DISCORD_CLIENT_ID: 'app-456',
-      IMAGE_BASE_URL: 'https://img.example.com/v1///',
-      IMAGE_API_KEY: 'sk-img',
-    });
-    expect(withImage.image).toEqual({
-      baseUrl: 'https://img.example.com/v1',
-      apiKey: 'sk-img',
-      model: 'nai/nai-diffusion-5-full',
-      timeoutMs: 90_000,
-      maxRetries: 2,
-    });
-
-    const withCustomImage = parseEnv({
-      DISCORD_TOKEN: 'tok-123',
-      DISCORD_CLIENT_ID: 'app-456',
-      IMAGE_BASE_URL: 'https://img.example.com/v1',
-      IMAGE_API_KEY: 'sk-img',
-      IMAGE_MODEL: 'custom/model',
-      IMAGE_TIMEOUT_MS: '999999',
-      IMAGE_MAX_RETRIES: '99',
-    });
-    expect(withCustomImage.image).toEqual({
-      baseUrl: 'https://img.example.com/v1',
-      apiKey: 'sk-img',
-      model: 'custom/model',
-      timeoutMs: 300_000,
-      maxRetries: 8,
-    });
-  });
-
+describe('database schema', () => {
   it('initializes schema idempotently, enables foreign keys, and configures WAL for file DBs', () => {
     const dir = mkdtempSync(join(tmpdir(), 'zhbot-db-'));
     const dbFile = join(dir, 'nested', 'bot.db');

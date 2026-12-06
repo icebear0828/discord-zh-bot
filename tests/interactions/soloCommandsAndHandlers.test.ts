@@ -28,44 +28,14 @@ import { leaderboardCommand } from '../../src/commands/leveling/leaderboard.js';
 import { levelAdminCommand } from '../../src/commands/leveling/levelAdmin.js';
 import { rankCommand } from '../../src/commands/leveling/rank.js';
 import { BLACKJACK_TTL_MS, SHOP_MYSTERY_BOX_MIN_PRICE } from '../../src/config/economyConstants.js';
-import { createDatabase } from '../../src/db/database.js';
-import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
-import { BlackjackRepo } from '../../src/db/repositories/blackjackRepo.js';
-import { ChaosRepo } from '../../src/db/repositories/chaosRepo.js';
-import { CreditLoanRepo } from '../../src/db/repositories/creditLoanRepo.js';
-import { FunRepo } from '../../src/db/repositories/funRepo.js';
-import { GiveawayRepo } from '../../src/db/repositories/giveawayRepo.js';
-import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
-import { InviteRepo } from '../../src/db/repositories/inviteRepo.js';
-import { ProfileRepo } from '../../src/db/repositories/profileRepo.js';
-import { RedPacketRepo } from '../../src/db/repositories/redPacketRepo.js';
-import { RolePanelRepo } from '../../src/db/repositories/rolePanelRepo.js';
-import { RpgRepo } from '../../src/db/repositories/rpgRepo.js';
-import { ShopRepo } from '../../src/db/repositories/shopRepo.js';
-import { SocialPetRepo } from '../../src/db/repositories/socialPetRepo.js';
-import { TicketRepo } from '../../src/db/repositories/ticketRepo.js';
-import { WorldEventRepo } from '../../src/db/repositories/worldEventRepo.js';
+import type { AppContext } from '../../src/core/context.js';
 import { handleBlackjackButton } from '../../src/interactions/blackjackHandler.js';
 import { handleHelpSelect } from '../../src/interactions/helpHandler.js';
 import { handleLeaderboardButton } from '../../src/interactions/leaderboardHandler.js';
-import { AiService } from '../../src/services/aiService.js';
 import { BlackjackManager, type Card } from '../../src/services/blackjackService.js';
-import { ChaosService } from '../../src/services/chaosService.js';
-import { CreditLoanService } from '../../src/services/creditLoanService.js';
-import { EconomyService } from '../../src/services/economyService.js';
-import { FunService } from '../../src/services/funService.js';
-import { GiveawayService } from '../../src/services/giveawayService.js';
-import { InviteService } from '../../src/services/inviteService.js';
-import { LevelingService, totalXpForLevel } from '../../src/services/levelingService.js';
-import { LlmClient } from '../../src/services/llmClient.js';
-import { MultiplayerService } from '../../src/services/multiplayerService.js';
-import { RolePanelService } from '../../src/services/rolePanelService.js';
-import { RpgService } from '../../src/services/rpgService.js';
-import { ShopService } from '../../src/services/shopService.js';
-import { SocialPetService } from '../../src/services/socialPetService.js';
-import { TicketService } from '../../src/services/ticketService.js';
-import { WorldEventService } from '../../src/services/worldEventService.js';
-import { COLORS, type AppContext } from '../../src/ui/embeds.js';
+import { totalXpForLevel } from '../../src/services/levelingService.js';
+import { COLORS } from '../../src/ui/embeds.js';
+import { createTestCtx } from '../helpers/testContext.js';
 
 interface MockPayload {
   content?: string;
@@ -94,76 +64,7 @@ function makeUser(id: string, displayName = `User_${id}`, bot = false): MockUser
 }
 
 function createCtx(timezone = 'Asia/Shanghai'): AppContext {
-  const db = createDatabase(':memory:');
-  const guildConfig = new GuildConfigRepo(db);
-  const profile = new ProfileRepo(db);
-  const shop = new ShopRepo(db);
-  const fun = new FunRepo(db);
-  const ticket = new TicketRepo(db);
-  const giveaway = new GiveawayRepo(db);
-  const invite = new InviteRepo(db);
-  const rolePanel = new RolePanelRepo(db);
-  const redPacket = new RedPacketRepo(db);
-  const chaos = new ChaosRepo(db);
-  const worldEvent = new WorldEventRepo(db);
-  const socialPet = new SocialPetRepo(db);
-  const aiMemory = new AiMemoryRepo(db);
-  const blackjackRepo = new BlackjackRepo(db);
-  const creditLoanRepo = new CreditLoanRepo(db);
-  const rpgRepo = new RpgRepo(db);
-  const llmClient = new LlmClient(undefined);
-  const creditLoan = new CreditLoanService(db, guildConfig, profile, creditLoanRepo, timezone, chaos);
-  const rpg = new RpgService(db, rpgRepo, profile, {
-    timezone,
-    guildConfigRepo: guildConfig,
-    socialPetRepo: socialPet,
-  });
-
-  return {
-    db,
-    timezone,
-    repos: {
-      guildConfig,
-      profile,
-      shop,
-      fun,
-      ticket,
-      giveaway,
-      invite,
-      rolePanel,
-      redPacket,
-      chaos,
-      worldEvent,
-      socialPet,
-      aiMemory,
-      creditLoan: creditLoanRepo,
-      rpg: rpgRepo,
-      blackjack: blackjackRepo,
-    },
-    services: {
-      leveling: new LevelingService(guildConfig, profile, invite, creditLoan, rpg),
-      economy: new EconomyService(db, guildConfig, profile, timezone, chaos),
-      blackjack: new BlackjackManager(db, profile, blackjackRepo),
-      shop: new ShopService(db, profile, shop, {
-        guildConfigRepo: guildConfig,
-        chaosRepo: chaos,
-        socialPetRepo: socialPet,
-        timezone,
-      }),
-      fun: new FunService(db, profile, shop, fun, timezone),
-      ticket: new TicketService(guildConfig, ticket, db),
-      giveaway: new GiveawayService(giveaway),
-      invite: new InviteService(invite),
-      rolePanel: new RolePanelService(rolePanel),
-      multiplayer: new MultiplayerService(db, profile, redPacket, chaos),
-      chaos: new ChaosService(db, guildConfig, profile, chaos),
-      worldEvent: new WorldEventService(db, guildConfig, profile, worldEvent, socialPet),
-      socialPet: new SocialPetService(db, guildConfig, profile, shop, socialPet, timezone),
-      ai: new AiService(guildConfig, aiMemory, llmClient),
-      creditLoan,
-      rpg,
-    },
-  };
+  return createTestCtx({ timezone });
 }
 
 interface CommandMockOpts {
