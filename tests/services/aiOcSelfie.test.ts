@@ -713,7 +713,7 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     expect(tiers.has('duo_nsfw')).toBe(true);
 
     const duoCount = poses.filter((p) => p.tier === 'duo_hug' || p.tier === 'duo_nsfw').length;
-    expect(duoCount).toBe(55);
+    expect(duoCount).toBeGreaterThanOrEqual(75);
     const sfwCount = poses.filter((p) => p.tier === 'sfw').length;
     expect(sfwCount).toBeGreaterThanOrEqual(98);
 

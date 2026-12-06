@@ -14,13 +14,18 @@ export function resetPoseRotationState(): void {
 function recordAndPickPoseWithLru(
   candidates: readonly OcPosePreset[],
   scopeKey: string,
+  preferFirstFresh = false,
 ): OcPosePreset {
   const history = poseRotationHistory.get(scopeKey) ?? [];
   const historySet = new Set(history);
   const fresh = candidates.filter((c) => !historySet.has(c.id));
   const pool = fresh.length > 0 ? fresh : candidates;
-  const chosen = pool[globalPoseSequence % pool.length]!;
-  globalPoseSequence = (globalPoseSequence + 1) % 1_000_000;
+  const chosen = preferFirstFresh
+    ? pool[0]!
+    : pool[globalPoseSequence % pool.length]!;
+  if (!preferFirstFresh) {
+    globalPoseSequence = (globalPoseSequence + 1) % 1_000_000;
+  }
 
   const nextHistory = [...history.filter((id) => id !== chosen.id), chosen.id].slice(
     -RECENT_POSE_HISTORY_LIMIT,
@@ -113,8 +118,31 @@ export function selectCatalogPose(params: {
 
   const trimmedReq = requestedPose?.trim().toLowerCase();
 
-  // 1. Exact pose ID match (only if within allowed safety tier!)
+  // 1. Exact pose ID match or explicit `pool:id1,id2,...` ordered LRU rotation (only within allowed safety tier!)
   if (trimmedReq) {
+    if (trimmedReq.startsWith('pool:')) {
+      const requestedIds = trimmedReq
+        .slice(5)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const poolCandidates: OcPosePreset[] = [];
+      for (const reqId of requestedIds) {
+        const hit = allowedPool.find((p) => p.id.toLowerCase() === reqId);
+        if (hit && !poolCandidates.some((c) => c.id === hit.id)) {
+          poolCandidates.push(hit);
+        }
+      }
+      if (poolCandidates.length === 1) {
+        return { pose: poolCandidates[0]!, matchKind: 'id' };
+      }
+      if (poolCandidates.length > 1) {
+        return {
+          pose: recordAndPickPoseWithLru(poolCandidates, `${scopeKey}:${trimmedReq}`, true),
+          matchKind: 'cluster',
+        };
+      }
+    }
     const exactId = allowedPool.find((p) => p.id.toLowerCase() === trimmedReq);
     if (exactId) return { pose: exactId, matchKind: 'id' };
   }

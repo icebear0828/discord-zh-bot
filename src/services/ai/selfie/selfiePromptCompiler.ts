@@ -31,6 +31,15 @@ const STYLE08_CHAR_LOWER_SKIN_ANCHORS = 'very pale white skin, subtle dewy sheen
 const STYLE08_EXPRESSION_WEIGHT_BLOCK =
   '1.25::half-closed eyes, heart-shaped pupils, watery eyes, tears, heavy blush, full-face blush, sweat, sweat drops on face, wet hair strands on cheeks, parted lips, panting::';
 
+const STYLE08_MOUTH_BUSY_EXPRESSION_BLOCK =
+  '1.25::half-closed eyes, heart-shaped pupils, watery eyes, tears, heavy blush, full-face blush, sweat, sweat drops on face, wet hair strands on cheeks::';
+
+const SERVICE_NON_GENITAL_POV_RE =
+  /\b(?:fellatio|sucking|cheek\s+bulge|licking\s+penis|tongue\s+on\s+penis|paizuri|handjob|footjob|facial|bukkake|oral)\b/i;
+
+const MOUTH_BUSY_ACT_RE =
+  /\b(?:fellatio|sucking|cheek\s+bulge|tongue\s+on\s+penis|licking\s+penis|tongue\s+out|biting\s+lower\s+lip)\b/i;
+
 const R18_BUST_OR_SLENDER_CONSTRAINT_RE =
   /,?\s*\b(?:athletic\s+)?(?:slender\s+figure|medium\s+breasts|small\s+breasts|flat\s+chest)\b/gi;
 
@@ -121,9 +130,9 @@ export function compileOcSelfiePrompt(params: {
   const sanitizedPartnerOutfit = sanitizeFieldTags(spec.partnerOutfit, stripExplicit);
   const sanitizedPartnerAction = sanitizeFieldTags(spec.partnerAction, stripExplicit);
 
-  // Dual-gate Duo check: requires BOTH explicit user duo request AND LLM agreeing via duo_* pose / duo:true
+  // Dual-gate Duo check: requires BOTH explicit user duo request AND LLM agreeing via duo_* pose / pool:duo_* / duo:true
   const llmAgreedDuo = Boolean(
-    spec.duo === true || (spec.pose && /^duo_/i.test(spec.pose.trim())),
+    spec.duo === true || (spec.pose && /^(?:duo_|pool:duo_)/i.test(spec.pose.trim())),
   );
   const allowDuo = Boolean(
     requestedFraming !== 'chibi' &&
@@ -450,6 +459,7 @@ export function compileOcSelfiePrompt(params: {
   };
 
   // Per NAI V5 multi-character SOP: in 2-person shots, individual pose/expression tags go in Character N: lines!
+  const isNonGenitalServiceAct = SERVICE_NON_GENITAL_POV_RE.test(sanitizedAction);
   const nudityActionPrefix = isLowerCloseUp
     ? hasExplicitBottomlessCue && !/\bpussy\b/i.test(sanitizedAction)
       ? /\b(?:from\s+behind|top-down\s+bottom-up|bent\s+over|ass\s+focus)\b/i.test(sanitizedAction)
@@ -457,7 +467,7 @@ export function compileOcSelfiePrompt(params: {
         : 'bottomless, bare hips, spread thighs, 1.3::open pussy, pink pussy::, hairless, uncensored'
       : ''
     : hasExplicitToplessCue
-      ? hasExplicitBottomlessCue && !/\bpussy\b/i.test(sanitizedAction)
+      ? hasExplicitBottomlessCue && !isNonGenitalServiceAct && !/\bpussy\b/i.test(sanitizedAction)
         ? /\b(?:from\s+behind|top-down\s+bottom-up|bent\s+over|on\s+all\s+fours)\b/i.test(
             sanitizedAction,
           )
@@ -470,9 +480,13 @@ export function compileOcSelfiePrompt(params: {
   const soloBaseAction = nudityActionPrefix
     ? `${nudityActionPrefix}, ${sanitizedAction}`
     : sanitizedAction;
+  const pickStyle08ExprBlock = (actionText: string): string =>
+    MOUTH_BUSY_ACT_RE.test(actionText)
+      ? STYLE08_MOUTH_BUSY_EXPRESSION_BLOCK
+      : STYLE08_EXPRESSION_WEIGHT_BLOCK;
   const soloEffectiveAction =
     isStyle08Engine && !isLowerCloseUp && !isDuo && !/\bheart-shaped pupils\b/i.test(soloBaseAction)
-      ? `${soloBaseAction}, ${STYLE08_EXPRESSION_WEIGHT_BLOCK}`
+      ? `${soloBaseAction}, ${pickStyle08ExprBlock(soloBaseAction)}`
       : soloBaseAction;
   const line2 =
     framing === 'sticker_pack'
@@ -722,7 +736,7 @@ export function compileOcSelfiePrompt(params: {
       : rawPrimaryActions;
     const primaryActions =
       isStyle08Engine && !isLowerCloseUp && !/\bheart-shaped pupils\b/i.test(basePrimaryActions)
-        ? `${basePrimaryActions}, ${STYLE08_EXPRESSION_WEIGHT_BLOCK}`
+        ? `${basePrimaryActions}, ${pickStyle08ExprBlock(basePrimaryActions)}`
         : basePrimaryActions;
     const partnerPrefix = isYuriDuo ? 'girl' : 'boy, faceless male';
     const partnerActions =
