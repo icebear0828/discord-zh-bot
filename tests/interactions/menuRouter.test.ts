@@ -807,6 +807,50 @@ describe('menu router & multiplayer interaction flows', () => {
     expect(lateDecline.msgEdit).toHaveBeenCalledTimes(1);
     expect(lateDecline.reply.mock.calls[0]![0].flags).toBe(MessageFlags.Ephemeral);
 
+    // Unified 1v1 Roulette flow via menu:user:roulette_duel -> menu:modal_sub:roulette_1v1:<opponentId> -> ch:rl:join:<id>
+    const rlSelect = createUserSelectMock({
+      customId: 'menu:user:roulette_duel',
+      userId: 'p1',
+      target: { id: 'p2' },
+    });
+    await routeInteraction(rlSelect.interaction, ctx);
+    expect(rlSelect.showModal).toHaveBeenCalledTimes(1);
+    expect(rlSelect.showModal.mock.calls[0]![0].toJSON().custom_id).toBe(
+      'menu:modal_sub:roulette_1v1:p2',
+    );
+
+    const rlModal = createModalMock({
+      customId: 'menu:modal_sub:roulette_1v1:p2',
+      userId: 'p1',
+      fields: { bet: '200', bullets: '2' },
+    });
+    await routeInteraction(rlModal.interaction, ctx);
+    expect(rlModal.channel.send).toHaveBeenCalledTimes(1);
+    const sentRlCard = rlModal.channel.send.mock.calls[0]![0];
+    const rlJoinId = (
+      sentRlCard.components?.[0]?.toJSON().components[0] as { custom_id: string }
+    ).custom_id;
+    const rlCancelId = (
+      sentRlCard.components?.[0]?.toJSON().components[1] as { custom_id: string }
+    ).custom_id;
+    expect(rlJoinId).toMatch(/^ch:rl:join:\d+$/);
+    expect(rlCancelId).toMatch(/^ch:rl:cancel:\d+$/);
+    const rlGameId = Number(rlJoinId.split(':')[3]);
+
+    // Bystander cannot join directed 1v1 roulette
+    const rlOutsider = createButtonMock({ customId: rlJoinId, userId: 'outsider' });
+    await routeInteraction(rlOutsider.interaction, ctx);
+    expect(rlOutsider.reply.mock.calls[0]![0].flags).toBe(MessageFlags.Ephemeral);
+    expect(ctx.services.chaos.getRoulette(rlGameId)?.status).toBe('recruiting');
+
+    // Invited opponent joining auto-starts 1v1 roulette with 2 bullets
+    const rlOppJoin = createButtonMock({ customId: rlJoinId, userId: 'p2' });
+    await routeInteraction(rlOppJoin.interaction, ctx);
+    const startedGame = ctx.services.chaos.getRoulette(rlGameId);
+    expect(startedGame?.status).toBe('playing');
+    expect(startedGame?.bulletCount).toBe(2);
+    expect(startedGame?.bulletPositions).toHaveLength(2);
+
     ctx.db.close();
   });
 

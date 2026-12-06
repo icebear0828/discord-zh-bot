@@ -158,6 +158,8 @@ export class ChaosService {
     hostId: string;
     entryFee: number;
     maxPlayers?: number;
+    bullets?: number;
+    invitedOpponentId?: string | null;
     nowMs?: number;
   }): CreateRouletteResult {
     return createRouletteOp(this.deps, input);
@@ -175,8 +177,13 @@ export class ChaosService {
     return this.chaosRepo.listActiveRoulettes(guildId, limit);
   }
 
-  joinRoulette(gameId: number, userId: string, nowMs = Date.now()): JoinRouletteResult {
-    return joinRouletteOp(this.deps, gameId, userId, nowMs);
+  joinRoulette(
+    gameId: number,
+    userId: string,
+    nowMs = Date.now(),
+    rng: () => number = Math.random,
+  ): JoinRouletteResult {
+    return joinRouletteOp(this.deps, gameId, userId, nowMs, rng);
   }
 
   leaveRoulette(gameId: number, userId: string, nowMs = Date.now()): LeaveRouletteResult {

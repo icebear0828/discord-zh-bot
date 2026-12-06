@@ -791,14 +791,14 @@ describe('background timers hardening (ready.ts)', () => {
     expect(ctx.repos.duel.getById('duel-recent-finished')).not.toBeNull();
     expect(ctx.repos.duel.getById('duel-active-pending')).not.toBeNull();
 
-    // Isolated try/catch ensures cleanup failure does not break subsequent steps
+    // Isolated try/catch ensures failure in an earlier settlement step does not break subsequent steps
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    cleanupSpy.mockImplementationOnce(() => {
-      throw new Error('cleanup boom');
+    const bjSpy = vi.spyOn(ctx.services.blackjack, 'expireDueGames').mockImplementationOnce(() => {
+      throw new Error('blackjack boom');
     });
-    const rpsSpy = vi.spyOn(ctx.services.duelArena, 'processTimedOutRpsDuels');
     await expect(runGamesTick(emptyClient, ctx, nowMs)).resolves.toBeUndefined();
-    expect(rpsSpy).toHaveBeenCalledTimes(1);
+    expect(bjSpy).toHaveBeenCalledTimes(1);
+    expect(cleanupSpy).toHaveBeenCalledTimes(2);
 
     errSpy.mockRestore();
     ctx.db.close();

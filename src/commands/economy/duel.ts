@@ -1,10 +1,8 @@
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
 import { MAX_COIN_AMOUNT } from '../../config/economyConstants.js';
 import type { AppContext, CommandDefinition } from '../../core/context.js';
-import { applyWinnerNicknameRename } from '../../interactions/duelArena/nicknamePenaltyHelper.js';
 import { createAndAnnounceOpenDuel } from '../../interactions/sharedActions/gamesAndDuelActions.js';
-import { MAX_CUSTOM_WAGER_LEN } from '../../services/duelArenaService.js';
-import { createErrorEmbed, createSuccessEmbed } from '../../ui/embeds.js';
+import { createErrorEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import { requireGuildMember, requireModuleEnabled } from '../guards.js';
 
@@ -13,151 +11,7 @@ export const duelCommand: CommandDefinition = {
   data: applyZh(
     new SlashCommandBuilder()
       .setName('duel')
-      .setDescription('发起石头剪刀布、1v1 俄罗斯轮盘或骰子决斗，及行使改名权')
-      .addSubcommand((sub) =>
-        applyZh(
-          sub
-            .setName('rps')
-            .setDescription('发起五局三胜石头剪刀布决斗（胜者获限时改名权）')
-            .addUserOption((opt) =>
-              applyZh(
-                opt.setName('opponent').setDescription('要挑战的群友').setRequired(true),
-                '对手',
-                '要挑战的群友',
-                '對手',
-                '要挑戰的群友',
-              ),
-            )
-            .addIntegerOption((opt) =>
-              applyZh(
-                opt
-                  .setName('rename_hours')
-                  .setDescription('胜者可给败方改名的时长（默认 24 小时）')
-                  .addChoices(
-                    { name: '1 小时', value: 1 },
-                    { name: '6 小时', value: 6 },
-                    { name: '24 小时', value: 24 },
-                  ),
-                '改名时长',
-                '胜者可给败方改名的时长（默认 24 小时）',
-                '改名時長',
-                '勝者可給敗方改名的時長（預設 24 小時）',
-              ),
-            )
-            .addIntegerOption((opt) =>
-              applyZh(
-                opt
-                  .setName('bet')
-                  .setDescription(`可选附加赌注（0 ~ ${MAX_COIN_AMOUNT.toLocaleString()}，默认 0）`)
-                  .setMinValue(0)
-                  .setMaxValue(MAX_COIN_AMOUNT),
-                '赌注',
-                `可选附加赌注（0 ~ ${MAX_COIN_AMOUNT.toLocaleString()}，默认 0）`,
-                '賭注',
-                `可選附加賭注（0 ~ ${MAX_COIN_AMOUNT.toLocaleString()}，預設 0）`,
-              ),
-            ),
-          '石头剪刀布',
-          '发起五局三胜石头剪刀布决斗（胜者获限时改名权）',
-          '石頭剪刀布',
-          '發起五局三勝石頭剪刀布決鬥（勝者獲限時改名權）',
-        ),
-      )
-      .addSubcommand((sub) =>
-        applyZh(
-          sub
-            .setName('roulette')
-            .setDescription('发起 1v1 俄罗斯轮盘决斗（可自由组合多种赌注）')
-            .addUserOption((opt) =>
-              applyZh(
-                opt.setName('opponent').setDescription('要挑战的群友').setRequired(true),
-                '对手',
-                '要挑战的群友',
-                '對手',
-                '要挑戰的群友',
-              ),
-            )
-            .addIntegerOption((opt) =>
-              applyZh(
-                opt
-                  .setName('bullets')
-                  .setDescription('6 孔弹巢装入实弹数（默认 1 发）')
-                  .addChoices(
-                    { name: '1 发实弹', value: 1 },
-                    { name: '2 发实弹', value: 2 },
-                    { name: '3 发实弹', value: 3 },
-                  ),
-                '装弹数',
-                '6 孔弹巢装入实弹数（默认 1 发）',
-                '裝彈數',
-                '6 孔彈巢裝入實彈數（預設 1 發）',
-              ),
-            )
-            .addIntegerOption((opt) =>
-              applyZh(
-                opt
-                  .setName('bet')
-                  .setDescription(`可选货币赌注（0 ~ ${MAX_COIN_AMOUNT.toLocaleString()}，默认 0）`)
-                  .setMinValue(0)
-                  .setMaxValue(MAX_COIN_AMOUNT),
-                '赌注',
-                `可选货币赌注（0 ~ ${MAX_COIN_AMOUNT.toLocaleString()}，默认 0）`,
-                '賭注',
-                `可選貨幣賭注（0 ~ ${MAX_COIN_AMOUNT.toLocaleString()}，預設 0）`,
-              ),
-            )
-            .addIntegerOption((opt) =>
-              applyZh(
-                opt
-                  .setName('rename_hours')
-                  .setDescription('可选败方被改名时长（默认不赌）')
-                  .addChoices(
-                    { name: '不赌改名', value: 0 },
-                    { name: '1 小时', value: 1 },
-                    { name: '6 小时', value: 6 },
-                    { name: '24 小时', value: 24 },
-                  ),
-                '改名时长',
-                '可选败方被改名时长（默认不赌）',
-                '改名時長',
-                '可選敗方被改名時長（預設不賭）',
-              ),
-            )
-            .addIntegerOption((opt) =>
-              applyZh(
-                opt
-                  .setName('timeout_minutes')
-                  .setDescription('可选败方被禁言时长（默认不赌）')
-                  .addChoices(
-                    { name: '不赌禁言', value: 0 },
-                    { name: '5 分钟', value: 5 },
-                    { name: '10 分钟', value: 10 },
-                    { name: '30 分钟', value: 30 },
-                  ),
-                '禁言时长',
-                '可选败方被禁言时长（默认不赌）',
-                '禁言時長',
-                '可選敗方被禁言時長（預設不賭）',
-              ),
-            )
-            .addStringOption((opt) =>
-              applyZh(
-                opt
-                  .setName('custom_wager')
-                  .setDescription(`可选自定义文字赌约（最多 ${MAX_CUSTOM_WAGER_LEN} 字）`)
-                  .setMaxLength(MAX_CUSTOM_WAGER_LEN),
-                '文字赌约',
-                `可选自定义文字赌约（最多 ${MAX_CUSTOM_WAGER_LEN} 字）`,
-                '文字賭約',
-                `可選自訂文字賭約（最多 ${MAX_CUSTOM_WAGER_LEN} 字）`,
-              ),
-            ),
-          '轮盘赌',
-          '发起 1v1 俄罗斯轮盘决斗（可自由组合多种赌注）',
-          '輪盤賭',
-          '發起 1v1 俄羅斯輪盤決鬥（可自由組合多種賭注）',
-        ),
-      )
+      .setDescription('发起骰子决斗或 1v1 俄罗斯轮盘决斗')
       .addSubcommand((sub) =>
         applyZh(
           sub
@@ -195,82 +49,63 @@ export const duelCommand: CommandDefinition = {
       .addSubcommand((sub) =>
         applyZh(
           sub
-            .setName('rename')
-            .setDescription('有效期内行使决斗胜者权利修改败方昵称')
+            .setName('roulette')
+            .setDescription('发起 1v1 俄罗斯轮盘押注决斗（支持 1~3 发实弹）')
             .addUserOption((opt) =>
               applyZh(
-                opt.setName('target').setDescription('要修改昵称的败方群友').setRequired(true),
-                '目标',
-                '要修改昵称的败方群友',
-                '目標',
-                '要修改暱稱的敗方群友',
+                opt.setName('opponent').setDescription('要挑战的群友').setRequired(true),
+                '对手',
+                '要挑战的群友',
+                '對手',
+                '要挑戰的群友',
               ),
             )
-            .addStringOption((opt) =>
+            .addIntegerOption((opt) =>
               applyZh(
                 opt
-                  .setName('nickname')
-                  .setDescription('新的服务器昵称（1 ~ 32 个字符）')
-                  .setMinLength(1)
-                  .setMaxLength(32)
+                  .setName('bet')
+                  .setDescription(`赌注金额（50 ~ ${MAX_COIN_AMOUNT.toLocaleString()}）`)
+                  .setMinValue(50)
+                  .setMaxValue(MAX_COIN_AMOUNT)
                   .setRequired(true),
-                '新昵称',
-                '新的服务器昵称（1 ~ 32 个字符）',
-                '新暱稱',
-                '新的伺服器暱稱（1 ~ 32 個字元）',
+                '赌注',
+                `赌注金额（50 ~ ${MAX_COIN_AMOUNT.toLocaleString()}）`,
+                '賭注',
+                `賭注金額（50 ~ ${MAX_COIN_AMOUNT.toLocaleString()}）`,
+              ),
+            )
+            .addIntegerOption((opt) =>
+              applyZh(
+                opt
+                  .setName('bullets')
+                  .setDescription('6 孔弹巢装入实弹数（默认 1 发）')
+                  .addChoices(
+                    { name: '1 发实弹', value: 1 },
+                    { name: '2 发实弹', value: 2 },
+                    { name: '3 发实弹', value: 3 },
+                  ),
+                '装弹数',
+                '6 孔弹巢装入实弹数（默认 1 发）',
+                '裝彈數',
+                '6 孔彈巢裝入實彈數（預設 1 發）',
               ),
             ),
-          '改名',
-          '有效期内行使决斗胜者权利修改败方昵称',
-          '改名',
-          '有效期內行使決鬥勝者權利修改敗方暱稱',
+          '轮盘赌',
+          '发起 1v1 俄罗斯轮盘押注决斗（支持 1~3 发实弹）',
+          '輪盤賭',
+          '發起 1v1 俄羅斯輪盤押注決鬥（支援 1~3 發實彈）',
         ),
       ),
     '决斗',
-    '发起石头剪刀布、1v1 俄罗斯轮盘或骰子决斗，及行使改名权',
+    '发起骰子决斗或 1v1 俄罗斯轮盘决斗',
     '決鬥',
-    '發起石頭剪刀布、1v1 俄羅斯輪盤或骰子決鬥，及行使改名權',
+    '發起骰子決鬥或 1v1 俄羅斯輪盤決鬥',
   ),
   async execute(interaction: ChatInputCommandInteraction, ctx: AppContext): Promise<void> {
     const guildCtx = await requireGuildMember(interaction);
     if (!guildCtx) return;
 
     const sub = interaction.options.getSubcommand(true);
-
-    if (sub === 'rename') {
-      const target = interaction.options.getUser('target', true);
-      const nickname = interaction.options.getString('nickname', true);
-      const res = await applyWinnerNicknameRename({
-        ctx,
-        guild: interaction.guild,
-        guildId: guildCtx.guildId,
-        winnerId: interaction.user.id,
-        winnerName: interaction.user.displayName,
-        targetId: target.id,
-        rawNickname: nickname,
-      });
-      if (!res.ok) {
-        await interaction.reply({
-          embeds: [createErrorEmbed('❌ 改名失败', res.privateText)],
-          flags: MessageFlags.Ephemeral,
-        });
-        return;
-      }
-      if (res.publicText && interaction.channel?.isSendable()) {
-        await interaction.channel
-          .send({
-            allowedMentions: { users: [interaction.user.id, target.id] },
-            content: res.publicText,
-          })
-          .catch(() => undefined);
-      }
-      await interaction.reply({
-        embeds: [createSuccessEmbed('🎭 改名成功', res.privateText)],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
     const opponent = interaction.options.getUser('opponent', true);
     if (opponent.bot) {
       await interaction.reply({
@@ -317,50 +152,12 @@ export const duelCommand: CommandDefinition = {
       return;
     }
 
-    if (!(await requireModuleEnabled(interaction, ctx, 'socialGames', '整蛊与博弈'))) return;
-
-    if (sub === 'rps') {
-      const renameHours = interaction.options.getInteger('rename_hours') ?? 24;
-      const bet = interaction.options.getInteger('bet') ?? 0;
-      if (bet > 0 && !(await requireModuleEnabled(interaction, ctx, 'economy', '经济系统'))) return;
-
-      const res = createAndAnnounceOpenDuel(ctx, {
-        kind: 'rps',
-        guildId: guildCtx.guildId,
-        channelId: interaction.channelId,
-        challengerId: interaction.user.id,
-        opponentId: opponent.id,
-        renameHours,
-        bet,
-      });
-      if (!res.ok) {
-        await interaction.reply({
-          embeds: [createErrorEmbed('❌ 发起失败', res.errorText)],
-          flags: MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      const reply = await interaction.reply({
-        ...res.publicPayload,
-        withResponse: true,
-      });
-      const msgId = reply.resource?.message?.id;
-      if (msgId) {
-        res.bindMessage(msgId);
-      }
-      return;
-    }
-
     if (sub === 'roulette') {
+      if (!(await requireModuleEnabled(interaction, ctx, 'socialGames', '整蛊与博弈'))) return;
+      if (!(await requireModuleEnabled(interaction, ctx, 'economy', '经济系统'))) return;
+
+      const bet = interaction.options.getInteger('bet', true);
       const bullets = interaction.options.getInteger('bullets') ?? 1;
-      const bet = interaction.options.getInteger('bet') ?? 0;
-      const renameHours = interaction.options.getInteger('rename_hours') ?? 0;
-      const timeoutMinutes = interaction.options.getInteger('timeout_minutes') ?? 0;
-      const customWager = interaction.options.getString('custom_wager') ?? '';
-
-      if (bet > 0 && !(await requireModuleEnabled(interaction, ctx, 'economy', '经济系统'))) return;
-
       const res = createAndAnnounceOpenDuel(ctx, {
         kind: 'roulette',
         guildId: guildCtx.guildId,
@@ -369,9 +166,6 @@ export const duelCommand: CommandDefinition = {
         opponentId: opponent.id,
         bullets,
         bet,
-        renameHours,
-        timeoutMinutes,
-        customWager,
       });
       if (!res.ok) {
         await interaction.reply({

@@ -1,10 +1,8 @@
 import type { ActionRowBuilder, ButtonBuilder, EmbedBuilder } from 'discord.js';
 import { MAX_COIN_AMOUNT } from '../../config/economyConstants.js';
 import type { AppContext } from '../../core/context.js';
-import { MAX_CUSTOM_WAGER_LEN } from '../../services/duelArenaService.js';
 import type { BossAttackMode } from '../../services/worldEventService.js';
 import { buildNumberBombCard, buildRouletteCard } from '../../ui/chaosMenuBuilder.js';
-import { buildRouletteDuelCard, buildRpsDuelCard } from '../../ui/duelArenaBuilder.js';
 import { buildDuelMessage } from '../../ui/menuBuilder.js';
 import {
   buildWorldBossCard,
@@ -208,6 +206,7 @@ export function executeJoinRoulette(
       ok: true;
       entryFee: number;
       balance: number;
+      autoStarted: boolean;
       channelId: string;
       messageId: string | null;
       cardPayload: ReturnType<typeof buildRouletteCard>;
@@ -228,6 +227,7 @@ export function executeJoinRoulette(
       ok: true,
       entryFee: res.game.entryFee,
       balance: res.balance,
+      autoStarted: res.autoStarted,
       channelId: res.game.channelId,
       messageId: res.game.messageId,
       cardPayload: buildRouletteCard(res.game, cfg),
@@ -246,6 +246,7 @@ export function executeJoinRoulette(
     not_found: '找不到这个轮盘房间。',
     not_recruiting: '该轮盘局已经开局或已结束！',
     expired: '该轮盘招募已超时自动解散，已上桌成员的入场费已原路退回。',
+    not_invited: '本局为定向 1v1 俄罗斯轮盘挑战，仅限受邀对手点击接受！',
     already_joined: '你已经在这桌牌局里啦！',
     room_full: '桌位已满！',
     insufficient_funds: `你的口袋现金不足以支付本桌入场费（${cfg.currencyName}）。`,
@@ -429,7 +430,7 @@ export function executeGuessNumberBomb(
 }
 
 // ---------------------------------------------------------------------------
-// Duel Creation & Announcement (RPS / 1v1 Roulette / Dice)
+// Duel Creation & Announcement (Dice / Unified 1v1 Roulette)
 // ---------------------------------------------------------------------------
 
 type CreateOpenDuelParams =
@@ -442,15 +443,6 @@ type CreateOpenDuelParams =
       bet: number;
     }
   | {
-      kind: 'rps';
-      guildId: string;
-      channelId: string;
-      challengerId: string;
-      opponentId: string;
-      renameHours: number;
-      bet: number;
-    }
-  | {
       kind: 'roulette';
       guildId: string;
       channelId: string;
@@ -458,9 +450,6 @@ type CreateOpenDuelParams =
       opponentId: string;
       bullets: number;
       bet: number;
-      renameHours: number;
-      timeoutMinutes: number;
-      customWager: string;
     };
 
 interface DuelCardPublicPayload {
@@ -516,73 +505,35 @@ export function createAndAnnounceOpenDuel(
     };
   }
 
-  const arena = ctx.services.duelArena;
-  if (params.kind === 'rps') {
-    const res = arena.createRpsDuel({
-      guildId: params.guildId,
-      channelId: params.channelId,
-      challengerId: params.challengerId,
-      opponentId: params.opponentId,
-      renameHours: params.renameHours,
-      bet: params.bet,
-    });
-    if (!res.ok) {
-      const msgMap: Record<typeof res.reason, string> = {
-        self_target: '不能向自己发起决斗！',
-        invalid_bet: `附加赌注必须在 0 ~ ${MAX_COIN_AMOUNT.toLocaleString()} 之间。`,
-        invalid_rename_hours: '改名时长仅支持 1 / 6 / 24 小时。',
-        insufficient_funds: `你的口袋现金不足以支付 **${params.bet}** ${cfg.currencyName} 赌注。`,
-        deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清欠款前禁止发起带赌注决斗！',
-      };
-      return { ok: false, errorText: msgMap[res.reason] };
-    }
-    return {
-      ok: true,
-      duelId: res.duel.id,
-      publicPayload: {
-        allowedMentions: { users: [params.opponentId] },
-        content: `✊✌️🖐️ <@${params.opponentId}>，你收到了一条石头剪刀布 Bo5 决斗挑战！`,
-        ...buildRpsDuelCard(res.duel, cfg),
-      },
-      bindMessage: (msgId) => arena.bindRpsMessage(res.duel.id, msgId),
-      rollback: () => arena.declineRpsDuel(res.duel.id, params.challengerId),
-    };
-  }
-
-  const res = arena.createRouletteDuel({
+  const res = ctx.services.chaos.createRoulette({
     guildId: params.guildId,
     channelId: params.channelId,
-    challengerId: params.challengerId,
-    opponentId: params.opponentId,
+    hostId: params.challengerId,
+    entryFee: params.bet,
+    maxPlayers: 2,
     bullets: params.bullets,
-    bet: params.bet,
-    renameHours: params.renameHours,
-    timeoutMinutes: params.timeoutMinutes,
-    customWager: params.customWager,
+    invitedOpponentId: params.opponentId,
   });
   if (!res.ok) {
     const msgMap: Record<typeof res.reason, string> = {
       self_target: '不能向自己发起 1v1 俄罗斯轮盘！',
+      invalid_fee: `赌注必须在 50 ~ ${MAX_COIN_AMOUNT.toLocaleString()} ${cfg.currencyName} 之间。`,
+      invalid_max_players: '玩家数量无效。',
       invalid_bullets: '实弹数必须为 1~3 发。',
-      invalid_bet: `赌注必须在 0 ~ ${MAX_COIN_AMOUNT.toLocaleString()} 之间。`,
-      invalid_rename_hours: '改名时长仅支持 0/1/6/24 小时。',
-      invalid_timeout_minutes: '禁言时长仅支持 0/5/10/30 分钟。',
-      invalid_custom_wager: `文字赌约不得超过 ${MAX_CUSTOM_WAGER_LEN} 字。`,
-      no_stake: `请至少选择一项赌注（${cfg.currencyName}、改名时长、禁言时长或文字赌约）！`,
       insufficient_funds: `你的口袋现金不足以支付 **${params.bet}** ${cfg.currencyName} 赌注。`,
-      deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清欠款前禁止发起带赌注轮盘！',
+      deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清欠款前禁止发起轮盘赌局！',
     };
     return { ok: false, errorText: msgMap[res.reason] };
   }
   return {
     ok: true,
-    duelId: res.duel.id,
+    duelId: String(res.game.id),
     publicPayload: {
       allowedMentions: { users: [params.opponentId] },
-      content: `🔫 <@${params.opponentId}>，你收到了一条 1v1 俄罗斯轮盘生死赌局挑战！`,
-      ...buildRouletteDuelCard(res.duel, cfg),
+      content: `🔫 <@${params.opponentId}>，你收到了一条 1v1 俄罗斯轮盘挑战（**${params.bet}** ${cfg.currencyName} · **${params.bullets}/6** 发实弹）！`,
+      ...buildRouletteCard(res.game, cfg),
     },
-    bindMessage: (msgId) => arena.bindRouletteDuelMessage(res.duel.id, msgId),
-    rollback: () => arena.declineRouletteDuel(res.duel.id, params.challengerId),
+    bindMessage: (msgId) => ctx.services.chaos.bindRouletteMessage(res.game.id, msgId),
+    rollback: () => ctx.services.chaos.cancelRoulette(res.game.id, params.challengerId, true),
   };
 }

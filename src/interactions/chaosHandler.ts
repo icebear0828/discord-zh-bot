@@ -75,8 +75,8 @@ export async function handleChaosButton(
         await interaction.followUp({
           embeds: [
             createSuccessEmbed(
-              '🪑 成功上桌！',
-              `已扣除入场费 ${cfg.economy.currencyEmoji} **${res.entryFee}** ${cfg.economy.currencyName}，当前现金 **${res.balance}** ${cfg.economy.currencyName}。`,
+              res.autoStarted ? '🔫 已应战开局！' : '🪑 成功上桌！',
+              `${res.autoStarted ? '已装填实弹立即开火！' : ''}已扣除入场费 ${cfg.economy.currencyEmoji} **${res.entryFee}** ${cfg.economy.currencyName}，当前现金 **${res.balance}** ${cfg.economy.currencyName}。`,
             ),
           ],
           flags: MessageFlags.Ephemeral,

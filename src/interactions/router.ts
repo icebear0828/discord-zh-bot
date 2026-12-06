@@ -22,11 +22,6 @@ import { handleChaosButton, handleChaosModal } from './chaosHandler.js';
 import { handleWorldEventButton } from './worldEventHandler.js';
 import { handleSocialPetButton } from './socialPetHandler.js';
 import { handleCreditLoanButton, handleCreditLoanModal, handleCreditLoanUserSelect } from './creditLoanHandler.js';
-import { handleDuelArenaButton } from './duelArena/duelArenaButtons.js';
-import {
-  handleDuelArenaModal,
-  handleDuelArenaStringSelect,
-} from './duelArena/duelArenaSelectAndModals.js';
 import {
   handleRpgButton,
   handleRpgModal,
@@ -247,8 +242,6 @@ export async function routeInteraction(
         await handleCreditLoanButton(interaction, ctx);
       } else if (prefix === 'rpg') {
         await handleRpgButton(interaction, ctx);
-      } else if (prefix === 'da') {
-        await handleDuelArenaButton(interaction, ctx);
       } else if (prefix === 'img') {
         await handleImageButton(interaction, ctx);
       }
@@ -260,8 +253,6 @@ export async function routeInteraction(
         await handleMenuStringSelect(interaction, ctx);
       } else if (prefix === 'rpg') {
         await handleRpgStringSelect(interaction, ctx);
-      } else if (prefix === 'da') {
-        await handleDuelArenaStringSelect(interaction, ctx);
       } else if (prefix === 'img') {
         await handleImageStringSelect(interaction, ctx);
       }
@@ -292,8 +283,6 @@ export async function routeInteraction(
         await handleChaosModal(interaction, ctx);
       } else if (prefix === 'cl') {
         await handleCreditLoanModal(interaction, ctx);
-      } else if (prefix === 'da') {
-        await handleDuelArenaModal(interaction, ctx);
       } else if (prefix === 'rpg') {
         await handleRpgModal(interaction, ctx);
       } else if (prefix === 'img') {

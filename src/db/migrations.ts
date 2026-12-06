@@ -12,7 +12,7 @@ import type { RpgItemRarity } from '../types/domainTypes.js';
 import { isRecord } from '../utils/common.js';
 import { parseJsonObject, parseJsonRecord } from './jsonHelpers.js';
 
-export const LATEST_SCHEMA_VERSION = 1;
+export const LATEST_SCHEMA_VERSION = 2;
 
 interface SchemaMigration {
   readonly version: number;
@@ -410,6 +410,15 @@ const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       rebuildShopItemsTableIfNeeded(db);
       upgradeLegacyGuildConfigs(db);
       awakenLegacyRpgData(db);
+    },
+  },
+  {
+    version: 2,
+    name: 'unified_roulette_bullets_and_1v1_invite',
+    up(db) {
+      ensureColumn(db, 'roulette_games', 'bullet_count', 'INTEGER NOT NULL DEFAULT 1');
+      ensureColumn(db, 'roulette_games', 'bullet_positions_json', "TEXT NOT NULL DEFAULT '[]'");
+      ensureColumn(db, 'roulette_games', 'invited_opponent_id', 'TEXT');
     },
   },
 ];

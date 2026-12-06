@@ -43,6 +43,17 @@ export function buildRouletteModal(currencyName: string): ModalBuilder {
     .addComponents(
       prefilledField('entryFee', `入场费（50 ~ 1000000000 ${currencyName}）`, 200, 12),
       prefilledField('maxPlayers', '最大座位数（2 ~ 6 人）', 6, 2),
+      prefilledField('bullets', '6 孔弹巢实弹数（1 ~ 3 发）', 1, 1),
+    );
+}
+
+export function buildRoulette1v1Modal(opponentId: string, currencyName: string): ModalBuilder {
+  return new ModalBuilder()
+    .setCustomId(`menu:modal_sub:roulette_1v1:${opponentId}`)
+    .setTitle(truncateText('🔫 发起 1v1 俄罗斯轮盘决斗', 45))
+    .addComponents(
+      prefilledField('bet', `决斗赌注（50 ~ 1000000000 ${currencyName}）`, 200, 12),
+      prefilledField('bullets', '6 孔弹巢实弹数（1 ~ 3 发）', 1, 1),
     );
 }
 

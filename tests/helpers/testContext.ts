@@ -25,7 +25,6 @@ import { AiService } from '../../src/services/aiService.js';
 import { BlackjackManager } from '../../src/services/blackjackService.js';
 import { ChaosService } from '../../src/services/chaosService.js';
 import { CreditLoanService } from '../../src/services/creditLoanService.js';
-import { DuelArenaService } from '../../src/services/duelArenaService.js';
 import { EconomyService } from '../../src/services/economyService.js';
 import { FunService } from '../../src/services/funService.js';
 import { GiveawayService } from '../../src/services/giveawayService.js';
@@ -226,7 +225,6 @@ export function createTestHarness(options?: TestContextOptions): TestHarness {
       ...(imageService ? { image: imageService } : {}),
       creditLoan,
       rpg,
-      duelArena: new DuelArenaService(db, profile, duelRepo, chaos, creditLoan),
     },
   };
 

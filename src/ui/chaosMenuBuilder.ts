@@ -262,7 +262,7 @@ export function buildRouletteView(
   const description = [
     `${cfg.currencyEmoji} 口袋现金：**${profile.coins}** ${cfg.currencyName}`,
     '',
-    '🔫 **2~6人吃鸡规则**：6孔左轮装1发实弹，顺位轮流扣扳机（30秒超时自动代扣），中弹淘汰后重装弹匣，最后唯一幸存者**独吞总奖池**！',
+    '🔫 **2~6人吃鸡 & 1v1 规则**：6孔左轮装 **1~3 发**实弹，顺位轮流扣扳机（30秒超时自动代扣），中弹淘汰后重装弹匣，最后唯一幸存者**独吞总奖池**！',
     '',
     '**进行中的牌桌：**',
     ...gameLines,
@@ -413,16 +413,47 @@ export function buildRouletteCard(
     })
     .join(' · ');
   const recentLogs = game.logs.slice(-5);
+  const bulletBadge = `实弹：**${game.bulletCount}/6** 发`;
 
   if (game.status === 'recruiting') {
     const deadlineUnix = Math.floor(game.turnDeadline / 1000);
+    if (game.invitedOpponentId) {
+      const embed = new EmbedBuilder()
+        .setColor(COLORS.ERROR)
+        .setTitle(`🔫 1v1 俄罗斯轮盘挑战 #${game.id}`)
+        .setDescription(
+          truncateText(
+            [
+              `<@${game.hostId}> 向 <@${game.invitedOpponentId}> 发起 1v1 俄罗斯轮盘对决！`,
+              `赌注：${economyCfg.currencyEmoji} **${game.entryFee}** ${economyCfg.currencyName}（胜者独吞 **${game.entryFee * 2}** ${economyCfg.currencyName}）｜ ${bulletBadge}`,
+              `⏳ 应战截止：<t:${deadlineUnix}:R>`,
+              '',
+              '接受后立即装弹开局、随机先手，轮流扣扳机（30秒超时自动代扣）！',
+            ].join('\n'),
+            4096,
+          ),
+        )
+        .setFooter({ text: `轮盘房间 #${game.id}` })
+        .setTimestamp();
+
+      return {
+        embeds: [embed],
+        components: [
+          buttonRow(
+            makeButton(`ch:rl:join:${game.id}`, '🔫 接受挑战上桌', ButtonStyle.Success),
+            makeButton(`ch:rl:cancel:${game.id}`, '❌ 拒绝 / 取消', ButtonStyle.Danger),
+          ),
+        ],
+      };
+    }
+
     const embed = new EmbedBuilder()
       .setColor(COLORS.WARNING)
       .setTitle(`🔫 俄罗斯轮盘赌局 #${game.id}（招募中）`)
       .setDescription(
         truncateText(
           [
-            `房主：<@${game.hostId}> ｜ 入场费：${economyCfg.currencyEmoji} **${game.entryFee}** ${economyCfg.currencyName}`,
+            `房主：<@${game.hostId}> ｜ 入场费：${economyCfg.currencyEmoji} **${game.entryFee}** ${economyCfg.currencyName} ｜ ${bulletBadge}`,
             `当前奖池：**${prizePool}** ${economyCfg.currencyName} ｜ 席位：**${game.players.length} / ${game.maxPlayers}** 人`,
             `已上桌：${playersText}`,
             `⏳ 招募截止：<t:${deadlineUnix}:R>`,
@@ -458,7 +489,7 @@ export function buildRouletteCard(
       .setDescription(
         truncateText(
           [
-            `💰 总奖池：${economyCfg.currencyEmoji} **${prizePool}** ${economyCfg.currencyName} ｜ 存活：**${game.alivePlayers.length}/${game.players.length}**`,
+            `💰 总奖池：${economyCfg.currencyEmoji} **${prizePool}** ${economyCfg.currencyName} ｜ ${bulletBadge} ｜ 存活：**${game.alivePlayers.length}/${game.players.length}**`,
             `玩家席位：${playersText}`,
             '',
             `👉 **当前轮到：<@${currentId}>**（已空枪 ${game.chamberPos}/6）`,

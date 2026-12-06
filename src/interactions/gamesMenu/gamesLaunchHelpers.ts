@@ -29,6 +29,7 @@ export async function launchRouletteRoom(
   actor: MenuActor,
   entryFee: number,
   maxPlayers: number,
+  bullets = 1,
 ): Promise<MenuFeedback> {
   const disabledMsg =
     checkModuleDisabled(ctx, guildId, 'socialGames', '整蛊与博弈') ??
@@ -46,6 +47,7 @@ export async function launchRouletteRoom(
     hostId: actor.id,
     entryFee,
     maxPlayers,
+    bullets,
   });
   if (!res.ok) {
     if (res.reason === 'deadbeat_blocked') {
@@ -63,11 +65,14 @@ export async function launchRouletteRoom(
     if (res.reason === 'invalid_max_players') {
       return { type: 'error', text: '房间人数上限必须在 2 ~ 6 人之间。' };
     }
+    if (res.reason === 'invalid_bullets') {
+      return { type: 'error', text: '实弹数必须在 1 ~ 3 发之间。' };
+    }
     return { type: 'error', text: '轮盘入场费必须为 50 ~ 1,000,000,000 之间的整数。' };
   }
 
   const broadcast = await sendPublicBroadcast(interaction, {
-    content: `🔫 <@${actor.id}> 开了一桌 **${entryFee}** ${cfg.currencyName} 的俄罗斯轮盘吃鸡局（最多 ${maxPlayers} 人），快来上桌！`,
+    content: `🔫 <@${actor.id}> 开了一桌 **${entryFee}** ${cfg.currencyName} 的俄罗斯轮盘吃鸡局（最多 ${maxPlayers} 人 · **${res.game.bulletCount}/6** 发实弹），快来上桌！`,
     ...buildRouletteCard(res.game, cfg),
   });
 

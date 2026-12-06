@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import { isRecord } from '../../utils/common.js';
-import { parseStringArray } from '../jsonHelpers.js';
+import { parseNumberArray, parseStringArray } from '../jsonHelpers.js';
 
 const CHAOS_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS user_props (
@@ -51,6 +51,9 @@ CREATE TABLE IF NOT EXISTS roulette_games (
   turn_index INTEGER NOT NULL DEFAULT 0,
   chamber_pos INTEGER NOT NULL DEFAULT 0,
   bullet_pos INTEGER NOT NULL DEFAULT 0,
+  bullet_count INTEGER NOT NULL DEFAULT 1,
+  bullet_positions_json TEXT NOT NULL DEFAULT '[]',
+  invited_opponent_id TEXT,
   turn_deadline INTEGER NOT NULL DEFAULT 0,
   winner_id TEXT,
   log_json TEXT NOT NULL DEFAULT '[]',
@@ -145,6 +148,9 @@ export interface RouletteGame {
   turnIndex: number;
   chamberPos: number;
   bulletPos: number;
+  bulletCount: number;
+  bulletPositions: number[];
+  invitedOpponentId: string | null;
   turnDeadline: number;
   winnerId: string | null;
   logs: string[];
@@ -222,6 +228,9 @@ interface RouletteSqlRow {
   turn_index: number;
   chamber_pos: number;
   bullet_pos: number;
+  bullet_count?: number;
+  bullet_positions_json?: string;
+  invited_opponent_id?: string | null;
   turn_deadline: number;
   winner_id: string | null;
   log_json: string;
@@ -312,6 +321,17 @@ function mapBounty(row: BountySqlRow): Bounty {
 }
 
 function mapRoulette(row: RouletteSqlRow): RouletteGame {
+  const parsedPositions = parseNumberArray(row.bullet_positions_json);
+  const bulletCount =
+    typeof row.bullet_count === 'number' && row.bullet_count >= 1 && row.bullet_count <= 3
+      ? row.bullet_count
+      : 1;
+  const bulletPositions =
+    parsedPositions.length > 0
+      ? parsedPositions
+      : row.status === 'playing'
+        ? [row.bullet_pos]
+        : [];
   return {
     id: row.id,
     guildId: row.guild_id,
@@ -326,6 +346,9 @@ function mapRoulette(row: RouletteSqlRow): RouletteGame {
     turnIndex: row.turn_index,
     chamberPos: row.chamber_pos,
     bulletPos: row.bullet_pos,
+    bulletCount,
+    bulletPositions,
+    invitedOpponentId: row.invited_opponent_id ?? null,
     turnDeadline: row.turn_deadline,
     winnerId: row.winner_id,
     logs: parseStringArray(row.log_json),
@@ -564,17 +587,22 @@ export class ChaosRepo {
     hostId: string;
     entryFee: number;
     maxPlayers: number;
+    bulletCount?: number;
+    invitedOpponentId?: string | null;
     createdAt: number;
     turnDeadline: number;
   }): RouletteGame {
     const playersJson = JSON.stringify([input.hostId]);
+    const bulletCount = input.bulletCount ?? 1;
+    const invitedOpponentId = input.invitedOpponentId ?? null;
     const res = this.db
       .prepare(
         `INSERT INTO roulette_games (
           guild_id, channel_id, message_id, host_id, entry_fee, max_players,
           status, players_json, alive_json, turn_index, chamber_pos, bullet_pos,
+          bullet_count, bullet_positions_json, invited_opponent_id,
           turn_deadline, winner_id, log_json, created_at, updated_at
-        ) VALUES (?, ?, NULL, ?, ?, ?, 'recruiting', ?, ?, 0, 0, 0, ?, NULL, '[]', ?, ?)`,
+        ) VALUES (?, ?, NULL, ?, ?, ?, 'recruiting', ?, ?, 0, 0, 0, ?, '[]', ?, ?, NULL, '[]', ?, ?)`,
       )
       .run(
         input.guildId,
@@ -584,6 +612,8 @@ export class ChaosRepo {
         input.maxPlayers,
         playersJson,
         playersJson,
+        bulletCount,
+        invitedOpponentId,
         input.turnDeadline,
         input.createdAt,
         input.createdAt,
@@ -611,7 +641,8 @@ export class ChaosRepo {
       .prepare(
         `UPDATE roulette_games SET
           status = ?, players_json = ?, alive_json = ?, turn_index = ?,
-          chamber_pos = ?, bullet_pos = ?, turn_deadline = ?, winner_id = ?,
+          chamber_pos = ?, bullet_pos = ?, bullet_count = ?, bullet_positions_json = ?,
+          invited_opponent_id = ?, turn_deadline = ?, winner_id = ?,
           log_json = ?, updated_at = ?
          WHERE id = ?`,
       )
@@ -622,6 +653,9 @@ export class ChaosRepo {
         game.turnIndex,
         game.chamberPos,
         game.bulletPos,
+        game.bulletCount,
+        JSON.stringify(game.bulletPositions),
+        game.invitedOpponentId,
         game.turnDeadline,
         game.winnerId,
         JSON.stringify(game.logs),

@@ -7,42 +7,14 @@ import {
   listDuePendingDuelChallenges,
   updateDuelChallengeStatus,
 } from './duel/diceDuelQueries.js';
-import {
-  bindRouletteDuelMessageId,
-  bindRpsDuelMessageId,
-  createRouletteDuelRecord,
-  createRpsDuel,
-  deleteNicknameLock,
-  getNicknameLock,
-  getRouletteDuelById,
-  getRpsDuelById,
-  listActiveNicknameLocksByWinner,
-  listDueNicknameLocks,
-  listDuePendingRouletteDuels,
-  listDuePendingRpsDuels,
-  listDuePlayingRouletteDuels,
-  listDuePlayingRpsDuels,
-  saveRouletteDuel,
-  saveRpsDuel,
-  upsertNicknameLock,
-} from './duel/rpsRouletteLockQueries.js';
 import type {
   DuelChallengeRecord,
   DuelChallengeStatus,
-  DuelRouletteRecord,
-  NicknameLockRecord,
-  RpsDuelRecord,
 } from './duel/duelTypesAndSchema.js';
 
 export {
   initDuelSchema,
   type DuelChallengeRecord,
-  type DuelRouletteRecord,
-  type NicknameLockRecord,
-  type NicknameLockSourceType,
-  type RpsDuelRecord,
-  type RpsMove,
-  type RpsRoundEntry,
 } from './duel/duelTypesAndSchema.js';
 
 export class DuelRepo {
@@ -85,108 +57,5 @@ export class DuelRepo {
 
   cleanupOldFinished(beforeMs: number): number {
     return cleanupOldFinishedDuelChallenges(this.db, beforeMs);
-  }
-
-  // ========== RPS Duels ==========
-
-  createRps(input: {
-    id: string;
-    guildId: string;
-    channelId: string;
-    messageId?: string | null;
-    challengerId: string;
-    opponentId: string;
-    bet: number;
-    renameDurationMs: number;
-    createdAt: number;
-    expiresAt: number;
-  }): RpsDuelRecord {
-    return createRpsDuel(this.db, input);
-  }
-
-  getRpsById(id: string): RpsDuelRecord | null {
-    return getRpsDuelById(this.db, id);
-  }
-
-  bindRpsMessageId(id: string, messageId: string): boolean {
-    return bindRpsDuelMessageId(this.db, id, messageId);
-  }
-
-  saveRps(duel: RpsDuelRecord): void {
-    saveRpsDuel(this.db, duel);
-  }
-
-  listDuePendingRps(nowMs: number): RpsDuelRecord[] {
-    return listDuePendingRpsDuels(this.db, nowMs);
-  }
-
-  listDuePlayingRps(nowMs: number): RpsDuelRecord[] {
-    return listDuePlayingRpsDuels(this.db, nowMs);
-  }
-
-  // ========== 1v1 Roulette Duels ==========
-
-  createRouletteDuel(input: {
-    id: string;
-    guildId: string;
-    channelId: string;
-    messageId?: string | null;
-    challengerId: string;
-    opponentId: string;
-    bullets: number;
-    bet: number;
-    renameDurationMs: number;
-    timeoutDurationMs: number;
-    customWager: string;
-    createdAt: number;
-    expiresAt: number;
-  }): DuelRouletteRecord {
-    return createRouletteDuelRecord(this.db, input);
-  }
-
-  getRouletteDuelById(id: string): DuelRouletteRecord | null {
-    return getRouletteDuelById(this.db, id);
-  }
-
-  bindRouletteDuelMessageId(id: string, messageId: string): boolean {
-    return bindRouletteDuelMessageId(this.db, id, messageId);
-  }
-
-  saveRouletteDuel(duel: DuelRouletteRecord): void {
-    saveRouletteDuel(this.db, duel);
-  }
-
-  listDuePendingRouletteDuels(nowMs: number): DuelRouletteRecord[] {
-    return listDuePendingRouletteDuels(this.db, nowMs);
-  }
-
-  listDuePlayingRouletteDuels(nowMs: number): DuelRouletteRecord[] {
-    return listDuePlayingRouletteDuels(this.db, nowMs);
-  }
-
-  // ========== Nickname Locks ==========
-
-  getNicknameLock(guildId: string, targetId: string): NicknameLockRecord | null {
-    return getNicknameLock(this.db, guildId, targetId);
-  }
-
-  upsertNicknameLock(lock: NicknameLockRecord): void {
-    upsertNicknameLock(this.db, lock);
-  }
-
-  listActiveNicknameLocksByWinner(
-    guildId: string,
-    winnerId: string,
-    nowMs: number,
-  ): NicknameLockRecord[] {
-    return listActiveNicknameLocksByWinner(this.db, guildId, winnerId, nowMs);
-  }
-
-  listDueNicknameLocks(nowMs: number): NicknameLockRecord[] {
-    return listDueNicknameLocks(this.db, nowMs);
-  }
-
-  deleteNicknameLock(guildId: string, targetId: string): boolean {
-    return deleteNicknameLock(this.db, guildId, targetId);
   }
 }

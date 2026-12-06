@@ -1,9 +1,9 @@
 import { EmbedBuilder, ModalBuilder } from 'discord.js';
 import { MAX_COIN_AMOUNT } from '../../../config/economyConstants.js';
 import { COLORS } from '../../../ui/embeds.js';
-import { buildRouletteDuelModal, buildRpsDuelModal } from '../../../ui/duelArenaBuilder.js';
 import { buildMenuMessage, truncateText } from '../../../ui/menuBuilder.js';
 import type { MenuFeedback, MenuView } from '../../../ui/menuShared.js';
+import { buildRoulette1v1Modal } from '../../gamesMenu/gamesModalBuilders.js';
 import {
   ADMIN_DENIED_FEEDBACK,
   SUPER_ADMIN_DENIED_FEEDBACK,
@@ -176,8 +176,8 @@ async function handleDiceDuelUserSelect(input: MenuUserSelectContext): Promise<v
   );
 }
 
-async function handleArenaDuelUserSelect(input: MenuUserSelectContext): Promise<void> {
-  const { interaction, ctx, guildId, actor, actionType, targetId, targetUser } = input;
+async function handleRouletteDuelUserSelect(input: MenuUserSelectContext): Promise<void> {
+  const { interaction, ctx, guildId, actor, targetId, targetUser } = input;
   if (targetUser?.bot) {
     await updateUserSelectPage(input, { page: 'duel' }, {
       type: 'error',
@@ -189,7 +189,9 @@ async function handleArenaDuelUserSelect(input: MenuUserSelectContext): Promise<
     await updateUserSelectPage(input, { page: 'duel' }, { type: 'error', text: '不能向自己发起决斗！' });
     return;
   }
-  const disabledMsg = checkModuleDisabled(ctx, guildId, 'socialGames', '整蛊与博弈');
+  const disabledMsg =
+    checkModuleDisabled(ctx, guildId, 'socialGames', '整蛊与博弈') ??
+    checkModuleDisabled(ctx, guildId, 'economy', '经济系统');
   if (disabledMsg) {
     await updateUserSelectPage(input, { page: 'duel' }, { type: 'error', text: disabledMsg });
     return;
@@ -202,11 +204,7 @@ async function handleArenaDuelUserSelect(input: MenuUserSelectContext): Promise<
     return;
   }
   const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
-  await interaction.showModal(
-    actionType === 'rps_duel'
-      ? buildRpsDuelModal(targetId, cfg.currencyName)
-      : buildRouletteDuelModal(targetId, cfg.currencyName),
-  );
+  await interaction.showModal(buildRoulette1v1Modal(targetId, cfg.currencyName));
 }
 
 async function handleSocialUserSelect(input: MenuUserSelectContext): Promise<void> {
@@ -263,8 +261,7 @@ const USER_SELECT_ROUTES: ActionRouteTable<MenuUserSelectContext> = {
     rob_bank: handleBankRobUserSelect,
     pay: handlePayUserSelect,
     duel: handleDiceDuelUserSelect,
-    rps_duel: handleArenaDuelUserSelect,
-    roulette_duel: handleArenaDuelUserSelect,
+    roulette_duel: handleRouletteDuelUserSelect,
     social: handleSocialUserSelect,
   },
 };

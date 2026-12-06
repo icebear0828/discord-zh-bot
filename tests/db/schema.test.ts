@@ -11,6 +11,7 @@ import {
 import { createDatabase } from '../../src/db/database.js';
 import { LATEST_SCHEMA_VERSION, runMigrations } from '../../src/db/migrations.js';
 import { initSchema } from '../../src/db/schema.js';
+import { ChaosRepo } from '../../src/db/repositories/chaosRepo.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import { GiveawayRepo } from '../../src/db/repositories/giveawayRepo.js';
 import { ImageRepo } from '../../src/db/repositories/imageRepo.js';
@@ -68,9 +69,6 @@ describe('database schema', () => {
           'interaction_logs',
           'blackjack_games',
           'duel_challenges',
-          'rps_duels',
-          'duel_roulettes',
-          'nickname_locks',
           'credit_accounts',
           'credit_logs',
           'credit_reviews',
@@ -90,6 +88,9 @@ describe('database schema', () => {
       expect(names).not.toContain('role_panel_options');
       expect(names).not.toContain('predictions');
       expect(names).not.toContain('prediction_bets');
+      expect(names).not.toContain('rps_duels');
+      expect(names).not.toContain('duel_roulettes');
+      expect(names).not.toContain('nickname_locks');
 
       db.close();
     } finally {
@@ -762,22 +763,16 @@ describe('database schema', () => {
         .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
         .all() as Array<{ name: string }>
     ).map((r) => r.name);
-    expect(indexes).toEqual(
-      expect.arrayContaining([
-        'idx_blackjack_games_expires',
-        'idx_duel_challenges_status_exp',
-        'idx_rps_duels_status_exp',
-        'idx_rps_duels_status_round',
-        'idx_duel_roulettes_status_exp',
-        'idx_duel_roulettes_status_turn',
-        'idx_nickname_locks_expires',
-        'idx_nickname_locks_winner',
-        'idx_interaction_logs_created_at',
-        'idx_rpg_characters_realm_lb',
-        'idx_rpg_trials_status_expires',
-        'idx_rpg_trials_guild_user_status',
-      ]),
-    );
+      expect(indexes).toEqual(
+        expect.arrayContaining([
+          'idx_blackjack_games_expires',
+          'idx_duel_challenges_status_exp',
+          'idx_interaction_logs_created_at',
+          'idx_rpg_characters_realm_lb',
+          'idx_rpg_trials_status_expires',
+          'idx_rpg_trials_guild_user_status',
+        ]),
+      );
 
     db.close();
   });
@@ -1036,6 +1031,61 @@ describe('database schema', () => {
         workMax: 300,
       });
       reopenedDb.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('migrates v1 roulette_games cleanly to v2 with multi-bullet and directed 1v1 columns', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'zhbot-mig-v2-'));
+    const dbFile = join(dir, 'v1.db');
+    try {
+      const legacyDb = new Database(dbFile);
+      legacyDb.pragma('user_version = 1');
+      legacyDb.exec(`
+        CREATE TABLE roulette_games (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          guild_id TEXT NOT NULL,
+          channel_id TEXT NOT NULL,
+          message_id TEXT,
+          host_id TEXT NOT NULL,
+          entry_fee INTEGER NOT NULL CHECK (entry_fee >= 1),
+          max_players INTEGER NOT NULL CHECK (max_players BETWEEN 2 AND 6),
+          status TEXT NOT NULL CHECK (status IN ('recruiting', 'playing', 'finished', 'cancelled')),
+          players_json TEXT NOT NULL,
+          alive_json TEXT NOT NULL,
+          turn_index INTEGER NOT NULL DEFAULT 0,
+          chamber_pos INTEGER NOT NULL DEFAULT 0,
+          bullet_pos INTEGER NOT NULL DEFAULT 0,
+          turn_deadline INTEGER NOT NULL DEFAULT 0,
+          winner_id TEXT,
+          log_json TEXT NOT NULL DEFAULT '[]',
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        INSERT INTO roulette_games (
+          guild_id, channel_id, message_id, host_id, entry_fee, max_players,
+          status, players_json, alive_json, turn_index, chamber_pos, bullet_pos,
+          turn_deadline, winner_id, log_json, created_at, updated_at
+        ) VALUES (
+          'g1', 'c1', 'm1', 'u1', 200, 4,
+          'playing', '["u1","u2"]', '["u1","u2"]', 0, 1, 4,
+          9999999999999, NULL, '["legacy"]', 1000, 1000
+        );
+      `);
+      legacyDb.close();
+
+      const upgradedDb = createDatabase(dbFile);
+      expect(upgradedDb.pragma('user_version', { simple: true })).toBe(LATEST_SCHEMA_VERSION);
+      expect(LATEST_SCHEMA_VERSION).toBeGreaterThanOrEqual(2);
+
+      const chaosRepo = new ChaosRepo(upgradedDb);
+      const game = chaosRepo.getRouletteById(1);
+      expect(game).not.toBeNull();
+      expect(game?.bulletCount).toBe(1);
+      expect(game?.bulletPositions).toEqual([4]);
+      expect(game?.invitedOpponentId).toBeNull();
+      upgradedDb.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

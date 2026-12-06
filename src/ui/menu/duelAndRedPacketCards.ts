@@ -1,9 +1,77 @@
-import { ButtonStyle, EmbedBuilder } from 'discord.js';
+import {
+  ActionRowBuilder,
+  ButtonStyle,
+  EmbedBuilder,
+  UserSelectMenuBuilder,
+} from 'discord.js';
 import type { EconomyConfig } from '../../config/defaults.js';
+import type { AppContext } from '../../core/context.js';
 import type { RedPacket, RedPacketClaim } from '../../db/repositories/redPacketRepo.js';
 import type { AcceptDuelResult, DuelChallenge } from '../../services/multiplayerService.js';
 import { COLORS } from '../embeds.js';
-import { buttonRow, makeButton, truncateText, type BuiltButtonMessage } from '../menuShared.js';
+import {
+  buttonRow,
+  makeButton,
+  resolveColor,
+  truncateText,
+  withFeedback,
+  type BuiltButtonMessage,
+  type BuiltMenuMessage,
+  type MenuActor,
+  type MenuFeedback,
+} from '../menuShared.js';
+
+export function buildDuelLobbyView(
+  ctx: AppContext,
+  guildId: string,
+  actor: MenuActor,
+  feedback: MenuFeedback | undefined,
+): BuiltMenuMessage {
+  const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
+  const profile = ctx.repos.profile.getOrCreate(guildId, actor.id);
+
+  const description = [
+    `${cfg.currencyEmoji} 你的口袋现金：**${profile.coins.toLocaleString()}** ${cfg.currencyName}`,
+    '',
+    '**⚔️ 两大决斗模式：**',
+    `1. **🎲 骰子决斗**：各掷 3 颗骰子比拼总点数，押注 1 ~ 10 亿 ${cfg.currencyName}，击败通缉目标还可兑现悬赏。`,
+    `2. **🔫 1v1 俄罗斯轮盘**：6 孔装 **1~3 发**实弹，押注 50 ~ 10 亿 ${cfg.currencyName}，对手应战立即装弹开火（30 秒超时自动代扣）。`,
+  ].join('\n');
+
+  const embed = new EmbedBuilder()
+    .setColor(resolveColor(COLORS.WARNING, feedback))
+    .setAuthor({ name: `${actor.displayName} · 决斗大厅`, iconURL: actor.avatarUrl })
+    .setTitle('⚔️ 多人决斗大厅')
+    .setDescription(withFeedback(description, feedback))
+    .setFooter({ text: '📢 公开互动：也可直接使用 /决斗 指令快速发起骰子决斗或 1v1 轮盘' })
+    .setTimestamp();
+
+  return {
+    embeds: [embed],
+    components: [
+      new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
+        new UserSelectMenuBuilder()
+          .setCustomId('menu:user:duel')
+          .setPlaceholder('🎲 选择群友发起「骰子决斗」...')
+          .setMinValues(1)
+          .setMaxValues(1),
+      ),
+      new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
+        new UserSelectMenuBuilder()
+          .setCustomId('menu:user:roulette_duel')
+          .setPlaceholder('🔫 选择群友发起「1v1 俄罗斯轮盘」...')
+          .setMinValues(1)
+          .setMaxValues(1),
+      ),
+      buttonRow(
+        makeButton('menu:nav:roulette', '🔫 多人轮盘大厅', ButtonStyle.Danger),
+        makeButton('menu:nav:duel', '🔄 刷新大厅', ButtonStyle.Secondary),
+        makeButton('menu:nav:multi', '⬅️ 多人博弈', ButtonStyle.Secondary),
+        makeButton('menu:nav:home', '🏠 主菜单', ButtonStyle.Secondary),
+      ),
+    ],
+  };
+}
 
 export function buildDuelMessage(
   duel: DuelChallenge,

@@ -16,7 +16,6 @@ import {
   buildHustleView,
   buildLoanView,
 } from './creditLoanMenuBuilder.js';
-import { buildDuelLobbyView } from './duelArenaBuilder.js';
 import {
   buildAdminImageView,
   buildUserImageMenuView,
@@ -38,6 +37,7 @@ import {
   buildSocialView,
 } from './menu/bankAndMultiViews.js';
 import {
+  buildDuelLobbyView,
   buildDuelMessage,
   buildRedPacketMessage,
 } from './menu/duelAndRedPacketCards.js';
@@ -132,7 +132,7 @@ const MENU_VIEW_BUILDERS: Record<MenuView['page'], MenuViewBuilder> = {
   multi: forPage('multi', (ctx, g, a, _v, fb, now) => buildMultiView(ctx, g, a, fb, now)),
   rob: forPage('rob', (ctx, g, a, _v, fb, now) => buildRobView(ctx, g, a, fb, now)),
   pay: forPage('pay', (ctx, g, a, _v, fb) => buildPayView(ctx, g, a, fb)),
-  duel: forPage('duel', (ctx, g, a, _v, fb, now) => buildDuelLobbyView(ctx, g, a, fb, now)),
+  duel: forPage('duel', (ctx, g, a, _v, fb) => buildDuelLobbyView(ctx, g, a, fb)),
   social: forPage('social', (_ctx, _g, a, v, fb) => buildSocialView(a, v.action, fb)),
   props: forPage('props', (ctx, g, a, _v, fb, now) => buildPropsView(ctx, g, a, fb, now)),
   bounty: forPage('bounty', (ctx, g, a, _v, fb) => buildBountyView(ctx, g, a, fb)),

@@ -312,4 +312,120 @@ describe('ChaosService (props, bounties, roulette, number bomb)', () => {
 
     db.close();
   });
+
+  it('supports unified roulette multi-bullets (1~3), directed 1v1 auto-start, opponent decline, and 2-player bounty payout', () => {
+    const { db, profileRepo, chaos } = createFixture();
+    profileRepo.addCoins('g1', 'u1', 5000);
+    profileRepo.addCoins('g1', 'u2', 5000);
+    profileRepo.addCoins('g1', 'u3', 5000);
+
+    // Rejects invalid bullet counts and self-targeted 1v1
+    expect(
+      chaos.createRoulette({
+        guildId: 'g1',
+        channelId: 'c1',
+        hostId: 'u1',
+        entryFee: 200,
+        maxPlayers: 2,
+        bullets: 4,
+      }),
+    ).toEqual({ ok: false, reason: 'invalid_bullets' });
+    expect(
+      chaos.createRoulette({
+        guildId: 'g1',
+        channelId: 'c1',
+        hostId: 'u1',
+        entryFee: 200,
+        maxPlayers: 2,
+        invitedOpponentId: 'u1',
+      }),
+    ).toEqual({ ok: false, reason: 'self_target' });
+
+    // Directed 1v1: third party blocked with not_invited; invited opponent can decline and refund host
+    const declinable = chaos.createRoulette({
+      guildId: 'g1',
+      channelId: 'c1',
+      hostId: 'u1',
+      entryFee: 300,
+      maxPlayers: 6, // forced to 2 for directed 1v1
+      bullets: 2,
+      invitedOpponentId: 'u2',
+      nowMs: 10_000,
+    });
+    expect(declinable.ok).toBe(true);
+    if (!declinable.ok) return;
+    expect(declinable.game.maxPlayers).toBe(2);
+    expect(declinable.game.bulletCount).toBe(2);
+    expect(declinable.game.invitedOpponentId).toBe('u2');
+    expect(chaos.joinRoulette(declinable.game.id, 'u3', 10_100)).toEqual({
+      ok: false,
+      reason: 'not_invited',
+    });
+    expect(chaos.cancelRoulette(declinable.game.id, 'u3', false, 10_150)).toEqual({
+      ok: false,
+      reason: 'no_permission',
+    });
+    const declined = chaos.cancelRoulette(declinable.game.id, 'u2', false, 10_200);
+    expect(declined.ok).toBe(true);
+    expect(profileRepo.getOrCreate('g1', 'u1').coins).toBe(5000);
+
+    // Place bounty on u2 (500 coins) -> 1v1 bet 300 meets max(100, 500*0.2=100) threshold
+    expect(chaos.placeBounty('g1', 'u3', 'u2', 500, 10_500).ok).toBe(true);
+    expect(chaos.getOpenBountyTotal('g1', 'u2')).toBe(500);
+
+    // Directed 1v1 with 3 bullets: invited opponent join auto-starts immediately
+    const duel = chaos.createRoulette({
+      guildId: 'g1',
+      channelId: 'c1',
+      hostId: 'u1',
+      entryFee: 300,
+      maxPlayers: 2,
+      bullets: 3,
+      invitedOpponentId: 'u2',
+      nowMs: 11_000,
+    });
+    expect(duel.ok).toBe(true);
+    if (!duel.ok) return;
+
+    const joined = chaos.joinRoulette(duel.game.id, 'u2', 11_100, () => 0);
+    expect(joined.ok).toBe(true);
+    if (!joined.ok) return;
+    expect(joined.autoStarted).toBe(true);
+    expect(joined.game.status).toBe('playing');
+    expect(joined.game.bulletCount).toBe(3);
+    expect(joined.game.bulletPositions).toHaveLength(3);
+    expect(new Set(joined.game.bulletPositions).size).toBe(3);
+    expect(joined.game.bulletPositions.every((p) => p >= 0 && p <= 5)).toBe(true);
+
+    // Pull triggers until one of the 3 bullets fires; verify winner receives pot (600) + bounty if u2 lost
+    let safety = 0;
+    let finalRes: ReturnType<typeof chaos.pullTrigger> | null = null;
+    let cur = joined.game;
+    while (cur.status === 'playing' && safety < 10) {
+      safety++;
+      const actor = cur.alivePlayers[cur.turnIndex]!;
+      finalRes = chaos.pullTrigger(cur.id, actor, 11_200 + safety * 1000, () => 0);
+      expect(finalRes.ok).toBe(true);
+      if (finalRes.ok) cur = finalRes.game;
+    }
+    expect(cur.status).toBe('finished');
+    expect(finalRes?.ok).toBe(true);
+    if (finalRes?.ok) {
+      expect(finalRes.fired).toBe(true);
+      expect(finalRes.prizePool).toBe(600);
+      if (finalRes.eliminatedUserId === 'u2') {
+        expect(finalRes.winnerId).toBe('u1');
+        expect(finalRes.bountyClaimed).toBe(500);
+        expect(chaos.getOpenBountyTotal('g1', 'u2')).toBe(0);
+        expect(profileRepo.getOrCreate('g1', 'u1').coins).toBe(5000 - 300 + 600 + 500);
+      } else {
+        expect(finalRes.winnerId).toBe('u2');
+        expect(finalRes.bountyClaimed).toBe(0);
+        expect(chaos.getOpenBountyTotal('g1', 'u2')).toBe(500);
+        expect(profileRepo.getOrCreate('g1', 'u2').coins).toBe(5000 - 300 + 600);
+      }
+    }
+
+    db.close();
+  });
 });

@@ -31,7 +31,6 @@ import type { SocialPetService } from '../services/socialPetService.js';
 import type { AiService } from '../services/aiService.js';
 import type { ImageService } from '../services/imageService.js';
 import type { CreditLoanService } from '../services/creditLoanService.js';
-import type { DuelArenaService } from '../services/duelArenaService.js';
 import type { RpgService } from '../services/rpgService.js';
 
 /**
@@ -75,7 +74,6 @@ export interface AppContext {
     image?: ImageService;
     creditLoan: CreditLoanService;
     rpg: RpgService;
-    duelArena: DuelArenaService;
   };
 }
 

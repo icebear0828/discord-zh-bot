@@ -106,17 +106,24 @@ export type CreateRouletteResult =
   | { ok: true; game: RouletteGame; hostBalance: number }
   | {
       ok: false;
-      reason: 'invalid_fee' | 'invalid_max_players' | 'insufficient_funds' | 'deadbeat_blocked';
+      reason:
+        | 'self_target'
+        | 'invalid_fee'
+        | 'invalid_max_players'
+        | 'invalid_bullets'
+        | 'insufficient_funds'
+        | 'deadbeat_blocked';
     };
 
 export type JoinRouletteResult =
-  | { ok: true; game: RouletteGame; balance: number }
+  | { ok: true; game: RouletteGame; balance: number; autoStarted: boolean }
   | {
       ok: false;
       reason:
         | 'not_found'
         | 'not_recruiting'
         | 'expired'
+        | 'not_invited'
         | 'already_joined'
         | 'room_full'
         | 'insufficient_funds'
@@ -148,6 +155,7 @@ export type PullTriggerResult =
       eliminatedUserId: string | null;
       winnerId: string | null;
       prizePool: number;
+      bountyClaimed: number;
     }
   | { ok: false; reason: 'not_found' | 'not_playing' | 'not_your_turn' };
 

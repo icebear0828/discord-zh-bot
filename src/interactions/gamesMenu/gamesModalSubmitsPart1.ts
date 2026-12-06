@@ -15,6 +15,7 @@ import {
 } from '../menuHelpers.js';
 import {
   checkChaosAndEconomyModules,
+  createAndAnnounceOpenDuel,
   executeGuessNumberBomb,
 } from '../sharedActions/gamesAndDuelActions.js';
 import { launchNumberBomb, launchRouletteRoom } from './gamesLaunchHelpers.js';
@@ -146,18 +147,93 @@ const MODAL_PART1_ROUTES: ActionRouteTable<GamesModalInput> = {
     roulette: async ({ interaction, ctx, guildId, actor }) => {
       const fee = parsePositiveInt(interaction.fields.getTextInputValue('entryFee')) ?? 0;
       const maxP = parseIntInRange(interaction.fields.getTextInputValue('maxPlayers'), 2, 6) ?? 0;
-      if (fee < 50 || maxP < 2 || maxP > 6) {
+      let rawBullets = '1';
+      try {
+        rawBullets = interaction.fields.getTextInputValue('bullets').trim() || '1';
+      } catch {
+        rawBullets = '1';
+      }
+      const bullets = parseIntInRange(rawBullets, 1, 3);
+      if (fee < 50 || maxP < 2 || maxP > 6 || bullets === null) {
         return replyModalMenu(
           interaction,
           ctx,
           guildId,
           actor,
           { page: 'roulette' },
-          { type: 'error', text: '入场费需 >= 50，座位数必须在 2 ~ 6 之间。' },
+          { type: 'error', text: '入场费需 >= 50，座位数为 2 ~ 6，实弹数为 1 ~ 3 发。' },
         );
       }
-      const fb = await launchRouletteRoom(interaction, ctx, guildId, actor, fee, maxP);
+      const fb = await launchRouletteRoom(interaction, ctx, guildId, actor, fee, maxP, bullets);
       return replyModalMenu(interaction, ctx, guildId, actor, { page: 'roulette' }, fb);
+    },
+
+    roulette_1v1: async ({ interaction, ctx, guildId, actor, parts }) => {
+      const opponentId = parts[3];
+      if (!opponentId) return false;
+      const disabledMsg = checkChaosAndEconomyModules(ctx, guildId);
+      if (disabledMsg) {
+        return replyModalMenu(interaction, ctx, guildId, actor, { page: 'duel' }, { type: 'error', text: disabledMsg });
+      }
+      if (!interaction.channel?.isSendable()) {
+        return replyModalMenu(
+          interaction,
+          ctx,
+          guildId,
+          actor,
+          { page: 'duel' },
+          { type: 'error', text: '当前频道不支持发送公开决斗卡片，请在普通文字频道中重试。' },
+        );
+      }
+      const bet = parsePositiveInt(interaction.fields.getTextInputValue('bet')) ?? 0;
+      const bullets = parseIntInRange(interaction.fields.getTextInputValue('bullets'), 1, 3);
+      if (bet < 50 || bullets === null) {
+        return replyModalMenu(
+          interaction,
+          ctx,
+          guildId,
+          actor,
+          { page: 'duel' },
+          { type: 'error', text: '1v1 轮盘赌注需 >= 50，实弹数必须在 1 ~ 3 发之间。' },
+        );
+      }
+      const res = createAndAnnounceOpenDuel(ctx, {
+        kind: 'roulette',
+        guildId,
+        channelId: interaction.channel.id,
+        challengerId: actor.id,
+        opponentId,
+        bet,
+        bullets,
+      });
+      if (!res.ok) {
+        return replyModalMenu(interaction, ctx, guildId, actor, { page: 'duel' }, { type: 'error', text: res.errorText });
+      }
+      const broadcast = await sendPublicBroadcast(interaction, res.publicPayload);
+      if (!broadcast.sent || !broadcast.messageId) {
+        res.rollback();
+        return replyModalMenu(
+          interaction,
+          ctx,
+          guildId,
+          actor,
+          { page: 'duel' },
+          { type: 'error', text: '无法在当前频道发送 1v1 轮盘挑战卡片，赌注已自动退回。' },
+        );
+      }
+      res.bindMessage(broadcast.messageId);
+      const cfg = ctx.repos.guildConfig.getOrCreate(guildId).economy;
+      return replyModalMenu(
+        interaction,
+        ctx,
+        guildId,
+        actor,
+        { page: 'duel' },
+        {
+          type: 'success',
+          text: `🔫 已向 <@${opponentId}> 发起 1v1 俄罗斯轮盘挑战（赌注 **${bet}** ${cfg.currencyName} · **${bullets}/6** 发实弹），房间 **#${res.duelId}**！`,
+        },
+      );
     },
 
     bomb: async ({ interaction, ctx, guildId, actor }) => {
