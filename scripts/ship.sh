@@ -56,7 +56,7 @@ if [[ "${DEPLOY_SKIP_PUSH:-0}" != "1" ]]; then
 fi
 
 echo "📦 [ship] Syncing gitignored private AI packs (preserving remote custom cards & DB)..."
-for pack_file in oc-presets.json oc-poses.json input-sanitizer.json presets/qwen-rp-chat.json; do
+for pack_file in oc-presets.json oc-poses.json input-sanitizer.json presets/qwen-rp-chat.json presets/starlight-v1.json; do
   local_pack="data/ai-packs/${pack_file}"
   if [[ -f "$local_pack" ]]; then
     remote_pack_dir="$(dirname "${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}")"
