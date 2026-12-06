@@ -15,7 +15,6 @@ import {
   IMAGE_MODEL_V5_FULL,
   type ImageAspectRatio,
 } from '../config/defaults.js';
-import type { ImageGenerationRecord } from '../db/repositories/imageRepo.js';
 import type { NaiCharCaption } from '../services/imageClient.js';
 import {
   formatNaiStyleShortLabel,
@@ -329,21 +328,6 @@ export function buildImageBatchResultMessages(params: {
   });
 
   return { primary, followUps };
-}
-
-export function buildImageResultMessage(params: {
-  record: ImageGenerationRecord;
-  buffer: Buffer;
-  authorName: string;
-  authorAvatarUrl?: string;
-  attempts: number;
-}): BuiltImageResultMessage {
-  return buildImageBatchResultMessages({
-    items: [{ buffer: params.buffer, record: params.record, attempts: params.attempts }],
-    requestedCount: 1,
-    authorName: params.authorName,
-    authorAvatarUrl: params.authorAvatarUrl,
-  }).primary;
 }
 
 export function buildUserImageMenuView(

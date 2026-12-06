@@ -9,6 +9,14 @@ import { isBotAdmin } from '../services/permissionService.js';
 import type { AppContext } from '../ui/embeds.js';
 import { createErrorEmbed } from '../ui/embeds.js';
 
+export function checkMemberIsSuperAdmin(member: GuildMember): boolean {
+  const perms = member.permissions;
+  return (
+    perms.has(PermissionFlagsBits.Administrator) ||
+    perms.has(PermissionFlagsBits.ManageGuild)
+  );
+}
+
 export function checkMemberIsBotAdmin(member: GuildMember, cfg: GuildConfig): boolean {
   const perms = member.permissions;
   return isBotAdmin({

@@ -5,19 +5,10 @@
 export type SubRouteHandler<TInput> = (input: TInput) => Promise<boolean | void> | boolean | void;
 
 /**
- * Prefix-matched fallback route rule evaluated in declaration order.
- */
-export interface PrefixRule<TInput> {
-  readonly prefix: string;
-  readonly handle: SubRouteHandler<TInput>;
-}
-
-/**
- * Declarative routing table mapping action keys or prefixes to sub-handlers.
+ * Declarative routing table mapping action keys to sub-handlers.
  */
 export interface ActionRouteTable<TInput> {
   readonly exact?: Readonly<Record<string, SubRouteHandler<TInput>>>;
-  readonly prefixes?: readonly PrefixRule<TInput>[];
 }
 
 /**
@@ -44,7 +35,7 @@ export function splitCustomId(customId: string): ParsedCustomId {
 }
 
 /**
- * Dispatch an action key against exact handlers and ordered prefix rules.
+ * Dispatch an action key against exact handlers.
  * Handlers returning `void` or `true` count as handled; explicit `false` means unhandled.
  */
 export async function dispatchByAction<TInput>(
@@ -61,17 +52,6 @@ export async function dispatchByAction<TInput>(
     if (exactHandler) {
       const result = await exactHandler(input);
       return result !== false;
-    }
-  }
-
-  if (table.prefixes) {
-    for (const rule of table.prefixes) {
-      if (action.startsWith(rule.prefix)) {
-        const result = await rule.handle(input);
-        if (result !== false) {
-          return true;
-        }
-      }
     }
   }
 

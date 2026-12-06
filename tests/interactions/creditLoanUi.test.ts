@@ -706,7 +706,7 @@ describe('Credit, Loan & Hustle UI builders, handlers and slash commands', () =>
       errSpy.mockRestore();
     });
 
-    it('cl:open:loan and cl:open:hustle_lb reply ephemerally without mutating public message', async () => {
+    it('cl:open:loan and cl:open:hustle_lb reply ephemerally without mutating public message (and removed zombie open routes no-op)', async () => {
       const openLoan = createMockButtonInteraction({ customId: 'cl:open:loan' });
       await handleCreditLoanButton(openLoan.interaction, ctx);
       expect(openLoan.reply).toHaveBeenCalledTimes(1);
@@ -718,6 +718,16 @@ describe('Credit, Loan & Hustle UI builders, handlers and slash commands', () =>
       expect(openLb.reply).toHaveBeenCalledTimes(1);
       expect(openLb.update).not.toHaveBeenCalled();
       expect(openLb.reply.mock.calls[0]![0].flags).toBe(MessageFlags.Ephemeral);
+
+      const zombieCredit = createMockButtonInteraction({ customId: 'cl:open:credit' });
+      await handleCreditLoanButton(zombieCredit.interaction, ctx);
+      expect(zombieCredit.reply).not.toHaveBeenCalled();
+      expect(zombieCredit.update).not.toHaveBeenCalled();
+
+      const zombieHustle = createMockButtonInteraction({ customId: 'cl:open:hustle' });
+      await handleCreditLoanButton(zombieHustle.interaction, ctx);
+      expect(zombieHustle.reply).not.toHaveBeenCalled();
+      expect(zombieHustle.update).not.toHaveBeenCalled();
     });
   });
 

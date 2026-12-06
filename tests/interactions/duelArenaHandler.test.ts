@@ -613,4 +613,140 @@ describe('duelArenaHandler, /决斗 command, guildMemberUpdate, and ready timers
     expect(ROULETTE_1V1_TURN_TTL_MS).toBe(30_000);
     ctx.db.close();
   });
+
+  it('uses configured currencyName instead of hardcoded currency across /duel roulette, rl1v1 modal errors, cards, and lobby', async () => {
+    const ctx = createCtx();
+    const econ = ctx.repos.guildConfig.getOrCreate('g1').economy;
+    ctx.repos.guildConfig.updateEconomy('g1', { ...econ, currencyName: '金叶' });
+    const customEcon = ctx.repos.guildConfig.getOrCreate('g1').economy;
+    ctx.repos.profile.addCoins('g1', 'u1', 5000);
+
+    // 1. /duel roulette no_stake error uses '金叶' and never '黑吊币'
+    const noStakeReply = vi.fn(async (_payload: { embeds?: Array<{ toJSON(): { description?: string } }> }) => undefined);
+    await duelCommand.execute(
+      {
+        guildId: 'g1',
+        channelId: 'ch1',
+        inCachedGuild: () => true,
+        user: { id: 'u1', displayName: '挑战者', displayAvatarURL: () => 'https://example.com/a.png' },
+        member: { id: 'u1', roles: { cache: new Map() }, permissions: { has: () => false } },
+        guild: { id: 'g1', ownerId: 'owner1' },
+        channel: { isSendable: () => true, send: vi.fn(async () => ({ id: 'm1' })) },
+        options: {
+          getSubcommand: () => 'roulette',
+          getUser: () => ({ id: 'u2', bot: false, displayName: '对手' }),
+          getInteger: (name: string) => (name === 'bullets' ? 1 : 0),
+          getString: () => '',
+        },
+        reply: noStakeReply,
+      } as unknown as ChatInputCommandInteraction,
+      ctx,
+    );
+    expect(noStakeReply).toHaveBeenCalledTimes(1);
+    const noStakeDesc = noStakeReply.mock.calls[0]?.[0]?.embeds?.[0]?.toJSON().description ?? '';
+    expect(noStakeDesc).toContain('金叶');
+    expect(noStakeDesc).not.toContain('黑吊币');
+
+    // 2. rl1v1 modal validation errors (invalid bet, no_stake, and service invalid_bet) use '金叶'
+    const makeRlModal = (fields: Record<string, string>) => {
+      const update = vi.fn(async (_payload: { embeds?: Array<{ toJSON(): { description?: string } }> }) => undefined);
+      const editReply = vi.fn(async (_payload: { embeds?: Array<{ toJSON(): { description?: string } }> }) => undefined);
+      const interaction = {
+        guildId: 'g1',
+        channelId: 'ch1',
+        customId: 'da:modal:rl1v1:u2',
+        user: { id: 'u1', username: 'u1', displayName: 'u1', displayAvatarURL: () => 'https://x/1.png' },
+        channel: { id: 'ch1', isSendable: () => true, send: vi.fn(async () => ({ id: 'm2' })) },
+        inCachedGuild: () => false,
+        memberPermissions: { has: () => false },
+        isFromMessage: () => true,
+        deferUpdate: vi.fn(async () => undefined),
+        editReply,
+        update,
+        reply: vi.fn(async () => undefined),
+        followUp: vi.fn(async () => undefined),
+        fields: { getTextInputValue: (id: string) => fields[id] ?? '' },
+        isChatInputCommand: () => false,
+        isButton: () => false,
+        isStringSelectMenu: () => false,
+        isUserSelectMenu: () => false,
+        isRoleSelectMenu: () => false,
+        isChannelSelectMenu: () => false,
+        isModalSubmit: () => true,
+        isRepliable: () => true,
+        replied: false,
+        deferred: false,
+      } as unknown as ModalSubmitInteraction;
+      return { interaction, update, editReply };
+    };
+
+    const badBetModal = makeRlModal({
+      bullets: '1',
+      bet: '-5',
+      renameHours: '0',
+      timeoutMinutes: '0',
+      customWager: '',
+    });
+    await routeInteraction(badBetModal.interaction, ctx);
+    const badBetDesc = badBetModal.update.mock.calls[0]?.[0]?.embeds?.[0]?.toJSON().description ?? '';
+    expect(badBetDesc).toContain('金叶');
+    expect(badBetDesc).not.toContain('黑吊币');
+
+    const modalNoStake = makeRlModal({
+      bullets: '1',
+      bet: '0',
+      renameHours: '0',
+      timeoutMinutes: '0',
+      customWager: '',
+    });
+    await routeInteraction(modalNoStake.interaction, ctx);
+    const modalNoStakeDesc = modalNoStake.update.mock.calls[0]?.[0]?.embeds?.[0]?.toJSON().description ?? '';
+    expect(modalNoStakeDesc).toContain('金叶');
+    expect(modalNoStakeDesc).not.toContain('黑吊币');
+
+    const svcInvalidBetSpy = vi
+      .spyOn(ctx.services.duelArena!, 'createRouletteDuel')
+      .mockReturnValueOnce({ ok: false, reason: 'invalid_bet' });
+    const svcBadBetModal = makeRlModal({
+      bullets: '1',
+      bet: '100',
+      renameHours: '0',
+      timeoutMinutes: '0',
+      customWager: '',
+    });
+    await routeInteraction(svcBadBetModal.interaction, ctx);
+    svcInvalidBetSpy.mockRestore();
+    const svcBadBetDesc = svcBadBetModal.editReply.mock.calls[0]?.[0]?.embeds?.[0]?.toJSON().description ?? '';
+    expect(svcBadBetDesc).toContain('金叶');
+    expect(svcBadBetDesc).not.toContain('黑吊币');
+
+    // 3. buildRouletteDuelCard & buildDuelLobbyView show '金叶' and never '黑吊币'
+    const rl = ctx.services.duelArena!.createRouletteDuel({
+      guildId: 'g1',
+      channelId: 'ch1',
+      challengerId: 'u1',
+      opponentId: 'u2',
+      bullets: 1,
+      bet: 500,
+    });
+    expect(rl.ok).toBe(true);
+    if (rl.ok) {
+      const card = buildRouletteDuelCard(rl.duel, customEcon);
+      const cardDesc = card.embeds[0]!.toJSON().description ?? '';
+      expect(cardDesc).toContain('金叶');
+      expect(cardDesc).not.toContain('黑吊币');
+    }
+
+    const lobby = buildDuelLobbyView(
+      ctx,
+      'g1',
+      { id: 'u1', displayName: '挑战者', avatarUrl: 'https://example.com/a.png' },
+      undefined,
+    );
+    const lobbyDesc = lobby.embeds[0]!.toJSON().description ?? '';
+    expect(lobbyDesc).toContain('金叶');
+    expect(lobbyDesc).not.toContain('黑吊币');
+
+    ctx.db.close();
+  });
 });

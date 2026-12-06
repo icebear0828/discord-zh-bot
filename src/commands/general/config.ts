@@ -12,8 +12,18 @@ import {
   type AppContext,
   type CommandDefinition,
 } from '../../ui/embeds.js';
+import { SUPER_ADMIN_DENIED_FEEDBACK } from '../../interactions/menuHelpers.js';
 import { applyZh } from '../../ui/localization.js';
-import { requireBotAdmin } from '../guards.js';
+import { checkMemberIsSuperAdmin, requireBotAdmin } from '../guards.js';
+
+const SUPER_ADMIN_SUBCOMMANDS = new Set([
+  'grant-all-coins',
+  'random-redpacket',
+  'add-admin-user',
+  'remove-admin-user',
+  'add-admin-role',
+  'remove-admin-role',
+]);
 
 const MODULE_LABELS: Record<ModuleKey, string> = {
   leveling: '等级与热度',
@@ -304,6 +314,14 @@ export const configCommand: CommandDefinition = {
 
     const { guildId } = adminCtx;
     const sub = interaction.options.getSubcommand();
+    if (SUPER_ADMIN_SUBCOMMANDS.has(sub) && !checkMemberIsSuperAdmin(adminCtx.member)) {
+      await interaction.reply({
+        embeds: [createErrorEmbed('🔒 权限不足', SUPER_ADMIN_DENIED_FEEDBACK.text)],
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
     const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
 
     if (sub === 'view') {

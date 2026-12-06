@@ -36,7 +36,6 @@ import { SocialPetRepo } from '../../src/db/repositories/socialPetRepo.js';
 import { TicketRepo } from '../../src/db/repositories/ticketRepo.js';
 import { WorldEventRepo } from '../../src/db/repositories/worldEventRepo.js';
 import {
-  DEFAULT_LEVELING_CONFIG as EXPORTED_DEFAULT_LEVELING_CONFIG,
   tryHandleConfigMenuButton,
   tryHandleConfigMenuChannelSelect,
   tryHandleConfigMenuModal,
@@ -303,10 +302,6 @@ function getEmbedDesc(payload: MockPayload | undefined): string {
 }
 
 describe('menuExtSplit: modal builders & truncateText(45) guard', () => {
-  it('preserves DEFAULT_LEVELING_CONFIG re-export on configMenuHandler', () => {
-    expect(EXPORTED_DEFAULT_LEVELING_CONFIG).toBe(DEFAULT_LEVELING_CONFIG);
-  });
-
   it('truncates long modal title and text input label to <= 45 chars in gamesModalBuilders', () => {
     const longTitle = '这是一个非常非常非常非常非常非常非常非常非常非常非常非常非常非常长的标题超过45字';
     const longLabel = '这是一个非常非常非常非常非常非常非常非常非常非常非常非常非常非常长的标签超过45字';

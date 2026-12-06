@@ -3,17 +3,6 @@ export interface LocalizableBuilder<T> {
   setDescriptionLocalizations?(localizations: Record<string, string>): T;
 }
 
-export function applyZhName<T extends LocalizableBuilder<T>>(
-  builder: T,
-  zhCn: string,
-  zhTw?: string,
-): T {
-  return builder.setNameLocalizations({
-    'zh-CN': zhCn,
-    'zh-TW': zhTw ?? zhCn,
-  });
-}
-
 export function applyZh<T extends LocalizableBuilder<T>>(
   builder: T,
   zhCnName: string,

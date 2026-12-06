@@ -209,7 +209,7 @@ export function formatRouletteDuelStakes(
   const lines: string[] = [];
   if (duel.bet > 0) {
     lines.push(
-      `🪙 **黑吊币**：${economyCfg.currencyEmoji} **${duel.bet.toLocaleString()}** ${economyCfg.currencyName}（胜者赢走对手赌注）`,
+      `🪙 **${economyCfg.currencyName}**：${economyCfg.currencyEmoji} **${duel.bet.toLocaleString()}** ${economyCfg.currencyName}（胜者赢走对手赌注）`,
     );
   }
   if (duel.renameDurationMs > 0) {
@@ -399,8 +399,8 @@ export function buildDuelLobbyView(
     '',
     '**⚔️ 三大决斗模式：**',
     '1. **🎲 骰子决斗**：各掷 3 颗骰子比拼总点数，押注 1 ~ 10 亿。',
-    '2. **✊✌️🖐️ 石头剪刀布 Bo5**：五局三胜（平局重出），胜者获 **1h/6h/24h** 败方反复改名权（防偷改锁+到期恢复原昵称），可附加黑吊币赌注。',
-    '3. **🔫 1v1 俄罗斯轮盘**：6 孔装 **1~3 发**实弹，自由组合赌 **黑吊币 / 改名权 / 禁言 / 自定义文字赌约**！',
+    `2. **✊✌️🖐️ 石头剪刀布 Bo5**：五局三胜（平局重出），胜者获 **1h/6h/24h** 败方反复改名权（防偷改锁+到期恢复原昵称），可附加${cfg.currencyName}赌注。`,
+    `3. **🔫 1v1 俄罗斯轮盘**：6 孔装 **1~3 发**实弹，自由组合赌 **${cfg.currencyName} / 改名权 / 禁言 / 自定义文字赌约**！`,
     '',
     '**🎭 我当前拥有的改名权：**',
     ...lockLines,

@@ -61,24 +61,14 @@ describe('core foundation: context & subRouter', () => {
         },
         decline: () => false,
       },
-      prefixes: [
-        {
-          prefix: 'admin_',
-          handle: async (ctx) => {
-            visited.push(`prefix:${ctx.value}`);
-            return true;
-          },
-        },
-      ],
     };
 
     expect(await dispatchByAction('home', { value: 'ok' }, table)).toBe(true);
     expect(await dispatchByAction('decline', { value: 'no' }, table)).toBe(false);
-    expect(await dispatchByAction('admin_econ', { value: 'cfg' }, table)).toBe(true);
     expect(await dispatchByAction('unknown', { value: 'x' }, table)).toBe(false);
     expect(await dispatchByAction(undefined, { value: 'x' }, table)).toBe(false);
     expect(await dispatchByAction('toString', { value: 'proto' }, table)).toBe(false);
-    expect(visited).toEqual(['exact:ok', 'prefix:cfg']);
+    expect(visited).toEqual(['exact:ok']);
   });
 
   it('chains sub-handlers in order and stops at first match', async () => {

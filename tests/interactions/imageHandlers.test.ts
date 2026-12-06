@@ -18,8 +18,12 @@ import {
   DEFAULT_NAI_POSITIVE_PROMPT,
 } from '../../src/config/defaults.js';
 import { createDatabase } from '../../src/db/database.js';
+import { CreditLoanRepo } from '../../src/db/repositories/creditLoanRepo.js';
+import { FunRepo } from '../../src/db/repositories/funRepo.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import { ImageRepo } from '../../src/db/repositories/imageRepo.js';
+import { InviteRepo } from '../../src/db/repositories/inviteRepo.js';
+import { ProfileRepo } from '../../src/db/repositories/profileRepo.js';
 import {
   handleImageButton,
   handleImageModal,
@@ -27,11 +31,14 @@ import {
   tryHandleAdminImageButton,
   tryHandleAdminImageChannelSelect,
   tryHandleAdminImageModal,
+  tryHandleAdminImageStringSelect,
 } from '../../src/interactions/imageHandler.js';
 import { routeInteraction } from '../../src/interactions/router.js';
+import { CreditLoanService } from '../../src/services/creditLoanService.js';
 import { ImageClient } from '../../src/services/imageClient.js';
 import { DefaultImagePromptProcessor } from '../../src/services/imagePromptProcessor.js';
 import { ImageService } from '../../src/services/imageService.js';
+import { LevelingService } from '../../src/services/levelingService.js';
 import type { AppContext } from '../../src/ui/embeds.js';
 import { buildImageBatchResultMessages } from '../../src/ui/imageMenuBuilder.js';
 import type { MenuActor } from '../../src/ui/menuShared.js';
@@ -64,6 +71,12 @@ function createImageTestCtx(opts?: {
   const db = createDatabase(':memory:');
   const guildConfig = new GuildConfigRepo(db);
   const imageRepo = new ImageRepo(db);
+  const profile = new ProfileRepo(db);
+  const fun = new FunRepo(db);
+  const invite = new InviteRepo(db);
+  const creditLoanRepo = new CreditLoanRepo(db);
+  const creditLoan = new CreditLoanService(db, guildConfig, profile, creditLoanRepo, 'Asia/Shanghai');
+  const leveling = new LevelingService(guildConfig, profile, invite, creditLoan);
   const generateSpy = vi.fn(
     opts?.generateFn ??
       (async () => ({
@@ -92,9 +105,15 @@ function createImageTestCtx(opts?: {
     repos: {
       guildConfig,
       image: imageRepo,
+      profile,
+      fun,
+      invite,
+      creditLoan: creditLoanRepo,
     },
     services: {
       image: imageService,
+      leveling,
+      creditLoan,
     },
   } as unknown as AppContext;
 
@@ -294,27 +313,6 @@ describe('/draw command & img:* interactions', () => {
       expect.objectContaining({ flags: MessageFlags.Ephemeral }),
     );
     expect(cdDefer).not.toHaveBeenCalled();
-
-    // 6. Ratio select menu updates user image workbench
-    const selectUpdate = vi.fn(async () => undefined);
-    await handleImageStringSelect(
-      {
-        guildId: 'g1',
-        channelId: 'c1',
-        customId: 'img:select_ratio',
-        values: ['16:9'],
-        inCachedGuild: () => true,
-        member: makeMember('u1'),
-        user: { id: 'u1', displayName: 'Alice', displayAvatarURL: () => 'https://example.com/a.png' },
-        update: selectUpdate,
-      } as unknown as StringSelectMenuInteraction,
-      ctx,
-    );
-    expect(selectUpdate).toHaveBeenCalledTimes(1);
-    const selectPayload = selectUpdate.mock.calls[0]?.[0] as {
-      embeds: Array<{ toJSON(): APIEmbed }>;
-    };
-    expect(selectPayload.embeds[0]?.toJSON().description).toContain('16:9');
 
     db.close();
   });
@@ -608,6 +606,158 @@ describe('/draw command & img:* interactions', () => {
     db.close();
   });
 
+  it('redirects non-admin clicks on all admin image handlers to home view without leaking modelOverride or prompts', async () => {
+    const { db, guildConfig, ctx } = createImageTestCtx();
+    const cfg = guildConfig.getOrCreate('g1');
+    guildConfig.updateImageGen('g1', {
+      ...cfg.imageGen,
+      modelOverride: 'nai/secret-override-model',
+      defaultPositivePrompt: 'secret-positive-preset-xyz',
+      defaultNegativePrompt: 'secret-negative-preset-xyz',
+      forceSpoiler: false,
+      allowedChannelIds: [],
+    });
+
+    const nonAdminActor: MenuActor = {
+      id: 'u-normal',
+      displayName: 'NormalUser',
+      avatarUrl: 'https://example.com/u.png',
+      isAdmin: false,
+      isSuperAdmin: false,
+    };
+
+    const assertHomeWithoutLeak = (
+      payload: { embeds?: Array<{ toJSON(): APIEmbed }> } | undefined,
+      label: string,
+    ) => {
+      const embed = payload?.embeds?.[0]?.toJSON();
+      const authorName = embed?.author?.name ?? '';
+      const desc = embed?.description ?? '';
+      expect(authorName, `${label} should render home view`).toContain('互动主菜单');
+      expect(desc, `${label} should show denied feedback`).toContain('权限不足');
+      expect(desc, `${label} must not leak modelOverride`).not.toContain('nai/secret-override-model');
+      expect(desc, `${label} must not leak defaultPositivePrompt`).not.toContain('secret-positive-preset-xyz');
+      expect(desc, `${label} must not leak defaultNegativePrompt`).not.toContain('secret-negative-preset-xyz');
+    };
+
+    // 1. Admin modal trigger button (section === 'modal')
+    const modalBtnUpdate = vi.fn(async () => undefined);
+    const modalBtnShow = vi.fn(async () => undefined);
+    expect(
+      await tryHandleAdminImageButton(
+        {
+          guildId: 'g1',
+          channelId: 'c1',
+          customId: 'menu:modal:admin_img_params',
+          update: modalBtnUpdate,
+          showModal: modalBtnShow,
+        } as unknown as ButtonInteraction,
+        ctx,
+        'g1',
+        nonAdminActor,
+      ),
+    ).toBe(true);
+    expect(modalBtnShow).not.toHaveBeenCalled();
+    expect(modalBtnUpdate).toHaveBeenCalledTimes(1);
+    assertHomeWithoutLeak(
+      modalBtnUpdate.mock.calls[0]?.[0] as { embeds?: Array<{ toJSON(): APIEmbed }> },
+      'admin modal button',
+    );
+
+    // 2. Admin action button (section === 'admin')
+    const actionBtnUpdate = vi.fn(async () => undefined);
+    expect(
+      await tryHandleAdminImageButton(
+        {
+          guildId: 'g1',
+          channelId: 'c1',
+          customId: 'menu:admin:img_toggle_spoiler',
+          update: actionBtnUpdate,
+        } as unknown as ButtonInteraction,
+        ctx,
+        'g1',
+        nonAdminActor,
+      ),
+    ).toBe(true);
+    expect(actionBtnUpdate).toHaveBeenCalledTimes(1);
+    assertHomeWithoutLeak(
+      actionBtnUpdate.mock.calls[0]?.[0] as { embeds?: Array<{ toJSON(): APIEmbed }> },
+      'admin action button',
+    );
+    expect(guildConfig.getOrCreate('g1').imageGen.forceSpoiler).toBe(false);
+
+    // 3. Admin modal submit
+    const modalSubUpdate = vi.fn(async () => undefined);
+    expect(
+      await tryHandleAdminImageModal(
+        {
+          guildId: 'g1',
+          channelId: 'c1',
+          customId: 'menu:modal_sub:admin_img_params',
+          isFromMessage: () => true,
+          fields: { getTextInputValue: () => '' },
+          update: modalSubUpdate,
+        } as unknown as ModalSubmitInteraction,
+        ctx,
+        'g1',
+        nonAdminActor,
+      ),
+    ).toBe(true);
+    expect(modalSubUpdate).toHaveBeenCalledTimes(1);
+    assertHomeWithoutLeak(
+      modalSubUpdate.mock.calls[0]?.[0] as { embeds?: Array<{ toJSON(): APIEmbed }> },
+      'admin modal submit',
+    );
+
+    // 4. Admin channel select
+    const chanSelectUpdate = vi.fn(async () => undefined);
+    expect(
+      await tryHandleAdminImageChannelSelect(
+        {
+          guildId: 'g1',
+          channelId: 'c1',
+          customId: 'menu:chan:admin_img_allowed',
+          values: ['ch-hijack'],
+          update: chanSelectUpdate,
+        } as unknown as ChannelSelectMenuInteraction,
+        ctx,
+        'g1',
+        nonAdminActor,
+      ),
+    ).toBe(true);
+    expect(chanSelectUpdate).toHaveBeenCalledTimes(1);
+    assertHomeWithoutLeak(
+      chanSelectUpdate.mock.calls[0]?.[0] as { embeds?: Array<{ toJSON(): APIEmbed }> },
+      'admin channel select',
+    );
+    expect(guildConfig.getOrCreate('g1').imageGen.allowedChannelIds).toEqual([]);
+
+    // 5. Admin string select (model select)
+    const strSelectUpdate = vi.fn(async () => undefined);
+    expect(
+      await tryHandleAdminImageStringSelect(
+        {
+          guildId: 'g1',
+          channelId: 'c1',
+          customId: 'menu:admin_img_model_select',
+          values: ['default'],
+          update: strSelectUpdate,
+        } as unknown as StringSelectMenuInteraction,
+        ctx,
+        'g1',
+        nonAdminActor,
+      ),
+    ).toBe(true);
+    expect(strSelectUpdate).toHaveBeenCalledTimes(1);
+    assertHomeWithoutLeak(
+      strSelectUpdate.mock.calls[0]?.[0] as { embeds?: Array<{ toJSON(): APIEmbed }> },
+      'admin string select',
+    );
+    expect(guildConfig.getOrCreate('g1').imageGen.modelOverride).toBe('nai/secret-override-model');
+
+    db.close();
+  });
+
   it('supports interactive workbench prefs (ratio, batchCount, modal), history pick, card ratio reroll, chunking >8MiB, and lobby card', async () => {
     const { db, guildConfig, generateSpy, ctx } = createImageTestCtx();
     const cfg = guildConfig.getOrCreate('g1');
@@ -618,7 +768,7 @@ describe('/draw command & img:* interactions', () => {
       defaultNegativePrompt: '',
     });
 
-    // 1. User changes ratio & batchCount via workbench buttons
+    // 1. User changes ratio via workbench buttons
     const ratioUpdate = vi.fn(async () => undefined);
     await handleImageButton(
       {
@@ -634,22 +784,6 @@ describe('/draw command & img:* interactions', () => {
     );
     expect(ctx.services.image!.getUserPrefs('g1', 'u1').aspectRatio).toBe('16:9');
     expect(ratioUpdate).toHaveBeenCalledTimes(1);
-
-    const countUpdate = vi.fn(async () => undefined);
-    await handleImageButton(
-      {
-        guildId: 'g1',
-        channelId: 'c1',
-        customId: 'img:pref_count:4',
-        inCachedGuild: () => true,
-        member: makeMember('u1'),
-        user: { id: 'u1', displayName: 'Alice', displayAvatarURL: () => 'https://example.com/a.png' },
-        update: countUpdate,
-      } as unknown as ButtonInteraction,
-      ctx,
-    );
-    expect(ctx.services.image!.getUserPrefs('g1', 'u1').batchCount).toBe(4);
-    expect(countUpdate).toHaveBeenCalledTimes(1);
 
     // 2. Toggle private mode & spoiler mode
     await handleImageButton(

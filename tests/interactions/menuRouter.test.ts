@@ -3094,4 +3094,154 @@ describe('menu router & multiplayer interaction flows', () => {
 
     ctx.db.close();
   });
+
+  it('enforces SuperAdmin guard on high-risk /config subcommands for adminUserIds without guild permissions', async () => {
+    const ctx = createTestCtx();
+    ctx.repos.guildConfig.updateAdminUsers('g1', ['botadmin1']);
+
+    const makeConfigCmd = (opts: {
+      sub: string;
+      userId: string;
+      isGuildAdmin?: boolean;
+      hasManageGuild?: boolean;
+      targetUserId?: string;
+      targetRoleId?: string;
+      integers?: Record<string, number>;
+      strings?: Record<string, string>;
+    }) => {
+      const reply = vi.fn(async (_payload: MockPayload) => undefined);
+      const deferReply = vi.fn(async () => undefined);
+      const editReply = vi.fn(async (_payload: MockPayload) => undefined);
+      const membersMap = new Map([
+        ['u1', { id: 'u1', user: makeMockUser({ id: 'u1' }) }],
+        ['u2', { id: 'u2', user: makeMockUser({ id: 'u2' }) }],
+      ]);
+      const interaction = {
+        commandName: 'config',
+        guildId: 'g1',
+        guild: {
+          id: 'g1',
+          name: '测试服务器',
+          members: { fetch: vi.fn(async () => membersMap) },
+        },
+        user: makeMockUser({ id: opts.userId }),
+        member: {
+          id: opts.userId,
+          permissions: {
+            has: (perm: bigint) =>
+              (Boolean(opts.isGuildAdmin) && perm === PermissionFlagsBits.Administrator) ||
+              (Boolean(opts.hasManageGuild) && perm === PermissionFlagsBits.ManageGuild),
+          },
+          roles: { cache: new Map<string, { id: string }>() },
+        },
+        options: {
+          getSubcommand: () => opts.sub,
+          getUser: () => makeMockUser({ id: opts.targetUserId ?? 'u1' }),
+          getRole: () => ({ id: opts.targetRoleId ?? 'role-99' }),
+          getInteger: (name: string) => opts.integers?.[name] ?? 100,
+          getString: (name: string) => opts.strings?.[name] ?? null,
+        },
+        inCachedGuild: () => true,
+        reply,
+        deferReply,
+        editReply,
+      } as unknown as ChatInputCommandInteraction;
+
+      return { interaction, reply, deferReply, editReply };
+    };
+
+    // Delegated adminUserIds member CAN run /config view and /config grant-coins
+    const viewCmd = makeConfigCmd({ sub: 'view', userId: 'botadmin1' });
+    await configCommand.execute(viewCmd.interaction, ctx);
+    expect(viewCmd.reply).toHaveBeenCalledTimes(1);
+    expect(viewCmd.reply.mock.calls[0]![0].flags).toBe(MessageFlags.Ephemeral);
+    expect(viewCmd.reply.mock.calls[0]![0].embeds?.[0]?.toJSON().title).toContain('服务器 Bot 配置');
+
+    const grantOneCmd = makeConfigCmd({
+      sub: 'grant-coins',
+      userId: 'botadmin1',
+      targetUserId: 'u1',
+      integers: { amount: 500 },
+    });
+    await configCommand.execute(grantOneCmd.interaction, ctx);
+    expect(ctx.repos.profile.getOrCreate('g1', 'u1').coins).toBe(500);
+    expect(grantOneCmd.reply).toHaveBeenCalledTimes(1);
+
+    // Delegated adminUserIds member MUST be rejected Ephemerally BEFORE deferReply on all 6 SuperAdmin subcommands
+    const superAdminSubs = [
+      'grant-all-coins',
+      'random-redpacket',
+      'add-admin-user',
+      'remove-admin-user',
+      'add-admin-role',
+      'remove-admin-role',
+    ] as const;
+
+    for (const sub of superAdminSubs) {
+      const denied = makeConfigCmd({
+        sub,
+        userId: 'botadmin1',
+        targetUserId: 'u2',
+        targetRoleId: 'role-esc',
+        integers: { amount: 1000, count: 2 },
+      });
+      await configCommand.execute(denied.interaction, ctx);
+      expect(denied.deferReply, `${sub} must not deferReply`).not.toHaveBeenCalled();
+      expect(denied.reply, `${sub} must reply ephemerally`).toHaveBeenCalledTimes(1);
+      const payload = denied.reply.mock.calls[0]![0];
+      expect(payload.flags, `${sub} must be ephemeral`).toBe(MessageFlags.Ephemeral);
+      expect(payload.embeds?.[0]?.toJSON().title).toContain('权限不足');
+      expect(payload.embeds?.[0]?.toJSON().description).toContain('超级管理员');
+    }
+
+    // Confirm no privilege escalation or balance mutation occurred
+    expect(ctx.repos.guildConfig.getOrCreate('g1').adminUserIds).toEqual(['botadmin1']);
+    expect(ctx.repos.guildConfig.getOrCreate('g1').adminRoleIds).toEqual([]);
+    expect(ctx.repos.profile.getOrCreate('g1', 'u1').coins).toBe(500);
+    expect(ctx.repos.profile.getOrCreate('g1', 'u2').coins).toBe(0);
+
+    // ManageGuild super admin IS allowed to run add-admin-role
+    const mgAddRole = makeConfigCmd({
+      sub: 'add-admin-role',
+      userId: 'super1',
+      hasManageGuild: true,
+      targetRoleId: 'role-ok',
+    });
+    await configCommand.execute(mgAddRole.interaction, ctx);
+    expect(ctx.repos.guildConfig.getOrCreate('g1').adminRoleIds).toEqual(['role-ok']);
+
+    ctx.db.close();
+  });
+
+  it('maps unsupported_item error accurately in menu:bag_use for role / pet_xp inventory items', async () => {
+    const ctx = createTestCtx();
+    const petFoodInv = ctx.repos.shop.addInventoryItem({
+      guildId: 'g1',
+      userId: 'u1',
+      itemType: 'pet_xp',
+      itemName: '宠物经验粮',
+      payloadJson: JSON.stringify({ petXp: 50 }),
+    });
+    const roleInv = ctx.repos.shop.addInventoryItem({
+      guildId: 'g1',
+      userId: 'u1',
+      itemType: 'role',
+      itemName: '贵族身份组凭证',
+      payloadJson: JSON.stringify({ roleId: 'r-1' }),
+    });
+
+    for (const invItem of [petFoodInv, roleInv]) {
+      const sel = createStringSelectMock({
+        customId: 'menu:bag_use:1',
+        userId: 'u1',
+        values: [String(invItem.id)],
+      });
+      await routeInteraction(sel.interaction, ctx);
+      expect(sel.update).toHaveBeenCalledTimes(1);
+      const desc = sel.update.mock.calls[0]![0].embeds?.[0]?.toJSON().description ?? '';
+      expect(desc).toContain('该道具暂不支持在此直接使用。');
+    }
+
+    ctx.db.close();
+  });
 });

@@ -310,7 +310,7 @@ async function handleBagUseSelect(input: MenuStringSelectContext): Promise<void>
   if (!res.ok) {
     const errMap: Record<string, string> = {
       not_found: '未找到该道具或数量不足。',
-      unsupported: '该道具暂不支持在此直接使用。',
+      unsupported_item: '该道具暂不支持在此直接使用。',
       boost_multiplier_conflict:
         '当前已有不同倍率的经验加成卡生效中，需等待当前经验卡到期后再使用其他倍率卡（未消耗）。',
     };

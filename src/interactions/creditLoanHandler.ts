@@ -328,20 +328,6 @@ export async function handleCreditLoanButton(
       });
       return;
     }
-    if (action === 'credit') {
-      await interaction.reply({
-        ...buildCreditView(ctx, guildId, actor, undefined, nowMs),
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-    if (action === 'hustle') {
-      await interaction.reply({
-        ...buildHustleView(ctx, guildId, actor, undefined, nowMs),
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
     if (action === 'hustle_lb') {
       await interaction.reply({
         ...buildLeaderboardMessage(ctx, guildId, 'hustle', 1),

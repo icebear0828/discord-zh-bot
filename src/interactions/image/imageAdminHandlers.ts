@@ -14,6 +14,7 @@ import {
 import type { AppContext } from '../../core/context.js';
 import { isValidImageAspectRatio } from '../../services/imageService.js';
 import { buildAdminImageView, buildImageLobbyMessage } from '../../ui/imageMenuBuilder.js';
+import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import type { MenuActor, MenuFeedback } from '../../ui/menuShared.js';
 import {
   ADMIN_DENIED_FEEDBACK,
@@ -41,7 +42,9 @@ export async function tryHandleAdminImageButton(
 
   if (section === 'modal' && action?.startsWith('admin_img_')) {
     if (!actor.isAdmin) {
-      await interaction.update(buildAdminImageView(ctx, guildId, actor, ADMIN_DENIED_FEEDBACK));
+      await interaction.update(
+        buildMenuMessage(ctx, guildId, actor, { page: 'home' }, ADMIN_DENIED_FEEDBACK),
+      );
       return true;
     }
     if (action === 'admin_img_params') {
@@ -62,7 +65,9 @@ export async function tryHandleAdminImageButton(
     return false;
   }
   if (!actor.isAdmin) {
-    await interaction.update(buildAdminImageView(ctx, guildId, actor, ADMIN_DENIED_FEEDBACK));
+    await interaction.update(
+      buildMenuMessage(ctx, guildId, actor, { page: 'home' }, ADMIN_DENIED_FEEDBACK),
+    );
     return true;
   }
 
@@ -162,7 +167,10 @@ export async function tryHandleAdminImageModal(
     return false;
   }
   if (!actor.isAdmin) {
-    await respondFromModal(interaction, buildAdminImageView(ctx, guildId, actor, ADMIN_DENIED_FEEDBACK));
+    await respondFromModal(
+      interaction,
+      buildMenuMessage(ctx, guildId, actor, { page: 'home' }, ADMIN_DENIED_FEEDBACK),
+    );
     return true;
   }
 
@@ -299,7 +307,7 @@ export async function tryHandleAdminImageChannelSelect(
   }
   if (!actor.isAdmin) {
     await interaction.update(
-      buildAdminImageView(ctx, guildId, actor, ADMIN_DENIED_FEEDBACK, 'channels'),
+      buildMenuMessage(ctx, guildId, actor, { page: 'home' }, ADMIN_DENIED_FEEDBACK),
     );
     return true;
   }
@@ -363,7 +371,9 @@ export async function tryHandleAdminImageStringSelect(
     return false;
   }
   if (!actor.isAdmin) {
-    await interaction.update(buildAdminImageView(ctx, guildId, actor, ADMIN_DENIED_FEEDBACK));
+    await interaction.update(
+      buildMenuMessage(ctx, guildId, actor, { page: 'home' }, ADMIN_DENIED_FEEDBACK),
+    );
     return true;
   }
 

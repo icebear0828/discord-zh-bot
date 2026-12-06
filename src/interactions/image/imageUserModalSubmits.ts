@@ -26,7 +26,6 @@ import {
   parseModalStepsAndScale,
   parseModalStrengthAndNoise,
   parseOptionalBatchCount,
-  parseRatioOrDefault,
   pickMessageInitAttachment,
   readOptionalModalField,
   resolveEffectiveUserDefaults,
@@ -100,8 +99,8 @@ export async function handleImageModal(
 
   if (modalAction === 'modal_create') {
     const eff = resolveEffectiveUserDefaults(ctx, guildId, actor.id);
-    const isPrivate = parts[2] === 'priv' ? true : parts[2] === 'pub' ? false : eff.ephemeral;
-    const ratio = parseRatioOrDefault(parts[3], eff.ratio);
+    const isPrivate = eff.ephemeral;
+    const ratio = eff.ratio;
     const prompt = interaction.fields.getTextInputValue('prompt').trim();
     const charPrompts = readOptionalModalField(interaction, 'charPrompts').trim();
     const negativePrompt = readOptionalModalField(interaction, 'negativePrompt').trim();

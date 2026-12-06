@@ -7,9 +7,7 @@ import {
   cycleImageModelOverride,
   formatImageModelShortLabel,
   IMAGE_MODEL_V45_FULL,
-  MAX_IMAGE_BATCH_COUNT,
   MAX_IMAGE_STEPS,
-  PRESET_IMAGE_MODELS,
 } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
 import {
@@ -31,7 +29,6 @@ import type { MenuFeedback } from '../../ui/menuShared.js';
 import {
   ADMIN_DENIED_FEEDBACK,
   checkModuleDisabled,
-  parseIntInRange,
   parsePositiveInt,
   resolveActor,
   safeEditOrFollowUp,
@@ -40,7 +37,6 @@ import {
 import {
   executeAndReplyImageBatch,
   parseOptionalBatchCount,
-  parseRatioOrDefault,
   pickMessageInitAttachment,
   resolveEffectiveUserDefaults,
 } from './imageBatchReplyRunner.js';
@@ -61,8 +57,6 @@ export async function handleImageButton(
   const action = parts[1];
   const actor = await resolveActor(interaction, ctx, guildId);
 
-  if (action === 'select_ratio') return;
-
   if (action === 'open_workbench') {
     const disabledMsg = checkModuleDisabled(ctx, guildId, 'imageGen', 'AI 绘图');
     if (disabledMsg) {
@@ -76,11 +70,6 @@ export async function handleImageButton(
       ...buildUserImageMenuView(ctx, guildId, actor, undefined, undefined),
       flags: MessageFlags.Ephemeral,
     });
-    return;
-  }
-
-  if (action === 'refresh') {
-    await interaction.update(buildUserImageMenuView(ctx, guildId, actor, undefined, undefined));
     return;
   }
 
@@ -98,27 +87,6 @@ export async function handleImageButton(
       buildUserImageMenuView(ctx, guildId, actor, rawRatio, {
         type: 'success',
         text: `已将个人默认比例切换为 **${rawRatio}**。`,
-      }),
-    );
-    return;
-  }
-
-  if (action === 'pref_count') {
-    const chosenCount = parseIntInRange(parts[2] ?? '', 1, MAX_IMAGE_BATCH_COUNT);
-    if (chosenCount === null) {
-      await interaction.reply({
-        embeds: [
-          createErrorEmbed('❌ 张数无效', `连续张数需在 1 ~ ${MAX_IMAGE_BATCH_COUNT} 之间。`),
-        ],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-    ctx.services.image?.updateUserPrefs(guildId, actor.id, { batchCount: chosenCount });
-    await interaction.update(
-      buildUserImageMenuView(ctx, guildId, actor, undefined, {
-        type: 'success',
-        text: `已将个人默认连续出图张数设为 **${chosenCount} 张**（串行 + 1~3s 防风控停顿）。`,
       }),
     );
     return;
@@ -143,33 +111,6 @@ export async function handleImageButton(
       buildUserImageMenuView(ctx, guildId, actor, undefined, {
         type: 'success',
         text,
-      }),
-    );
-    return;
-  }
-
-  if (action === 'pref_model') {
-    const rawTarget = parts.slice(2).join(':').trim();
-    const nextModel =
-      !rawTarget || rawTarget === 'default'
-        ? null
-        : (PRESET_IMAGE_MODELS as readonly string[]).includes(rawTarget)
-          ? rawTarget
-          : undefined;
-    if (nextModel === undefined) {
-      await interaction.reply({
-        embeds: [createErrorEmbed('❌ 模型无效', '不支持的生图模型选项。')],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-    ctx.services.image?.updateUserPrefs(guildId, actor.id, { model: nextModel });
-    await interaction.update(
-      buildUserImageMenuView(ctx, guildId, actor, undefined, {
-        type: 'success',
-        text: nextModel
-          ? `已将个人生图模型设为 \`${nextModel}\`。`
-          : '已恢复跟随服务器默认生图模型。',
       }),
     );
     return;
@@ -253,19 +194,14 @@ export async function handleImageButton(
 
   if (action === 'open_create') {
     const eff = resolveEffectiveUserDefaults(ctx, guildId, actor.id);
-    const legacyMode = parts[2];
-    const legacyRatio = parts[3];
-    const ephemeral =
-      legacyMode === 'priv' ? true : legacyMode === 'pub' ? false : eff.ephemeral;
-    const ratio = parseRatioOrDefault(legacyRatio, eff.ratio);
     await interaction.showModal(
       buildCreateImageModal({
-        ratio,
+        ratio: eff.ratio,
         steps: eff.steps,
         scale: eff.scale,
         batchCount: eff.batchCount,
         negativePrompt: eff.negativePrompt,
-        ephemeral,
+        ephemeral: eff.ephemeral,
       }),
     );
     return;
@@ -498,14 +434,6 @@ export async function handleImageStringSelect(
   if (!interaction.guildId) return;
   const guildId = interaction.guildId;
   const actor = await resolveActor(interaction, ctx, guildId);
-
-  if (interaction.customId === 'img:select_ratio') {
-    const cfg = ctx.repos.guildConfig.getOrCreate(guildId).imageGen;
-    const selected = parseRatioOrDefault(interaction.values[0], cfg.defaultAspectRatio);
-    ctx.services.image?.updateUserPrefs(guildId, actor.id, { aspectRatio: selected });
-    await interaction.update(buildUserImageMenuView(ctx, guildId, actor, selected, undefined));
-    return;
-  }
 
   if (interaction.customId === 'img:pref_style') {
     const rawStyle = interaction.values[0]?.trim() ?? '';

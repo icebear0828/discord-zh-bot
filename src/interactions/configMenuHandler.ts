@@ -5,7 +5,6 @@ import type {
   RoleSelectMenuInteraction,
   StringSelectMenuInteraction,
 } from 'discord.js';
-import { DEFAULT_LEVELING_CONFIG } from '../config/defaults.js';
 import type { AppContext } from '../core/context.js';
 import type { MenuActor } from '../ui/menuShared.js';
 import { chainMenuHandlers } from './menu/subRouter.js';
@@ -75,5 +74,3 @@ export async function tryHandleConfigMenuModal(
     parts,
   );
 }
-
-export { DEFAULT_LEVELING_CONFIG };

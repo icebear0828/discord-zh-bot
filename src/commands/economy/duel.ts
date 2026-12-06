@@ -410,7 +410,7 @@ export const duelCommand: CommandDefinition = {
           invalid_rename_hours: '改名时长仅支持 0/1/6/24 小时。',
           invalid_timeout_minutes: '禁言时长仅支持 0/5/10/30 分钟。',
           invalid_custom_wager: `文字赌约不得超过 ${MAX_CUSTOM_WAGER_LEN} 字。`,
-          no_stake: '请至少选择一项赌注（黑吊币、改名时长、禁言时长或文字赌约）！',
+          no_stake: `请至少选择一项赌注（${cfg.currencyName}、改名时长、禁言时长或文字赌约）！`,
           insufficient_funds: `你的口袋现金不足以支付 **${bet}** ${cfg.currencyName} 赌注。`,
           deadbeat_blocked: '你当前有逾期未还贷款，已被列入失信名单，还清欠款前禁止发起带赌注轮盘！',
         };

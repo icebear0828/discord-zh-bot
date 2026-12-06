@@ -271,7 +271,7 @@ export async function handleDuelArenaModal(
           guildId,
           actor,
           { page: 'duel' },
-          { type: 'error', text: `黑吊币赌注必须为 0 ~ ${MAX_COIN_AMOUNT.toLocaleString()} 的整数。` },
+          { type: 'error', text: `${cfg.currencyName}赌注必须为 0 ~ ${MAX_COIN_AMOUNT.toLocaleString()} 的整数。` },
         ),
       );
       return;
@@ -330,7 +330,7 @@ export async function handleDuelArenaModal(
           guildId,
           actor,
           { page: 'duel' },
-          { type: 'error', text: '至少选择一项赌注（黑吊币、改名权、禁言或自定义文字赌约）！' },
+          { type: 'error', text: `至少选择一项赌注（${cfg.currencyName}、改名权、禁言或自定义文字赌约）！` },
         ),
       );
       return;
@@ -367,7 +367,7 @@ export async function handleDuelArenaModal(
       const msgMap: Record<typeof res.reason, string> = {
         self_target: '不能向自己发起 1v1 俄罗斯轮盘！',
         invalid_bullets: '实弹数必须为 1~3 发。',
-        invalid_bet: '黑吊币赌注无效。',
+        invalid_bet: `${cfg.currencyName}赌注无效。`,
         invalid_rename_hours: '改名时长仅支持 0/1/6/24 小时。',
         invalid_timeout_minutes: '禁言时长仅支持 0/5/10/30 分钟。',
         invalid_custom_wager: `文字赌约不得超过 ${MAX_CUSTOM_WAGER_LEN} 字。`,

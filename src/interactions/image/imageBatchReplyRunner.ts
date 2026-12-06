@@ -13,7 +13,6 @@ import type { AppContext } from '../../core/context.js';
 import {
   DEFAULT_IMG2IMG_NOISE,
   DEFAULT_IMG2IMG_STRENGTH,
-  isValidImageAspectRatio,
   type GenerateImageBatchInput,
   type ImageService,
 } from '../../services/imageService.js';
@@ -106,16 +105,6 @@ export async function executeAndReplyImageBatch(params: {
       );
     }
   }
-}
-
-export function parseRatioOrDefault(
-  raw: string | undefined,
-  fallback: ImageAspectRatio,
-): ImageAspectRatio {
-  if (raw && isValidImageAspectRatio(raw.trim())) {
-    return raw.trim() as ImageAspectRatio;
-  }
-  return fallback;
 }
 
 export function parseOptionalBatchCount(raw: string | undefined): number {
