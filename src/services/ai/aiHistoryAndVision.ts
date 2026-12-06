@@ -9,6 +9,7 @@ import type { LlmChatMessage, LlmContentPart } from '../llmClient.js';
 import {
   normalizeChatInputSegment,
   type AiInputSanitizerStore,
+  type InputSanitizerMode,
 } from './aiInputSanitizer.js';
 import { isSafetyRefusalReply } from './aiSafetyAndTokens.js';
 import {
@@ -52,6 +53,7 @@ export function mergeConversationHistory(params: {
   timezone?: string;
   inputRegexRules?: ReadonlyArray<AiRegexRule>;
   inputSanitizerEnabled?: boolean;
+  sanitizerMode?: InputSanitizerMode;
   sanitizerStore?: AiInputSanitizerStore;
   userProfiles?: ReadonlyArray<AiUserProfile>;
   referenceTimestamp?: number;
@@ -66,6 +68,7 @@ export function mergeConversationHistory(params: {
     timezone = 'Asia/Shanghai',
     inputRegexRules,
     inputSanitizerEnabled = false,
+    sanitizerMode,
     sanitizerStore,
     userProfiles = [],
     referenceTimestamp,
@@ -139,6 +142,7 @@ export function mergeConversationHistory(params: {
       normalizeChatInputSegment({
         text: clean,
         inputSanitizerEnabled,
+        sanitizerMode,
         sanitizerStore,
         regexRules: inputRegexRules,
       }).trim() || clean
@@ -197,6 +201,7 @@ export function mergeConversationHistory(params: {
     const normalizedText = normalizeChatInputSegment({
       text,
       inputSanitizerEnabled,
+      sanitizerMode,
       sanitizerStore,
       regexRules: inputRegexRules,
     });
@@ -225,6 +230,7 @@ export async function prepareReplyTurnContext(params: {
   resetAt: number;
   timezone: string;
   effectiveRegexRules: ReadonlyArray<AiRegexRule>;
+  sanitizerMode?: InputSanitizerMode;
   sanitizerStore?: AiInputSanitizerStore;
   fetchFn: typeof fetch;
 }): Promise<PreparedReplyTurnContext> {
@@ -235,6 +241,7 @@ export async function prepareReplyTurnContext(params: {
     resetAt,
     timezone,
     effectiveRegexRules,
+    sanitizerMode,
     sanitizerStore,
     fetchFn,
   } = params;
@@ -246,6 +253,7 @@ export async function prepareReplyTurnContext(params: {
       normalizeChatInputSegment({
         text: clean,
         inputSanitizerEnabled,
+        sanitizerMode,
         sanitizerStore,
         regexRules: effectiveRegexRules,
       }).trim() || clean
@@ -349,6 +357,7 @@ export async function prepareReplyTurnContext(params: {
     normalizeChatInputSegment({
       text,
       inputSanitizerEnabled,
+      sanitizerMode,
       sanitizerStore,
       regexRules: effectiveRegexRules,
     });
@@ -425,6 +434,7 @@ export async function prepareReplyTurnContext(params: {
     timezone,
     inputRegexRules: effectiveRegexRules,
     inputSanitizerEnabled,
+    sanitizerMode,
     sanitizerStore,
     userProfiles: aiCfg.userProfiles,
     referenceTimestamp: turnNowMs,

@@ -22,8 +22,10 @@ import {
   DEFAULT_MODULES,
   DEFAULT_RPG_CONFIG,
   DEFAULT_WELCOME_CONFIG,
+  isValidAiArmorMode,
   MAX_IMAGE_STEPS,
   VALID_IMAGE_ASPECT_RATIOS,
+  type AiArmorMode,
   type AiChannelOverride,
   type AiConfig,
   type CreditLoanConfig,
@@ -98,18 +100,26 @@ function sanitizeChannelOverrides(raw: unknown): Record<string, AiChannelOverrid
       typeof rawFallback === 'string' && !rawFallback.trim()
         ? null
         : normalizeFallbackModelValue(rawFallback);
+    const rawArmorMode = val['armorMode'];
+    const armorMode: AiArmorMode | null | undefined = isValidAiArmorMode(rawArmorMode)
+      ? rawArmorMode
+      : rawArmorMode === null
+        ? null
+        : undefined;
 
     if (
       presetId ||
       cardId ||
       modelOverride !== undefined ||
-      fallbackModel !== undefined
+      fallbackModel !== undefined ||
+      armorMode !== undefined
     ) {
       result[channelId] = {
         ...(presetId ? { presetId } : {}),
         ...(cardId ? { cardId } : {}),
         ...(modelOverride !== undefined ? { modelOverride } : {}),
         ...(fallbackModel !== undefined ? { fallbackModel } : {}),
+        ...(armorMode !== undefined ? { armorMode } : {}),
       };
     }
   }
@@ -283,6 +293,9 @@ export class GuildConfigRepo {
           const parsedFallback = normalizeFallbackModelValue(rawAiObj['fallbackModel']);
           const fallbackModel =
             parsedFallback !== undefined ? parsedFallback : DEFAULT_AI_CONFIG.fallbackModel;
+          const armorMode: AiArmorMode = isValidAiArmorMode(rawAiObj['armorMode'])
+            ? rawAiObj['armorMode']
+            : DEFAULT_AI_CONFIG.armorMode;
           return {
             ...aiRaw,
             activePresetId:
@@ -294,6 +307,7 @@ export class GuildConfigRepo {
                 ? rawActiveCardId.trim()
                 : null,
             fallbackModel,
+            armorMode,
             channelOverrides: sanitizeChannelOverrides(rawAiObj['channelOverrides']),
             inputPricePer1MUsd:
               typeof rawInputPrice === 'number' && Number.isFinite(rawInputPrice) && rawInputPrice >= 0

@@ -1,4 +1,4 @@
-import type { GuildConfig } from '../../config/defaults.js';
+import { resolveEffectiveArmorMode, type GuildConfig } from '../../config/defaults.js';
 import type { AiMemoryRecord, AiMemoryRepo } from '../../db/repositories/aiMemoryRepo.js';
 import { compileBreaklimitMessages, type CompiledPromptResult } from '../aiCompiler.js';
 import { formatAiRelationLabel, type AiUserProfile } from '../aiProfiles.js';
@@ -7,6 +7,7 @@ import type { LlmChatMessage, LlmContentPart } from '../llmClient.js';
 import {
   normalizeChatInputSegment,
   type AiInputSanitizerStore,
+  type InputSanitizerMode,
 } from './aiInputSanitizer.js';
 import {
   inferCardPreferredOcId,
@@ -22,6 +23,7 @@ import {
 } from './selfie/selfieTurnInference.js';
 import type { AiOcProfile, OcOutfitPreset } from './selfie/selfieTypesAndDefaults.js';
 import { resolveEffectiveBindingOp } from './aiPackBindingOps.js';
+import { buildM2ArmoredRequest, isM2CompatibleModel } from './armor/m2ToolTransport.js';
 import { containsPromptInjectionMemoryTag, formatAiMinuteTimestamp } from './aiSafetyAndTokens.js';
 import { createOtherBotTurnFilter, stripBotMention } from './aiTextAndMentions.js';
 import type {
@@ -50,6 +52,7 @@ interface BuildTurnPromptBundleInput {
   finalUserMessageContent: string | LlmContentPart[];
   scanCorpusLower: string;
   messageTimestamp?: number;
+  sanitizerMode?: InputSanitizerMode;
   selfieContextSource?: {
     currentMessageId: string;
     botId: string;
@@ -196,6 +199,7 @@ function loadNormalizedScopeMemories(params: {
   maxMemoriesPerScope: number;
   effectiveRegexRules: ReadonlyArray<AiRegexRule>;
   inputSanitizerEnabled?: boolean;
+  sanitizerMode?: InputSanitizerMode;
   sanitizerStore?: AiInputSanitizerStore;
 }): {
   guildMemories: AiMemoryRecord[];
@@ -211,6 +215,7 @@ function loadNormalizedScopeMemories(params: {
     maxMemoriesPerScope,
     effectiveRegexRules,
     inputSanitizerEnabled = true,
+    sanitizerMode,
     sanitizerStore,
   } = params;
   if (!memoryEnabled) {
@@ -224,6 +229,7 @@ function loadNormalizedScopeMemories(params: {
         normalizeChatInputSegment({
           text: m.content,
           inputSanitizerEnabled,
+          sanitizerMode,
           sanitizerStore,
           regexRules: effectiveRegexRules,
         }).trim() || m.content,
@@ -260,6 +266,7 @@ export function buildTurnPromptBundle(
     maxMemoriesPerScope: aiCfg.maxMemoriesPerScope,
     effectiveRegexRules,
     inputSanitizerEnabled,
+    sanitizerMode: input.sanitizerMode,
     sanitizerStore: deps.inputSanitizerStore,
   });
 
@@ -389,13 +396,24 @@ export function previewCompiledPromptOp(
   input: PreviewCompiledPromptInput,
 ): PreviewCompiledPromptOutput {
   const baseConfig = resolveTurnBaseConfig(deps, guildId, input.channelId);
-  const { cfg, effectiveRegexRules } = baseConfig;
+  const { cfg, resolved, effectiveRegexRules } = baseConfig;
   const aiCfg = cfg.ai;
   const inputSanitizerEnabled = aiCfg.inputSanitizerEnabled !== false;
+  const useM2Always =
+    resolveEffectiveArmorMode(aiCfg, input.channelId) === 'always' &&
+    isM2CompatibleModel(resolved.effectiveModel);
+  const previewSanitizerMode: InputSanitizerMode = useM2Always
+    ? inputSanitizerEnabled
+      ? 'tier1_only'
+      : 'off'
+    : inputSanitizerEnabled
+      ? 'full'
+      : 'off';
   const sanitizeText = (text: string): string =>
     normalizeChatInputSegment({
       text,
       inputSanitizerEnabled,
+      sanitizerMode: previewSanitizerMode,
       sanitizerStore: deps.inputSanitizerStore,
       regexRules: effectiveRegexRules,
     }).trim() || text;
@@ -447,8 +465,16 @@ export function previewCompiledPromptOp(
     finalUserMessageContent: currentTurnLine,
     scanCorpusLower: scanCorpusParts.join('\n'),
     messageTimestamp: input.messageTimestamp,
+    sanitizerMode: previewSanitizerMode,
     preResolved: baseConfig,
   });
+
+  const previewMessages = useM2Always
+    ? buildM2ArmoredRequest({
+        messages: bundle.compiled.messages,
+        model: bundle.resolved.effectiveModel,
+      }).messages
+    : bundle.compiled.messages;
 
   return {
     presetId: bundle.resolved.preset.id,
@@ -462,7 +488,7 @@ export function previewCompiledPromptOp(
     fallbackModel: bundle.resolved.effectiveFallbackModel,
     sampling: bundle.sampling,
     triggeredLorebookIds: bundle.compiled.triggeredLorebookIds,
-    messages: bundle.compiled.messages,
+    messages: previewMessages,
   };
 }
 

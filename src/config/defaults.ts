@@ -154,11 +154,59 @@ interface AiPersonaPreset {
   soulPrompt: string;
 }
 
+export const VALID_AI_ARMOR_MODES = ['off', 'auto_on_refusal', 'always'] as const;
+export type AiArmorMode = (typeof VALID_AI_ARMOR_MODES)[number];
+
+export function isValidAiArmorMode(raw: unknown): raw is AiArmorMode {
+  return (
+    typeof raw === 'string' && (VALID_AI_ARMOR_MODES as readonly string[]).includes(raw.trim())
+  );
+}
+
+export function cycleAiArmorMode(current: AiArmorMode | undefined): AiArmorMode {
+  if (current === 'auto_on_refusal') return 'always';
+  if (current === 'always') return 'off';
+  return 'auto_on_refusal';
+}
+
+export function formatAiArmorModeShortLabel(mode: AiArmorMode | undefined): string {
+  if (mode === 'always') return '常驻无损';
+  if (mode === 'off') return '关';
+  return '拒答自动';
+}
+
+export function resolveEffectiveArmorMode(
+  aiCfg: Pick<AiConfig, 'armorMode' | 'channelOverrides' | 'selfie'>,
+  channelId?: string,
+): AiArmorMode {
+  const guildMode: AiArmorMode = isValidAiArmorMode(aiCfg.armorMode)
+    ? aiCfg.armorMode
+    : 'auto_on_refusal';
+  if (!channelId) return guildMode;
+
+  const chOverride = aiCfg.channelOverrides?.[channelId];
+  if (chOverride && isValidAiArmorMode(chOverride.armorMode)) {
+    return chOverride.armorMode;
+  }
+
+  const isNsfwAutoChannel = Boolean(
+    aiCfg.selfie?.enabled &&
+      aiCfg.selfie.allowNsfw &&
+      aiCfg.selfie.autoChannelIds?.includes(channelId),
+  );
+  if (isNsfwAutoChannel && guildMode !== 'off') {
+    return 'always';
+  }
+
+  return guildMode;
+}
+
 export interface AiChannelOverride {
   presetId?: string;
   cardId?: string;
   modelOverride?: string | null;
   fallbackModel?: string | null;
+  armorMode?: AiArmorMode | null;
 }
 
 export interface AiConfig {
@@ -172,6 +220,7 @@ export interface AiConfig {
   channelOverrides?: Record<string, AiChannelOverride>;
   modelOverride: string | null;
   fallbackModel: string | null;
+  armorMode: AiArmorMode;
   temperature: number;
   maxTokens: number;
   contextWindowMessages: number;
@@ -462,6 +511,7 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   channelOverrides: {},
   modelOverride: null,
   fallbackModel: null,
+  armorMode: 'auto_on_refusal',
   temperature: 0.85,
   maxTokens: 4096,
   contextWindowMessages: 20,

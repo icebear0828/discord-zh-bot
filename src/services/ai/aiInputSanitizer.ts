@@ -17,8 +17,11 @@ interface InputSanitizerRule {
   enabled: boolean;
 }
 
+export type InputSanitizerMode = 'full' | 'tier1_only' | 'off';
+
 interface CompiledSanitizerRule {
   id: string;
+  category: InputSanitizerCategory;
   regex: RegExp;
   replacement: string;
 }
@@ -260,7 +263,7 @@ const BUILTIN_INPUT_SANITIZER_RULES: readonly InputSanitizerRule[] = [
     id: 't3_act_solo',
     category: 'explicit_act_organ',
     pattern:
-      '(?:(?<![a-zA-Z])m\u5b57?(?:\u5f00)?\u817f\\s*[，,、]?\\s*)?(?:\u63b0\u5f00\u624b\u6263|\u63b0\u5f00\u6263|\u81ea\u6170|\u624b\u6deb|\u6253\u98de\u673a|\u6307\u5978|\u624b\u6263|\u62a0\u903c|\u6263\u903c|\u62a0\u7a74|\u6263\u7a74|\u6263\u6e7f|\u6263\u51fa\u6c34|\u63c9(?:\u5c0f)?\u8c46\u8c46|\u63c9\u9634\u8482|\u6478\u8c46\u8c46)|(?<![a-zA-Z])(?:masturbat[a-z]*|fap(?:ping)?)(?![a-zA-Z])',
+      '(?:(?<![a-zA-Z])m\u5b57?(?:\u5f00)?\u817f\\s*[，,、]?\\s*)?(?:\u63b0\u5f00\u624b\u6263|\u63b0\u5f00\u6263|\u81ea\u6170|\u624b\u6deb|\u6253\u98de\u673a|\u6307\u5978|(?<![\u4e00\u53cc\u4e24\u53cd\u5355\u5de6\u53f3])\u624b\u6263(?![\u7d27\u4f4f\u7740])|\u62a0\u903c|\u6263\u903c|\u62a0\u7a74|\u6263\u7a74|\u6263\u6e7f|\u6263\u51fa\u6c34|\u63c9(?:\u5c0f)?\u8c46\u8c46|\u63c9\u9634\u8482|\u6478\u8c46\u8c46)|(?<![a-zA-Z])(?:masturbat[a-z]*|fap(?:ping)?)(?![a-zA-Z])',
     flags: 'gi',
     replacement: '害羞脸红的私房独处',
     enabled: true,
@@ -327,7 +330,12 @@ function compileRules(rules: readonly InputSanitizerRule[]): CompiledSanitizerRu
     try {
       const regex = new RegExp(rule.pattern, normalizeRegexFlags(rule.flags));
       if (regex.exec('')?.[0] === '') continue;
-      compiled.push({ id: rule.id, regex, replacement: rule.replacement });
+      compiled.push({
+        id: rule.id,
+        category: rule.category,
+        regex,
+        replacement: rule.replacement,
+      });
     } catch {
       // Ignore malformed custom rule so chat flow never fails
     }
@@ -438,11 +446,16 @@ const PLACEHOLDER_RESTORE_RE = /\uE000(\d+)\uE001/g;
  */
 export function sanitizeLlmInputText(
   text: string,
-  options?: { store?: AiInputSanitizerStore },
+  options?: { store?: AiInputSanitizerStore; mode?: InputSanitizerMode },
 ): string {
-  if (!text) return text;
+  const mode = options?.mode ?? 'full';
+  if (!text || mode === 'off') return text;
   const bundle = options?.store ? options.store.getCompiledBundle() : DEFAULT_COMPILED_BUNDLE;
-  if (bundle.rules.length === 0) return text;
+  const activeRules =
+    mode === 'tier1_only'
+      ? bundle.rules.filter((r) => r.category === 'underage_or_taboo')
+      : bundle.rules;
+  if (activeRules.length === 0) return text;
 
   const cleanInput = text.replace(/[\uE000\uE001]/g, '');
   const maskedValues: string[] = [];
@@ -453,7 +466,7 @@ export function sanitizeLlmInputText(
   });
 
   let transformed = masked;
-  for (const rule of bundle.rules) {
+  for (const rule of activeRules) {
     transformed = transformed.replace(rule.regex, rule.replacement);
   }
 
@@ -472,14 +485,24 @@ export function sanitizeLlmInputText(
 export function normalizeChatInputSegment(params: {
   text: string;
   inputSanitizerEnabled?: boolean;
+  sanitizerMode?: InputSanitizerMode;
   sanitizerStore?: AiInputSanitizerStore;
   regexRules?: ReadonlyArray<AiRegexRule>;
 }): string {
-  const { text, inputSanitizerEnabled = true, sanitizerStore, regexRules } = params;
+  const {
+    text,
+    inputSanitizerEnabled = true,
+    sanitizerMode,
+    sanitizerStore,
+    regexRules,
+  } = params;
   if (!text) return text;
-  const sanitized = inputSanitizerEnabled
-    ? sanitizeLlmInputText(text, { store: sanitizerStore })
-    : text;
+  const effectiveMode: InputSanitizerMode =
+    sanitizerMode ?? (inputSanitizerEnabled ? 'full' : 'off');
+  const sanitized =
+    effectiveMode !== 'off'
+      ? sanitizeLlmInputText(text, { store: sanitizerStore, mode: effectiveMode })
+      : text;
   if (regexRules && regexRules.length > 0) {
     return applyAiRegexRules(sanitized, regexRules, 'input');
   }

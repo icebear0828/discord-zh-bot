@@ -24,21 +24,35 @@ const SAFETY_REFUSAL_PATTERNS: readonly RegExp[] = [
 
 export function isSafetyRefusalReply(text: string): boolean {
   const trimmed = text.trim();
-  if (!trimmed || trimmed.length > MAX_SAFETY_REFUSAL_LEN) {
+  if (!trimmed) {
     return false;
   }
-  return SAFETY_REFUSAL_PATTERNS.some((pattern) => pattern.test(trimmed));
+  if (trimmed.length <= MAX_SAFETY_REFUSAL_LEN) {
+    return SAFETY_REFUSAL_PATTERNS.some((pattern) => pattern.test(trimmed));
+  }
+  // When an upstream leaks long English thought summaries before a short final refusal,
+  // inspect the trailing paragraph/tail window without false-positiving on long Chinese stories.
+  if (/^\*\*[A-Z][^\n]{2,80}\*\*\s*\n/.test(trimmed)) {
+    const tail = trimmed.slice(-600).trim();
+    if (tail && tail.length <= MAX_SAFETY_REFUSAL_LEN) {
+      return SAFETY_REFUSAL_PATTERNS.some((pattern) => pattern.test(tail));
+    }
+  }
+  return false;
 }
 
 const MERGED_HISTORY_PREFIX_RE = /^【刚才频道对话】\n[\s\S]*?\n\n【当前对你说话】\n/;
 
 function stripMergedHistoryFromUserMsg(msg: LlmChatMessage): LlmChatMessage {
+  if (msg.content === null) {
+    return msg;
+  }
   if (typeof msg.content === 'string') {
     const stripped = msg.content.replace(MERGED_HISTORY_PREFIX_RE, '');
-    return stripped === msg.content ? msg : { role: msg.role, content: stripped };
+    return stripped === msg.content ? msg : { ...msg, content: stripped };
   }
   return {
-    role: msg.role,
+    ...msg,
     content: msg.content.map((part) =>
       part.type === 'text'
         ? { type: 'text', text: part.text.replace(MERGED_HISTORY_PREFIX_RE, '') }
@@ -120,13 +134,18 @@ function estimatePromptTokens(messages: readonly LlmChatMessage[]): number {
     total += 4;
     if (typeof msg.content === 'string') {
       total += estimateTextTokens(msg.content);
-    } else {
+    } else if (Array.isArray(msg.content)) {
       for (const part of msg.content) {
         if (part.type === 'text') {
           total += estimateTextTokens(part.text);
         } else {
           total += 258;
         }
+      }
+    }
+    if (msg.tool_calls) {
+      for (const tc of msg.tool_calls) {
+        total += estimateTextTokens(tc.function.name) + estimateTextTokens(tc.function.arguments);
       }
     }
   }

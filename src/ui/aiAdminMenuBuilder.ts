@@ -9,6 +9,7 @@ import {
   UserSelectMenuBuilder,
 } from 'discord.js';
 import {
+  formatAiArmorModeShortLabel,
   formatImageModelShortLabel,
   IMAGE_MODEL_V45_FULL,
   IMAGE_MODEL_V5_FULL,
@@ -447,7 +448,7 @@ export function buildAdminAiView(
 
     const sanitizerOn = ai.inputSanitizerEnabled !== false;
     const description = [
-      `🛡️ **输入敏感词软化**：${sanitizerOn ? '✅ 已开启' : '⛔ 已关闭'} ｜ 🧹 **反八股提示词**：${ai.antiClichePromptEnabled ? '✅ 已开启' : '⛔ 已关闭'} ｜ **生效规则**：**${enabledRegexCount}/${ai.regexRules.length}** 条（上限 ${MAX_AI_REGEX_RULES} 条）`,
+      `⚡ **M2 无损破甲**：**${formatAiArmorModeShortLabel(ai.armorMode)}**（\`#文爱\` 自动跟图频道在非关档位下默认首轮直开 M2） ｜ 🛡️ **输入软化**：${sanitizerOn ? '✅ 开' : '⛔ 关'} ｜ 🧹 **反八股**：${ai.antiClichePromptEnabled ? '✅ 开' : '⛔ 关'} ｜ **生效规则**：**${enabledRegexCount}/${ai.regexRules.length}** 条（上限 ${MAX_AI_REGEX_RULES} 条）`,
       `📌 **说明**：输入敏感词软化仅改写喂给聊天模型的输入（不改 AI 回复输出，不影响生图原词）；\`input\`/\`both\` 正则在发送给 AI 前归一化昵称、历史与记忆；\`output\`/\`both\` 在 AI 回复前清洗八股（自动跳过 \`\`\`代码块\`\`\`）。`,
       '',
       ...rulesLines,
@@ -496,9 +497,18 @@ export function buildAdminAiView(
       components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(deleteSelect));
     }
 
+    const armorLabel = formatAiArmorModeShortLabel(ai.armorMode);
+    const armorStyle =
+      ai.armorMode === 'always'
+        ? ButtonStyle.Primary
+        : ai.armorMode === 'off'
+          ? ButtonStyle.Secondary
+          : ButtonStyle.Success;
+
     components.push(
       buttonRow(
         makeButton('menu:modal:admin_ai_regex_add', '➕ 新增正则规则', ButtonStyle.Primary),
+        makeButton('menu:admin:ai_cycle_armor_mode', `⚡ M2破甲: ${armorLabel}`, armorStyle),
         makeButton(
           'menu:admin:ai_toggle_input_sanitizer',
           `🛡️ 输入软化: ${sanitizerOn ? '开' : '关'}`,
@@ -564,7 +574,7 @@ export function buildAdminAiView(
     `🤖 **当前模型**：\`${effectiveModel}\`${ai.modelOverride ? '（后台覆盖）' : '（默认）'} ｜ 🛡️ 兜底：\`${resolvedBinding.effectiveFallbackModel || '无'}\` ｜ 温度 **${ai.temperature}** ｜ MaxTokens **${ai.maxTokens}**`,
     `💬 **上下文与记忆**：滑窗 **${ai.contextWindowMessages}** 条 ｜ 记忆抽取 ${ai.memoryEnabled ? `✅ 开（每域上限 ${ai.maxMemoriesPerScope} 条）` : '⛔ 关'} ｜ 图片识图 ${ai.visionEnabled ? '✅ 开' : '⛔ 关'}`,
     `📸 **聊天自设生图**：${ai.selfie.enabled ? `✅ 开（**${truncateText(activeOc.name, 18)}** · **${truncateText(activeOutfit.name, 18)}** ｜ 冷却 ${ai.selfie.cooldownSec}s）` : '⛔ 已关闭'}`,
-    `🔧 **正则替换与反八股**：启用 **${enabledRegexCount}/${ai.regexRules.length}** 条规则 ｜ 反八股提示词 ${ai.antiClichePromptEnabled ? '✅ 开' : '⛔ 关'}`,
+    `🔧 **正则与 M2 破甲**：启用 **${enabledRegexCount}/${ai.regexRules.length}** 条规则 ｜ ⚡ M2 破甲 **${formatAiArmorModeShortLabel(ai.armorMode)}** ｜ 反八股 ${ai.antiClichePromptEnabled ? '✅ 开' : '⛔ 关'}`,
     `👤 **人物关系档案**：已绑定 **${ai.userProfiles.length}/${MAX_AI_USER_PROFILES}** 人`,
     `📊 **近 24h 用量**：**${usage24h.totalCalls}** 次（失败 ${usage24h.errorCalls}） ｜ **${usage24h.totalTokens.toLocaleString('en-US')}** Tokens ｜ 估算 **${formatUsd(usage24h.estimatedCostUsd)}**`,
     `🧠 **SQLite 记忆库**：共 **${memCounts.total}** 条（用户 ${memCounts.user} / 频道 ${memCounts.channel} / 全服 ${memCounts.guild}）`,

@@ -12,6 +12,7 @@ import {
   type GatewayAttemptOutcome,
 } from '../utils/httpGateway.js';
 import {
+  accumulateToolCallsFromRecord,
   extractReasoningFromMessageOrDelta,
   extractResponseContent,
   extractSseErrorStatus,
@@ -19,7 +20,9 @@ import {
   extractUsage,
   isContextTooLong,
   mergeLlmUsage,
+  resolveCompletionWithToolAndThought,
   resolveReturnedModelName,
+  type AccumulatedToolCall,
   type LlmUsage,
 } from './ai/llmParsingAndUsage.js';
 
@@ -40,12 +43,55 @@ export interface LlmImageUrlPart {
 export type LlmContentPart = LlmTextPart | LlmImageUrlPart;
 type LlmMessageContent = string | LlmContentPart[];
 
-export interface LlmChatMessage {
-  role: 'system' | 'user' | 'assistant';
-  content: LlmMessageContent;
+export interface LlmSyntheticToolCall {
+  id: string;
+  type: 'function';
+  function: {
+    name: string;
+    arguments: string;
+  };
+  signature?: string;
+  extra_content?: {
+    google?: {
+      thoughtSignature?: string;
+    };
+  };
 }
 
-interface LlmChatRequest {
+export interface LlmToolDefinition {
+  type: 'function';
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+}
+
+export interface LlmChatMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: LlmMessageContent | null;
+  name?: string;
+  tool_call_id?: string;
+  thoughtSignature?: string;
+  tool_calls?: LlmSyntheticToolCall[];
+}
+
+export interface LlmExpectedToolOutput {
+  toolName: string;
+  argumentField: string;
+}
+
+export interface LlmChatRequestOverride {
+  messages?: LlmChatMessage[];
+  tools?: ReadonlyArray<LlmToolDefinition>;
+  toolChoice?: 'auto' | { type: 'function'; function: { name: string } };
+  user?: string;
+  omitSamplingParams?: boolean;
+  expectedToolOutput?: LlmExpectedToolOutput;
+  transformOutputText?: (rawContent: string) => string;
+}
+
+export interface LlmChatRequest {
   model?: string;
   messages: LlmChatMessage[];
   temperature?: number;
@@ -53,6 +99,12 @@ interface LlmChatRequest {
   topP?: number;
   frequencyPenalty?: number;
   presencePenalty?: number;
+  omitSamplingParams?: boolean;
+  user?: string;
+  tools?: ReadonlyArray<LlmToolDefinition>;
+  toolChoice?: 'auto' | { type: 'function'; function: { name: string } };
+  expectedToolOutput?: LlmExpectedToolOutput;
+  transformOutputText?: (rawContent: string) => string;
   timeoutMs?: number;
   stream?: boolean;
   maxRetries?: number;
@@ -60,6 +112,9 @@ interface LlmChatRequest {
   isRefusalContent?: (rawContent: string) => boolean;
   maxRefusalRetries?: number;
   refusalRetryMessages?: LlmChatMessage[];
+  buildRefusalRetryOverride?: (
+    refusalRetryIndex: number,
+  ) => LlmChatRequestOverride | Promise<LlmChatRequestOverride | undefined> | undefined;
 }
 
 export interface LlmChatResponse {
@@ -268,6 +323,7 @@ export class LlmClient {
     timeoutMs: number,
     controller: AbortController,
     onTimedOut: () => void,
+    expectedToolOutput?: LlmExpectedToolOutput,
   ): Promise<{
     content: string;
     reasoningContent?: string;
@@ -303,6 +359,7 @@ export class LlmClient {
 
     const contentParts: string[] = [];
     const reasoningParts: string[] = [];
+    const toolCalls = new Map<number, AccumulatedToolCall>();
     let resolvedModel: string | undefined;
     let usage: LlmUsage | undefined;
     let finishReason: string | undefined;
@@ -360,6 +417,7 @@ export class LlmClient {
         if (chunkReasoning) {
           reasoningParts.push(chunkReasoning);
         }
+        accumulateToolCallsFromRecord(first.delta, toolCalls);
       } else if (isRecord(first.message)) {
         const msgText = extractTextFromContentField(first.message.content);
         if (msgText) {
@@ -369,6 +427,7 @@ export class LlmClient {
         if (msgReasoning) {
           reasoningParts.push(msgReasoning);
         }
+        accumulateToolCallsFromRecord(first.message, toolCalls);
       }
     };
 
@@ -403,10 +462,15 @@ export class LlmClient {
       reader.releaseLock();
     }
 
-    const reasoningContent = reasoningParts.join('').trim();
+    const resolved = resolveCompletionWithToolAndThought({
+      plainContent: contentParts.join('').trim(),
+      apiReasoning: reasoningParts.join('').trim(),
+      toolCalls,
+      expectedToolOutput,
+    });
     return {
-      content: contentParts.join('').trim(),
-      ...(reasoningContent ? { reasoningContent } : {}),
+      content: resolved.content,
+      ...(resolved.reasoningContent ? { reasoningContent: resolved.reasoningContent } : {}),
       model: resolvedModel,
       usage,
       finishReason,
@@ -459,6 +523,10 @@ export class LlmClient {
         nowFn: this.nowFn,
       },
       async ({ attempt }): Promise<GatewayAttemptOutcome<LlmChatResponse>> => {
+        const retryOverride =
+          refusalRetriesUsed > 0 && request.buildRefusalRetryOverride
+            ? await request.buildRefusalRetryOverride(refusalRetriesUsed)
+            : undefined;
         const controller = new AbortController();
         let timedOut = false;
         let ttfbTimer: NodeJS.Timeout | undefined = setTimeout(() => {
@@ -467,6 +535,21 @@ export class LlmClient {
         }, timeoutMs);
 
         try {
+          const activeMessages =
+            retryOverride?.messages ??
+            (refusalRetriesUsed > 0 && request.refusalRetryMessages
+              ? request.refusalRetryMessages
+              : request.messages);
+          const activeTools = retryOverride?.tools ?? request.tools;
+          const activeToolChoice = retryOverride?.toolChoice ?? request.toolChoice;
+          const activeUser = retryOverride?.user ?? request.user;
+          const activeOmitSampling = Boolean(
+            retryOverride?.omitSamplingParams ?? request.omitSamplingParams,
+          );
+          const activeExpectedTool = retryOverride?.expectedToolOutput ?? request.expectedToolOutput;
+          const activeTransformOutput =
+            retryOverride?.transformOutputText ?? request.transformOutputText;
+
           const res = await this.fetchFn(url, {
             method: 'POST',
             headers: {
@@ -476,18 +559,22 @@ export class LlmClient {
             body: JSON.stringify({
               model,
               stream: useStream,
-              messages:
-                refusalRetriesUsed > 0 && request.refusalRetryMessages
-                  ? request.refusalRetryMessages
-                  : request.messages,
-              ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+              messages: activeMessages,
               ...(request.maxTokens !== undefined ? { max_tokens: request.maxTokens } : {}),
-              ...(request.topP !== undefined ? { top_p: request.topP } : {}),
-              ...(request.frequencyPenalty !== undefined
+              ...(!activeOmitSampling && request.temperature !== undefined
+                ? { temperature: request.temperature }
+                : {}),
+              ...(!activeOmitSampling && request.topP !== undefined ? { top_p: request.topP } : {}),
+              ...(!activeOmitSampling && request.frequencyPenalty !== undefined
                 ? { frequency_penalty: request.frequencyPenalty }
                 : {}),
-              ...(request.presencePenalty !== undefined
+              ...(!activeOmitSampling && request.presencePenalty !== undefined
                 ? { presence_penalty: request.presencePenalty }
+                : {}),
+              ...(activeUser ? { user: activeUser } : {}),
+              ...(activeTools && activeTools.length > 0 ? { tools: activeTools } : {}),
+              ...(activeTools && activeTools.length > 0 && activeToolChoice !== undefined
+                ? { tool_choice: activeToolChoice }
                 : {}),
             }),
             signal: controller.signal,
@@ -523,9 +610,15 @@ export class LlmClient {
             finishReason?: string;
           };
           if (contentType.includes('text/event-stream') && res.body) {
-            extracted = await this.readSseStream(res, timeoutMs, controller, () => {
-              timedOut = true;
-            });
+            extracted = await this.readSseStream(
+              res,
+              timeoutMs,
+              controller,
+              () => {
+                timedOut = true;
+              },
+              activeExpectedTool,
+            );
           } else {
             const bodyTimer = setTimeout(() => {
               timedOut = true;
@@ -533,10 +626,17 @@ export class LlmClient {
             }, Math.min(timeoutMs, DEFAULT_STREAM_IDLE_TIMEOUT_MS));
             try {
               const json: unknown = await res.json();
-              extracted = extractResponseContent(json);
+              extracted = extractResponseContent(json, activeExpectedTool);
             } finally {
               clearTimeout(bodyTimer);
             }
+          }
+
+          if (extracted.content && activeTransformOutput) {
+            extracted = {
+              ...extracted,
+              content: activeTransformOutput(extracted.content).trim(),
+            };
           }
 
           accumulatedUsage = mergeLlmUsage(accumulatedUsage, extracted.usage);

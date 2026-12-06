@@ -76,11 +76,11 @@ function compactArchiveMessages(
   messages: readonly LlmChatMessage[],
 ): LlmChatMessage[] {
   return messages.map((msg) => {
-    if (typeof msg.content === 'string') {
-      return { role: msg.role, content: msg.content };
+    if (msg.content === null || typeof msg.content === 'string') {
+      return { ...msg };
     }
     return {
-      role: msg.role,
+      ...msg,
       content: msg.content.map(compactContentPart),
     };
   });

@@ -325,6 +325,7 @@ export function setChannelOverrideOp(
     ...(override.cardId !== undefined ? { cardId: override.cardId } : {}),
     ...(override.modelOverride !== undefined ? { modelOverride: override.modelOverride } : {}),
     ...(override.fallbackModel !== undefined ? { fallbackModel: override.fallbackModel } : {}),
+    ...(override.armorMode !== undefined ? { armorMode: override.armorMode } : {}),
   };
   existingOverrides[channelId] = merged;
   deps.guildConfigRepo.updateAi(guildId, { ...cfg.ai, channelOverrides: existingOverrides });

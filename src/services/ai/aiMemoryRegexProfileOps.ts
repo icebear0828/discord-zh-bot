@@ -1,3 +1,7 @@
+import {
+  cycleAiArmorMode,
+  type AiArmorMode,
+} from '../../config/defaults.js';
 import type {
   AiMemoryRecord,
   AiMemoryScopeType,
@@ -195,6 +199,16 @@ export function toggleInputSanitizerOp(deps: ConfigOnlyDeps, guildId: string): b
   deps.guildConfigRepo.updateAi(guildId, {
     ...cfg.ai,
     inputSanitizerEnabled: next,
+  });
+  return next;
+}
+
+export function cycleArmorModeOp(deps: ConfigOnlyDeps, guildId: string): AiArmorMode {
+  const cfg = deps.guildConfigRepo.getOrCreate(guildId);
+  const next = cycleAiArmorMode(cfg.ai.armorMode);
+  deps.guildConfigRepo.updateAi(guildId, {
+    ...cfg.ai,
+    armorMode: next,
   });
   return next;
 }

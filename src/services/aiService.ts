@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { AiChannelOverride } from '../config/defaults.js';
+import type { AiArmorMode, AiChannelOverride } from '../config/defaults.js';
 import type {
   AiMemoryRecord,
   AiMemoryRepo,
@@ -36,6 +36,7 @@ import {
   clearMemoriesOp,
   clearUsageLogsOp,
   countMemoriesOp,
+  cycleArmorModeOp,
   deleteMemoryOp,
   deleteRegexRuleOp,
   deleteUserProfileOp,
@@ -433,6 +434,10 @@ export class AiService {
 
   toggleInputSanitizer(guildId: string): boolean {
     return toggleInputSanitizerOp(this.deps, guildId);
+  }
+
+  cycleArmorMode(guildId: string): AiArmorMode {
+    return cycleArmorModeOp(this.deps, guildId);
   }
 
   previewRegexRules(

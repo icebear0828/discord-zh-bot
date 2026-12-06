@@ -4,6 +4,7 @@ import {
   DEFAULT_AI_CONFIG,
   DEFAULT_AI_SELFIE_CONFIG,
   DEFAULT_CUSTOM_OC_CONFIG,
+  formatAiArmorModeShortLabel,
   formatImageModelShortLabel,
   IMAGE_MODEL_V45_FULL,
 } from '../../config/defaults.js';
@@ -125,6 +126,7 @@ export async function tryHandleAiMenuButton(
       'ai_reset_config',
       'ai_toggle_cliche_prompt',
       'ai_toggle_input_sanitizer',
+      'ai_cycle_armor_mode',
       'ai_regex_reset',
       'ai_clear_usage',
     ]);
@@ -383,6 +385,29 @@ export async function tryHandleAiMenuButton(
           {
             type: 'success',
             text: '已将 AI 人设、正则与频道配置恢复为默认设置（人物档案与历史记忆库已保留）。',
+          },
+        ),
+      );
+      return true;
+    }
+
+    if (action === 'ai_cycle_armor_mode') {
+      const next = ctx.services.ai.cycleArmorMode(guildId);
+      const desc =
+        next === 'always'
+          ? '全频道首轮直接启用 M2 无损双工具搬运与原生 CoT 推演变轨（保留 Tier 1 低龄词底线保护）'
+          : next === 'off'
+            ? '已停用 M2 破甲，仅使用输入敏感词软化与 @D0 感官留白重试'
+            : '普通频道保持 10s 极速直连，遇安全拒答自动升级 M2 无损破甲；`#文爱` 自动跟图频道首轮直开 M2';
+      await interaction.update(
+        buildMenuMessage(
+          ctx,
+          guildId,
+          actor,
+          { page: 'admin_ai', tab: 'regex', regexPage: 1 },
+          {
+            type: 'success',
+            text: `⚡ **M2 无损破甲模式**已切换为：**${formatAiArmorModeShortLabel(next)}**（${desc}）。`,
           },
         ),
       );

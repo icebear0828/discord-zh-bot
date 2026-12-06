@@ -1,9 +1,22 @@
+import { resolveEffectiveArmorMode } from '../../config/defaults.js';
 import { stripCotBlocks } from '../aiCompiler.js';
 import { mergeAssistantReasoning } from './aiChatArchive.js';
-import { normalizeChatInputSegment } from './aiInputSanitizer.js';
+import {
+  normalizeChatInputSegment,
+  type InputSanitizerMode,
+} from './aiInputSanitizer.js';
+import { unmaskM2Output } from './armor/m2MaskAndZhuyin.js';
+import {
+  buildM2ArmoredRequest,
+  isM2CompatibleModel,
+  M2_OUTPUT_TOOL_FIELD,
+  M2_OUTPUT_TOOL_NAME,
+} from './armor/m2ToolTransport.js';
 import {
   LlmError,
   mergeLlmUsage,
+  type LlmChatMessage,
+  type LlmChatRequestOverride,
   type LlmChatResponse,
   type LlmErrorCode,
   type LlmUsage,
@@ -93,6 +106,11 @@ export async function generateAiReplyOp(
   }
 
   const resetAt = deps.aiMemoryRepo.getChannelResetAt(input.guildId, input.channelId);
+  const configuredArmorMode = resolveEffectiveArmorMode(aiCfg, input.channelId);
+  const effectiveArmorMode = isM2CompatibleModel(effectiveModel) ? configuredArmorMode : 'off';
+  const losslessSanitizerMode: InputSanitizerMode =
+    aiCfg.inputSanitizerEnabled !== false ? 'tier1_only' : 'off';
+
   const turnCtx = await prepareReplyTurnContext({
     input,
     aiCfg,
@@ -100,6 +118,7 @@ export async function generateAiReplyOp(
     resetAt,
     timezone: deps.timezone,
     effectiveRegexRules,
+    ...(effectiveArmorMode === 'always' ? { sanitizerMode: losslessSanitizerMode } : {}),
     sanitizerStore: deps.inputSanitizerStore,
     fetchFn: deps.fetchFn,
   });
@@ -117,6 +136,7 @@ export async function generateAiReplyOp(
     finalUserMessageContent: turnCtx.userMessageContent,
     scanCorpusLower: turnCtx.scanCorpusLower,
     messageTimestamp: input.messageTimestamp,
+    ...(effectiveArmorMode === 'always' ? { sanitizerMode: losslessSanitizerMode } : {}),
     selfieContextSource: {
       currentMessageId: input.messageId,
       botId,
@@ -129,6 +149,48 @@ export async function generateAiReplyOp(
 
   const { compiled, inputSanitizerEnabled, selfie } = bundle;
   const messages = compiled.messages;
+
+  // Lazily build lossless Tier-1-only messages when auto_on_refusal upgrades to M2
+  let cachedLosslessMessages: LlmChatMessage[] | null =
+    effectiveArmorMode === 'always' ? messages : null;
+  const getLosslessBaseMessages = async (): Promise<LlmChatMessage[]> => {
+    if (cachedLosslessMessages) return cachedLosslessMessages;
+    const rawTurnCtx = await prepareReplyTurnContext({
+      input,
+      aiCfg,
+      botId,
+      resetAt,
+      timezone: deps.timezone,
+      effectiveRegexRules,
+      sanitizerMode: losslessSanitizerMode,
+      sanitizerStore: deps.inputSanitizerStore,
+      fetchFn: deps.fetchFn,
+    });
+    const rawBundle = buildTurnPromptBundle(deps, {
+      guildId: input.guildId,
+      channelId: input.channelId,
+      userId: input.userId,
+      rawUserText: rawTurnCtx.rawUserText,
+      effectiveUserName: rawTurnCtx.effectiveUserName,
+      speakerDesc: rawTurnCtx.speakerDesc,
+      activeProfiles: rawTurnCtx.activeProfiles,
+      combinedHistory: rawTurnCtx.combinedHistory,
+      finalUserMessageContent: rawTurnCtx.userMessageContent,
+      scanCorpusLower: rawTurnCtx.scanCorpusLower,
+      messageTimestamp: input.messageTimestamp,
+      sanitizerMode: losslessSanitizerMode,
+      selfieContextSource: {
+        currentMessageId: input.messageId,
+        botId,
+        resetAt,
+        replyChain: input.replyChain,
+        channelWindow: input.channelWindow,
+      },
+      preResolved: baseConfig,
+    });
+    cachedLosslessMessages = rawBundle.compiled.messages;
+    return cachedLosslessMessages;
+  };
 
   const extractCleanedCompletion = createMemoizedCompletionExtractor((rawContent: string) => {
     const combinedRawStream =
@@ -165,6 +227,26 @@ export async function generateAiReplyOp(
       messages,
       resolved.card.personaName,
     );
+    const compileM2Override = (targetModel: string, srcMessages: readonly LlmChatMessage[]): LlmChatRequestOverride => {
+      const m2 = buildM2ArmoredRequest({ messages: srcMessages, model: targetModel });
+      return {
+        messages: m2.messages,
+        tools: m2.tools,
+        toolChoice: m2.toolChoice,
+        user: m2.userSalt,
+        omitSamplingParams: m2.omitSamplingParams,
+        expectedToolOutput: {
+          toolName: M2_OUTPUT_TOOL_NAME,
+          argumentField: M2_OUTPUT_TOOL_FIELD,
+        },
+        transformOutputText: (raw) => unmaskM2Output(raw, m2.autoPairs),
+      };
+    };
+
+    const initialM2 =
+      effectiveArmorMode === 'always' ? compileM2Override(effectiveModel, messages) : undefined;
+    let lastDispatchedMessages: LlmChatMessage[] = initialM2?.messages ?? messages;
+
     const baseRequest = {
       messages,
       refusalRetryMessages: softLandingMessages,
@@ -175,13 +257,25 @@ export async function generateAiReplyOp(
     };
 
     let response: LlmChatResponse;
-    let effectiveRequestMessages = messages;
+    let effectiveRequestMessages = lastDispatchedMessages;
     try {
       response = await deps.llmClient.chat({
         ...baseRequest,
+        ...(initialM2 ?? {}),
+        ...(effectiveArmorMode !== 'off'
+          ? {
+              buildRefusalRetryOverride: async () => {
+                const losslessMsgs = await getLosslessBaseMessages();
+                const retryM2 = compileM2Override(effectiveModel, losslessMsgs);
+                lastDispatchedMessages = retryM2.messages ?? messages;
+                return retryM2;
+              },
+            }
+          : {}),
         model: effectiveModel,
         maxRefusalRetries: 2,
       });
+      effectiveRequestMessages = lastDispatchedMessages;
     } catch (primaryErr) {
       const primaryCode: LlmErrorCode = primaryErr instanceof LlmError ? primaryErr.code : 'unknown';
       primaryAttempts = primaryErr instanceof LlmError ? primaryErr.attempts : 1;
@@ -198,17 +292,35 @@ export async function generateAiReplyOp(
         `[ai:fallback] from=${effectiveModel} to=${fallbackModel} reason=${primaryCode} primaryAttempts=${primaryAttempts} guild=${input.guildId} channel=${input.channelId}`,
       );
       fallbackStarted = true;
+      const fallbackArmorMode = isM2CompatibleModel(fallbackModel) ? configuredArmorMode : 'off';
+      const useFallbackM2 =
+        fallbackArmorMode === 'always' ||
+        (fallbackArmorMode === 'auto_on_refusal' && primaryCode === 'content_refusal');
+      const fallbackLosslessMsgs = useFallbackM2 ? await getLosslessBaseMessages() : messages;
+      const fallbackM2 = useFallbackM2
+        ? compileM2Override(fallbackModel, fallbackLosslessMsgs)
+        : undefined;
       const fallbackMessages =
-        primaryCode === 'content_refusal'
+        fallbackM2?.messages ??
+        (primaryCode === 'content_refusal'
           ? buildRefusalSoftLandingMessages(messages, resolved.card.personaName, {
               dropPriorTurns: true,
             })
-          : messages;
+          : messages);
       const fallbackResponse = await deps.llmClient.chat({
         ...baseRequest,
         messages: fallbackMessages,
         refusalRetryMessages:
           primaryCode === 'content_refusal' ? fallbackMessages : softLandingMessages,
+        ...(fallbackM2 ?? {}),
+        ...(fallbackArmorMode !== 'off'
+          ? {
+              buildRefusalRetryOverride: async () => {
+                const retryLossless = await getLosslessBaseMessages();
+                return compileM2Override(fallbackModel, retryLossless);
+              },
+            }
+          : {}),
         model: fallbackModel,
         maxRetries: 3,
         maxRefusalRetries: 2,

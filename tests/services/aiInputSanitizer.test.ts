@@ -406,6 +406,8 @@ describe('aiInputSanitizer: deterministic input-only softening', () => {
       );
 
       const svcA = new AiService(guildConfigRepo, aiMemoryRepo, clientA, fetch);
+      const cfgSoftA = guildConfigRepo.getOrCreate('g-soft-a');
+      guildConfigRepo.updateAi('g-soft-a', { ...cfgSoftA.ai, armorMode: 'off' });
       const resA = await svcA.generateReply(
         {
           guildId: 'g-soft-a',
@@ -462,6 +464,8 @@ describe('aiInputSanitizer: deterministic input-only softening', () => {
         );
 
         const svcB = new AiService(guildConfigRepo, aiMemoryRepo, clientB, fetch);
+        const cfgSoftB = guildConfigRepo.getOrCreate('g-soft-b');
+        guildConfigRepo.updateAi('g-soft-b', { ...cfgSoftB.ai, armorMode: 'off' });
         const resB = await svcB.generateReply(
           {
             guildId: 'g-soft-b',
