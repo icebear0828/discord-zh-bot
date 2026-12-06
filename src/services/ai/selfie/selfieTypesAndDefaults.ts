@@ -1,4 +1,14 @@
 import type { ImageAspectRatio } from '../../../config/defaults.js';
+import {
+  DEFAULT_AI_SELFIE_CONFIG,
+  DEFAULT_CUSTOM_OC_CONFIG,
+  VALID_OC_PRESET_ID_RE,
+  type AiCustomOcConfig,
+  type AiOcPresetKey,
+  type AiSelfieConfig,
+  type OcSelfieFraming,
+  type OcSelfieStyle,
+} from '../../../types/domainTypes.js';
 import type { NaiCharCaption } from '../../imageClient.js';
 import { sanitizeTagSegment, splitTopLevelTags } from '../../imagePromptProcessor.js';
 import {
@@ -10,25 +20,20 @@ import {
 } from '../../ocPoseCatalog.js';
 
 export {
+  DEFAULT_AI_SELFIE_CONFIG,
+  DEFAULT_CUSTOM_OC_CONFIG,
   OC_CAMERA_ANGLE_TAGS,
+  VALID_OC_PRESET_ID_RE,
+  type AiCustomOcConfig,
+  type AiOcPresetKey,
+  type AiSelfieConfig,
   type OcCameraAngle,
   type OcPoseCluster,
   type OcPosePreset,
   type OcPoseTier,
+  type OcSelfieFraming,
+  type OcSelfieStyle,
 };
-
-export type AiOcPresetKey = string;
-export type OcSelfieFraming = 'portrait' | 'upper' | 'lower' | 'full' | 'chibi' | 'sticker_pack';
-export type OcSelfieStyle = 'anime' | 'watercolor' | 'graphic' | 'impasto' | 'nihonga';
-
-export interface AiCustomOcConfig {
-  name: string;
-  appearance: string;
-  costumePortrait: string;
-  costumeUpper: string;
-  costumeFull: string;
-  silhouetteGuard: string;
-}
 
 export interface OcOutfitPreset {
   id: string;
@@ -45,18 +50,6 @@ export interface OcOutfitPreset {
   silhouetteGuard: string;
   themeHint?: string;
   keywordsZh?: readonly string[];
-}
-
-export interface AiSelfieConfig {
-  enabled: boolean;
-  modelOverride?: string | null;
-  ocPreset: AiOcPresetKey;
-  outfitMode?: string;
-  ootdOffset?: number;
-  cooldownSec: number;
-  allowNsfw: boolean;
-  autoChannelIds?: string[];
-  customOc: AiCustomOcConfig;
 }
 
 export interface AiOcProfile {
@@ -158,20 +151,6 @@ export const EXPLICIT_NUDITY_OUTFIT_TAG_RE =
 export const USER_UNDRESS_INTENT_RE =
   /(?:脱|全裸|裸|果体|不穿|一丝不挂|光着|露胸|露点|露奶|色图|涩图|瑟瑟|r18|nsfw|nude|naked|topless)/i;
 
-export const VALID_OC_PRESET_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/i;
-
-export const DEFAULT_CUSTOM_OC_CONFIG: AiCustomOcConfig = {
-  name: '默认自设',
-  appearance:
-    'girl, long dark hair, bright eyes, full wispy bangs, wispy sidelocks, fair skin, slender figure,',
-  costumePortrait: 'white collared blouse, dark ribbon tie, tailored cardigan over shoulders,',
-  costumeUpper:
-    'white collared blouse, dark ribbon tie, tailored cardigan, pleated mini skirt, thighhighs,',
-  costumeFull:
-    'white collared blouse, dark ribbon tie, tailored cardigan, pleated mini skirt, thighhighs, dark leather loafers,',
-  silhouetteGuard: '',
-};
-
 export const DEFAULT_CUSTOM_OC_WARDROBE: readonly OcOutfitPreset[] = [
   {
     id: 'custom_default',
@@ -212,18 +191,6 @@ export const DEFAULT_CUSTOM_OC_WARDROBE: readonly OcOutfitPreset[] = [
     silhouetteGuard: '-1.2::shoes, boots, formal blazer::,',
   },
 ];
-
-export const DEFAULT_AI_SELFIE_CONFIG: AiSelfieConfig = {
-  enabled: true,
-  modelOverride: null,
-  ocPreset: 'auto',
-  outfitMode: 'ootd',
-  ootdOffset: 0,
-  cooldownSec: 20,
-  allowNsfw: true,
-  autoChannelIds: [],
-  customOc: { ...DEFAULT_CUSTOM_OC_CONFIG },
-};
 
 export const VALID_ASPECTS: ReadonlySet<string> = new Set<ImageAspectRatio>([
   '2:3',

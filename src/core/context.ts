@@ -60,10 +60,10 @@ export interface AppContext {
     aiMemory: AiMemoryRepo;
     creditLoan: CreditLoanRepo;
     rpg: RpgRepo;
-    blackjack?: BlackjackRepo;
-    duel?: DuelRepo;
-    monitor?: MonitorRepo;
-    image?: ImageRepo;
+    blackjack: BlackjackRepo;
+    duel: DuelRepo;
+    monitor: MonitorRepo;
+    image: ImageRepo;
   };
   services: {
     leveling: LevelingService;
@@ -83,7 +83,7 @@ export interface AppContext {
     image?: ImageService;
     creditLoan: CreditLoanService;
     rpg: RpgService;
-    duelArena?: DuelArenaService;
+    duelArena: DuelArenaService;
   };
 }
 

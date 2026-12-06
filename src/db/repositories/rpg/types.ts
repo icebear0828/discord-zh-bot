@@ -1,14 +1,20 @@
 import type {
   RpgAffix,
   RpgAffixKind,
+  RpgClassKey,
+  RpgItemRarity,
+  RpgItemSlot,
   RpgLegendaryEffect,
-} from '../../../services/rpgAffixes.js';
+} from '../../../types/domainTypes.js';
 
-export type { RpgAffix, RpgAffixKind, RpgLegendaryEffect };
-
-export type RpgClassKey = 'warrior' | 'mage' | 'ranger' | 'paladin';
-export type RpgItemSlot = 'weapon' | 'armor' | 'accessory';
-export type RpgItemRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+export type {
+  RpgAffix,
+  RpgAffixKind,
+  RpgClassKey,
+  RpgItemRarity,
+  RpgItemSlot,
+  RpgLegendaryEffect,
+};
 export type RpgTrialStatus = 'pending' | 'succeeded' | 'failed' | 'cancelled';
 export type RpgDuelRulesMode = 'full' | 'equalized';
 export type RpgDuelStatus = 'pending' | 'completed' | 'expired' | 'cancelled';

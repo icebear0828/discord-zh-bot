@@ -1,23 +1,16 @@
 import {
+  isValidNaiStylePresetId,
+  NAI_STYLE_PRESET_IDS,
+  type NaiStylePresetId,
+} from '../../types/domainTypes.js';
+import {
   hasMultiCharacterOrViewCue,
   mergeNegativePrompts,
   stripExtraCharactersFromNegative,
   stripTermsFromNegative,
 } from './prompt/naiPromptMerger.js';
 
-export const NAI_STYLE_PRESET_IDS = [
-  'none',
-  'style_04a',
-  'style_04b',
-  'style_01',
-  'style_03a',
-  'style_03b',
-  'style_08',
-  'style_02b',
-  'style_02a',
-] as const;
-
-export type NaiStylePresetId = (typeof NAI_STYLE_PRESET_IDS)[number];
+export { isValidNaiStylePresetId, NAI_STYLE_PRESET_IDS, type NaiStylePresetId };
 
 export interface NaiStylePresetChoice {
   readonly id: NaiStylePresetId;
@@ -242,10 +235,6 @@ const EXPLICIT_NIGHT_SCENE_PROMPT_RE =
   /\b(?:night|nighttime|midnight|moonlight|starry\s+sky|evening\s+sky|city\s+lights|twilight)\b/i;
 
 const EXISTING_ARTIST_TAG_RE = /\bartist\s*:/i;
-
-export function isValidNaiStylePresetId(raw: unknown): raw is NaiStylePresetId {
-  return typeof raw === 'string' && STYLE_MAP.has(raw.trim() as NaiStylePresetId);
-}
 
 export function resolveNaiStylePreset(
   raw: string | null | undefined,

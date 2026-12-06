@@ -1,7 +1,7 @@
+import { sanitizeStoredAiSelfieConfig } from '../../../types/domainTypes.js';
 import { sanitizeTagSegment } from '../../imagePromptProcessor.js';
 import type { OcPoseCluster, OcPosePreset, OcPoseTier } from '../../ocPoseCatalog.js';
 import {
-  DEFAULT_AI_SELFIE_CONFIG,
   DEFAULT_CUSTOM_OC_CONFIG,
   ensureTrailingComma,
   isRecord,
@@ -10,104 +10,11 @@ import {
   normalizeOcCostumeTier,
   VALID_OC_PRESET_ID_RE,
   VALID_PO_CLUSTERS,
-  type AiOcPresetKey,
   type AiOcProfile,
-  type AiSelfieConfig,
   type OcOutfitPreset,
 } from './selfieTypesAndDefaults.js';
 
-export function sanitizeStoredAiSelfieConfig(raw: unknown): AiSelfieConfig {
-  if (!isRecord(raw)) {
-    return {
-      ...DEFAULT_AI_SELFIE_CONFIG,
-      autoChannelIds: [],
-      customOc: { ...DEFAULT_CUSTOM_OC_CONFIG },
-    };
-  }
-
-  const enabled =
-    typeof raw['enabled'] === 'boolean' ? raw['enabled'] : DEFAULT_AI_SELFIE_CONFIG.enabled;
-  const rawModelOverride =
-    typeof raw['modelOverride'] === 'string' ? raw['modelOverride'].trim().slice(0, 120) : '';
-  const modelOverride = rawModelOverride ? rawModelOverride : null;
-  const rawPreset = typeof raw['ocPreset'] === 'string' ? raw['ocPreset'].trim() : '';
-  const ocPreset: AiOcPresetKey =
-    rawPreset === 'auto' || rawPreset === 'custom' || VALID_OC_PRESET_ID_RE.test(rawPreset)
-      ? rawPreset
-      : DEFAULT_AI_SELFIE_CONFIG.ocPreset;
-  const rawOutfitMode = typeof raw['outfitMode'] === 'string' ? raw['outfitMode'].trim() : '';
-  const outfitMode =
-    rawOutfitMode === 'ootd' ||
-    rawOutfitMode === 'ootd_nsfw' ||
-    rawOutfitMode === 'ootd_all' ||
-    VALID_OC_PRESET_ID_RE.test(rawOutfitMode)
-      ? rawOutfitMode
-      : 'ootd';
-  const ootdOffset =
-    typeof raw['ootdOffset'] === 'number' && Number.isFinite(raw['ootdOffset'])
-      ? Math.max(0, Math.min(10_000, Math.trunc(raw['ootdOffset'])))
-      : 0;
-  const cooldownSec =
-    typeof raw['cooldownSec'] === 'number' && Number.isFinite(raw['cooldownSec'])
-      ? Math.max(0, Math.min(600, Math.round(raw['cooldownSec'])))
-      : DEFAULT_AI_SELFIE_CONFIG.cooldownSec;
-  const allowNsfw =
-    typeof raw['allowNsfw'] === 'boolean' ? raw['allowNsfw'] : DEFAULT_AI_SELFIE_CONFIG.allowNsfw;
-  const autoChannelIds = Array.isArray(raw['autoChannelIds'])
-    ? [
-        ...new Set(
-          raw['autoChannelIds']
-            .filter((x): x is string => typeof x === 'string' && Boolean(x.trim()))
-            .map((x) => x.trim().slice(0, 32)),
-        ),
-      ].slice(0, 10)
-    : [];
-
-  const rawCustom = isRecord(raw['customOc']) ? raw['customOc'] : {};
-  const name =
-    typeof rawCustom['name'] === 'string' && rawCustom['name'].trim()
-      ? rawCustom['name'].trim().slice(0, 40)
-      : DEFAULT_CUSTOM_OC_CONFIG.name;
-  const appearance =
-    typeof rawCustom['appearance'] === 'string' && rawCustom['appearance'].trim()
-      ? rawCustom['appearance'].trim().slice(0, 1500)
-      : DEFAULT_CUSTOM_OC_CONFIG.appearance;
-  const costumePortrait =
-    typeof rawCustom['costumePortrait'] === 'string'
-      ? rawCustom['costumePortrait'].trim().slice(0, 1500)
-      : DEFAULT_CUSTOM_OC_CONFIG.costumePortrait;
-  const costumeUpper =
-    typeof rawCustom['costumeUpper'] === 'string'
-      ? rawCustom['costumeUpper'].trim().slice(0, 1800)
-      : DEFAULT_CUSTOM_OC_CONFIG.costumeUpper;
-  const costumeFull =
-    typeof rawCustom['costumeFull'] === 'string'
-      ? rawCustom['costumeFull'].trim().slice(0, 2000)
-      : DEFAULT_CUSTOM_OC_CONFIG.costumeFull;
-  const silhouetteGuard =
-    typeof rawCustom['silhouetteGuard'] === 'string'
-      ? rawCustom['silhouetteGuard'].trim().slice(0, 400)
-      : DEFAULT_CUSTOM_OC_CONFIG.silhouetteGuard;
-
-  return {
-    enabled,
-    modelOverride,
-    ocPreset,
-    outfitMode,
-    ootdOffset,
-    cooldownSec,
-    allowNsfw,
-    autoChannelIds,
-    customOc: {
-      name,
-      appearance,
-      costumePortrait,
-      costumeUpper,
-      costumeFull,
-      silhouetteGuard,
-    },
-  };
-}
+export { sanitizeStoredAiSelfieConfig };
 
 export function sanitizeExternalOutfitPreset(raw: unknown): OcOutfitPreset | null {
   if (!isRecord(raw)) return null;

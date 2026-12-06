@@ -44,7 +44,7 @@ import { ImageService } from './services/imageService.js';
 import { CreditLoanService } from './services/creditLoanService.js';
 import { DuelArenaService } from './services/duelArenaService.js';
 import { RpgService } from './services/rpgService.js';
-import type { AppContext } from './ui/embeds.js';
+import type { AppContext } from './core/context.js';
 import { registerReadyEvent } from './events/ready.js';
 import { registerMessageCreateEvent } from './events/messageCreate.js';
 import { registerGuildMemberAddEvent } from './events/guildMemberAdd.js';

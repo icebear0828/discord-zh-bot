@@ -1,10 +1,7 @@
 import dotenv from 'dotenv';
-import {
-  DEFAULT_AI_CHAT_ARCHIVE_DIR,
-  DEFAULT_AI_CHAT_ARCHIVE_ENABLED,
-} from '../services/ai/aiChatArchive.js';
 
-export { DEFAULT_AI_CHAT_ARCHIVE_DIR, DEFAULT_AI_CHAT_ARCHIVE_ENABLED };
+export const DEFAULT_AI_CHAT_ARCHIVE_ENABLED = true;
+export const DEFAULT_AI_CHAT_ARCHIVE_DIR = './data/ai-chat-archive';
 
 export const DEFAULT_LLM_FALLBACK_MODEL = '';
 export const DEFAULT_LLM_MAX_RETRIES = 8;

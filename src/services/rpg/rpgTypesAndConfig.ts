@@ -18,22 +18,9 @@ import type { CreditLoanService } from '../creditLoanService.js';
 import type { AggregatedAffixBonuses } from '../rpgAffixes.js';
 import type { CombatantSnapshot, RpgBattleReport, RpgBattleWinner } from '../rpgCombatEngine.js';
 import type { RpgRealmInfo, RpgTierDef } from './rpgCatalogClassesAndTiers.js';
+import { DEFAULT_RPG_CONFIG, type RpgConfig } from '../../types/domainTypes.js';
 
-export interface RpgConfig {
-  dailyStamina: number;
-  staminaPotionPrice: number;
-  staminaPotionDailyLimit: number;
-  classSwitchCost: number;
-  bagCapacity: number;
-}
-
-export const DEFAULT_RPG_CONFIG: RpgConfig = {
-  dailyStamina: 5,
-  staminaPotionPrice: 3000,
-  staminaPotionDailyLimit: 3,
-  classSwitchCost: 10000,
-  bagCapacity: 30,
-};
+export { DEFAULT_RPG_CONFIG, type RpgConfig };
 
 export const MAX_RPG_LEVEL = 90;
 export const STAGES_PER_TIER = 9;

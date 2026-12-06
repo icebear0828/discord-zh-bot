@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import { awakenLegacyItemAffixes } from '../../../services/rpgAffixes.js';
+import { awakenLegacyItemAffixes } from '../../../config/rpgAffixCatalog.js';
 import { mapItem } from './mappers.js';
 import type {
   CreateRpgItemInput,

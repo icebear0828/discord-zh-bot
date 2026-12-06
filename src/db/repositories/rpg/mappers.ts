@@ -1,4 +1,4 @@
-import { parseAffixesJson, parseLegendaryEffect } from '../../../services/rpgAffixes.js';
+import { parseAffixesJson, parseLegendaryEffect } from '../../../config/rpgAffixCatalog.js';
 import type {
   RpgCharacter,
   RpgCharacterSqlRow,

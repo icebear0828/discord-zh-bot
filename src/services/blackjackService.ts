@@ -3,14 +3,9 @@ import { BLACKJACK_TTL_MS, MAX_SOLO_GAMBLE_BET } from '../config/economyConstant
 import type { BlackjackRepo } from '../db/repositories/blackjackRepo.js';
 import type { ProfileRepo } from '../db/repositories/profileRepo.js';
 import type { CreditLoanService } from './creditLoanService.js';
+import type { BlackjackStatus, Card, Rank, Suit } from '../types/domainTypes.js';
 
-export type Suit = '♠' | '♥' | '♦' | '♣';
-export type Rank = 'A' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K';
-
-export interface Card {
-  rank: Rank;
-  suit: Suit;
-}
+export type { BlackjackStatus, Card, Rank, Suit };
 
 export interface HandEvaluation {
   total: number;
@@ -18,15 +13,6 @@ export interface HandEvaluation {
   isBlackjack: boolean;
   isBust: boolean;
 }
-
-export type BlackjackStatus =
-  | 'playing'
-  | 'player_blackjack'
-  | 'player_bust'
-  | 'dealer_bust'
-  | 'player_win'
-  | 'dealer_win'
-  | 'push';
 
 export interface BlackjackGame {
   guildId: string;

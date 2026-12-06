@@ -11,6 +11,12 @@ import type {
 } from '../../db/repositories/creditLoanRepo.js';
 import type { GuildConfigRepo } from '../../db/repositories/guildConfigRepo.js';
 import type { ProfileRepo } from '../../db/repositories/profileRepo.js';
+import {
+  DEFAULT_CREDIT_LOAN_CONFIG,
+  type CreditLoanConfig,
+} from '../../types/domainTypes.js';
+
+export { DEFAULT_CREDIT_LOAN_CONFIG, type CreditLoanConfig };
 
 export const CREDIT_SCORE_MIN = 0;
 export const CREDIT_SCORE_MAX = 1000;
@@ -30,40 +36,6 @@ export const USURY_OVERDUE_CREDIT_DROP = -30;
 export const USURY_BOUNTY_RATE = 0.2;
 export const USURY_BOUNTY_MIN = 5_000;
 export const USURY_BOUNTY_MAX = 100_000;
-
-export interface CreditLoanConfig {
-  bankLoanMaxCap: number;
-  bankLoanMin: number;
-  usuryLoanMax: number;
-  usuryLoanMin: number;
-  usuryDailyRate: number;
-  usuryTermDays: number;
-  garnishRate: number;
-  hustleCooldownSec: number;
-  hustleMinMultiplier: number;
-  hustleMaxMultiplier: number;
-  hustleCreditPenalty: number;
-  dailyReviewLimit: number;
-  reviewTargetCooldownSec: number;
-  reviewTargetDailyCap: number;
-}
-
-export const DEFAULT_CREDIT_LOAN_CONFIG: CreditLoanConfig = {
-  bankLoanMaxCap: 500_000,
-  bankLoanMin: 500,
-  usuryLoanMax: 100_000,
-  usuryLoanMin: 1_000,
-  usuryDailyRate: 0.12,
-  usuryTermDays: 2,
-  garnishRate: 0.5,
-  hustleCooldownSec: 3_600,
-  hustleMinMultiplier: 12,
-  hustleMaxMultiplier: 14,
-  hustleCreditPenalty: 5,
-  dailyReviewLimit: 3,
-  reviewTargetCooldownSec: 86_400,
-  reviewTargetDailyCap: 30,
-};
 
 export type CreditTierKey = 'deadbeat' | 'graylist' | 'normal' | 'platinum' | 'noble';
 

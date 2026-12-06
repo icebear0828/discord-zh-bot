@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import type { BlackjackStatus, Card, Rank, Suit } from '../../services/blackjackService.js';
+import type { BlackjackStatus, Card, Rank, Suit } from '../../types/domainTypes.js';
 
 export const BLACKJACK_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS blackjack_games (

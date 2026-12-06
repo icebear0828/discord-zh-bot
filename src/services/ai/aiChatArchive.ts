@@ -1,10 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  DEFAULT_AI_CHAT_ARCHIVE_DIR,
+  DEFAULT_AI_CHAT_ARCHIVE_ENABLED,
+} from '../../config/env.js';
 import type { LlmChatMessage, LlmContentPart } from '../llmClient.js';
 import type { AiReplyUsageInfo } from './aiTypes.js';
 
-export const DEFAULT_AI_CHAT_ARCHIVE_ENABLED = true;
-export const DEFAULT_AI_CHAT_ARCHIVE_DIR = './data/ai-chat-archive';
+export { DEFAULT_AI_CHAT_ARCHIVE_DIR, DEFAULT_AI_CHAT_ARCHIVE_ENABLED };
 
 const ARCHIVE_DIR_MODE = 0o700;
 const ARCHIVE_FILE_MODE = 0o600;

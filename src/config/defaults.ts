@@ -1,27 +1,26 @@
 import {
+  DEFAULT_AI_SELFIE_CONFIG,
   DEFAULT_CREDIT_LOAN_CONFIG,
+  DEFAULT_CUSTOM_OC_CONFIG,
+  DEFAULT_RPG_CONFIG,
+  type AiCustomOcConfig,
+  type AiOcPresetKey,
+  type AiSelfieConfig,
   type CreditLoanConfig,
-} from '../services/creditLoanService.js';
+  type RpgConfig,
+} from '../types/domainTypes.js';
 import {
   cloneDefaultAiRegexRules,
   type AiRegexRule,
   type AiRegexRuleScope,
-} from '../services/aiRegex.js';
+} from './aiRegexConfig.js';
 import {
   MAX_AI_USER_ALIAS_LEN,
   MAX_AI_USER_NOTE_LEN,
   MAX_AI_USER_PROFILES,
   type AiUserProfile,
   type AiUserRelation,
-} from '../services/aiProfiles.js';
-import {
-  DEFAULT_AI_SELFIE_CONFIG,
-  DEFAULT_CUSTOM_OC_CONFIG,
-  type AiCustomOcConfig,
-  type AiOcPresetKey,
-  type AiSelfieConfig,
-} from '../services/aiOcSelfie.js';
-import { DEFAULT_RPG_CONFIG, type RpgConfig } from '../services/rpgService.js';
+} from './aiProfilesConfig.js';
 
 export {
   DEFAULT_AI_SELFIE_CONFIG,
@@ -61,6 +60,34 @@ export interface ModuleToggles {
 }
 
 export type ModuleKey = keyof ModuleToggles;
+
+export const MODULE_META: ReadonlyArray<{ key: ModuleKey; label: string; emoji: string }> = [
+  { key: 'leveling', label: '等级与热度', emoji: '📈' },
+  { key: 'economy', label: '经济系统', emoji: '🪙' },
+  { key: 'fun', label: '娱乐互动', emoji: '🎴' },
+  { key: 'welcome', label: '欢迎与离开', emoji: '👋' },
+  { key: 'tickets', label: '工单系统', emoji: '🎫' },
+  { key: 'giveaways', label: '抽奖系统', emoji: '🎁' },
+  { key: 'invites', label: '邀请追踪', emoji: '📨' },
+  { key: 'rolePanels', label: '自助身份组', emoji: '🎭' },
+  { key: 'socialGames', label: '整蛊与博弈', emoji: '💣' },
+  { key: 'worldEvents', label: '吃瓜与世界事件', emoji: '🎯' },
+  { key: 'petsAndCp', label: '关系与宠物', emoji: '💞' },
+  { key: 'ai', label: 'AI 对话', emoji: '🤖' },
+  { key: 'imageGen', label: 'AI 绘图', emoji: '🎨' },
+  { key: 'creditLoan', label: '征信与借贷', emoji: '🏦' },
+  { key: 'rpg', label: '奇幻RPG地牢', emoji: '⚔️' },
+];
+
+export const MODULE_LABEL_MAP: Readonly<Record<ModuleKey, string>> = Object.fromEntries(
+  MODULE_META.map((entry) => [entry.key, entry.label]),
+) as Readonly<Record<ModuleKey, string>>;
+
+export const MODULE_SLASH_CHOICES: ReadonlyArray<{ name: string; value: ModuleKey }> =
+  MODULE_META.map((entry) => ({
+    name: `${entry.label} (${entry.key})`,
+    value: entry.key,
+  }));
 
 export interface LevelingConfig {
   cooldownSec: number;

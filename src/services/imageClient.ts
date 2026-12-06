@@ -1,5 +1,8 @@
 import type { ImageAspectRatio } from '../config/defaults.js';
 import type { ImageEnvConfig } from '../config/env.js';
+import type { NaiCharCaption, NaiCharCaptionCenter } from '../types/domainTypes.js';
+
+export type { NaiCharCaption, NaiCharCaptionCenter };
 
 export type ImageErrorCode =
   | 'not_configured'
@@ -32,17 +35,6 @@ export class ImageApiError extends Error {
     this.attempts = params.attempts;
     this.userMessage = params.userMessage;
   }
-}
-
-export interface NaiCharCaptionCenter {
-  x: number;
-  y: number;
-}
-
-export interface NaiCharCaption {
-  char_caption: string;
-  uc?: string;
-  centers?: readonly NaiCharCaptionCenter[];
 }
 
 export interface ImageGalleryMeta {

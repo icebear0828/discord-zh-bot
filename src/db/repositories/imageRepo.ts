@@ -7,9 +7,10 @@ import {
 } from '../../config/defaults.js';
 import {
   isValidNaiStylePresetId,
+  type NaiCharCaption,
+  type NaiCharCaptionCenter,
   type NaiStylePresetId,
-} from '../../services/image/naiStyleCatalog.js';
-import type { NaiCharCaption, NaiCharCaptionCenter } from '../../services/imageClient.js';
+} from '../../types/domainTypes.js';
 
 export type ImageGenStatus = 'ok' | 'error';
 

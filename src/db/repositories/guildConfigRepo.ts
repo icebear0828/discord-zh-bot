@@ -1,10 +1,10 @@
 import type Database from 'better-sqlite3';
-import { sanitizeStoredAiSelfieConfig } from '../../services/aiOcSelfie.js';
-import { sanitizeStoredUserProfiles } from '../../services/aiProfiles.js';
+import { sanitizeStoredUserProfiles } from '../../config/aiProfilesConfig.js';
 import {
   cloneDefaultAiRegexRules,
   sanitizeStoredRegexRules,
-} from '../../services/aiRegex.js';
+} from '../../config/aiRegexConfig.js';
+import { sanitizeStoredAiSelfieConfig } from '../../types/domainTypes.js';
 import {
   createDefaultGuildConfig,
   DEFAULT_AI_CONFIG,
