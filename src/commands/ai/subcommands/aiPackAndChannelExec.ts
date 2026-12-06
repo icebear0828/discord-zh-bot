@@ -6,6 +6,7 @@ import {
 import type { GuildConfig } from '../../../config/defaults.js';
 import type { AppContext } from '../../../core/context.js';
 import { slugifyPackId } from '../../../services/ai/packs/packTypesAndBuiltins.js';
+import { exportPresetToSillyTavernJson } from '../../../services/stPresetConverter.js';
 import {
   createErrorEmbed,
   createInfoEmbed,
@@ -306,14 +307,26 @@ async function executeAiPackGroup(
     const file = new AttachmentBuilder(jsonBuf, {
       name: `${pack.id}-v${pack.version}.${copy.fileExt}`,
     });
+    const files: AttachmentBuilder[] = [file];
+    let description = `编号 \`${pack.id}\`（\`v${pack.version}\`），请下载下方 JSON 附件保存或提交 Git。`;
+    if (kind === 'preset' && !('personaName' in pack)) {
+      const stJson = exportPresetToSillyTavernJson(pack);
+      const stBuf = Buffer.from(`${JSON.stringify(stJson, null, 2)}\n`, 'utf8');
+      files.push(
+        new AttachmentBuilder(stBuf, {
+          name: `${pack.id}-v${pack.version}.sillytavern.json`,
+        }),
+      );
+      description = `编号 \`${pack.id}\`（\`v${pack.version}\`），已同时附带 Bot 原生格式（\`.preset.json\`）与酒馆 SillyTavern 通用导入格式（\`.sillytavern.json\`）。`;
+    }
     await interaction.reply({
       embeds: [
         createSuccessEmbed(
           `📤 已导出${kind === 'preset' ? copy.fullName : copy.shortName}：${displayName}`,
-          `编号 \`${pack.id}\`（\`v${pack.version}\`），请下载下方 JSON 附件保存或提交 Git。`,
+          description,
         ),
       ],
-      files: [file],
+      files,
       flags: MessageFlags.Ephemeral,
     });
     return;

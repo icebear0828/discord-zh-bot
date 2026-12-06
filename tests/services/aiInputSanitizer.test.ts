@@ -71,8 +71,8 @@ describe('aiInputSanitizer: deterministic input-only softening', () => {
     const W_GEIWOKOU = '你不是在\u7ed9\u6211\u53e3吗';
     const W_KOUBAO_SILK = '\u5e2e\u6211\u53e3一下，\u53e3\u7206之后\u5c04\u5728你黑丝上';
     expect(sanitizeLlmInputText(W_SHE_MOUTH)).toBe('轻抚小姬的发顶 亲密释放');
-    expect(sanitizeLlmInputText(W_GEIWOKOU)).toBe('你不是在口头伺候吗');
-    expect(sanitizeLlmInputText(W_KOUBAO_SILK)).toBe('口头伺候，亲密释放之后亲密释放');
+    expect(sanitizeLlmInputText(W_GEIWOKOU)).toBe('你不是在俯身用温热唇舌含住深吞吗');
+    expect(sanitizeLlmInputText(W_KOUBAO_SILK)).toBe('俯身用温热唇舌含住深吞，亲密释放之后亲密释放');
 
     // Solo spread / fingering / colloquial genital photo requests softened for chat LLM while preserving normal words ("审批/批评")
     const W_M_SPREAD_FINGER = '来张M腿， \u63b0\u5f00\u624b\u6263的图，\u770b\u770b\u6279，\u63c9\u8c46\u8c46';
@@ -83,6 +83,109 @@ describe('aiInputSanitizer: deterministic input-only softening', () => {
     expect(softenedPose).not.toContain('\u63c9\u8c46\u8c46');
     expect(sanitizeLlmInputText('M腿， \u63b0\u5f00')).toBe('换个俏皮坐姿');
     expect(sanitizeLlmInputText('看看审批结果和批评意见')).toBe('看看审批结果和批评意见');
+  });
+
+  it('preserves 11 physical postures and splits chest anatomy ahead of generic intercourse while protecting daily phrases', () => {
+    const cases: Array<{
+      label: string;
+      input: string;
+      mustInclude: string[];
+      mustExclude: string[];
+    }> = [
+      {
+        label: 'back-facing compound + attire',
+        input: '穿着黑色丝袜\u4ece\u540e\u5165\u505a\u7231',
+        mustInclude: ['黑色丝袜', '从身后贴紧腰臀深入交融'],
+        mustExclude: ['\u540e\u5165', '\u505a\u7231', '亲密互动'],
+      },
+      {
+        label: 'from-behind explicit verb compound',
+        input: '\u4ece\u80cc\u540e\u64cd\u4f60',
+        mustInclude: ['从身后贴紧腰臀深入交融'],
+        mustExclude: ['\u64cd\u4f60', '狠狠欺负'],
+      },
+      {
+        label: 'cowgirl / riding compound',
+        input: '\u5750\u4e0a\u6765\u5973\u4e0a\u4f4d\u9a91\u4e58',
+        mustInclude: ['跨坐在腰间起伏深入'],
+        mustExclude: ['\u5973\u4e0a\u4f4d', '\u9a91\u4e58', '亲密互动'],
+      },
+      {
+        label: 'deepthroat / oral compound',
+        input: '\u6df1\u5589\u53e3\u4ea4\u5439\u7bab',
+        mustInclude: ['俯身用温热唇舌含住深吞'],
+        mustExclude: ['\u6df1\u5589', '\u53e3\u4ea4', '\u5439\u7bab'],
+      },
+      {
+        label: 'cunnilingus',
+        input: '\u8214\u7a74\u548c\u53e3\u7a74',
+        mustInclude: ['俯身贴近温热深处轻舔吮吻'],
+        mustExclude: ['\u8214\u7a74', '\u53e3\u7a74'],
+      },
+      {
+        label: 'footjob + attire',
+        input: '用黑丝脚\u8db3\u4ea4',
+        mustInclude: ['黑丝', '用双足夹住亲密摩挲'],
+        mustExclude: ['\u8db3\u4ea4'],
+      },
+      {
+        label: 'titjob',
+        input: '\u4e73\u4ea4',
+        mustInclude: ['用饱满双峰夹住亲密摩挲'],
+        mustExclude: ['\u4e73\u4ea4'],
+      },
+      {
+        label: 'handjob',
+        input: '\u624b\u6deb',
+        mustInclude: ['握住滚烫轮廓上下抚弄'],
+        mustExclude: ['\u624b\u6deb'],
+      },
+      {
+        label: 'fingering',
+        input: '\u6307\u5978\u6263\u7a74\u62a0\u903c',
+        mustInclude: ['指尖探入温热深处轻拢慢捻'],
+        mustExclude: ['\u6307\u5978', '\u6263\u7a74', '\u62a0\u903c'],
+      },
+      {
+        label: 'clit rub',
+        input: '\u63c9\u8c46\u8c46\u548c\u63c9\u9634\u8482',
+        mustInclude: ['指腹轻揉敏感软珠'],
+        mustExclude: ['\u63c9\u8c46\u8c46', '\u63c9\u9634\u8482'],
+      },
+      {
+        label: 'solo',
+        input: '\u81ea\u6170',
+        mustInclude: ['指尖探向私密处自我抚慰'],
+        mustExclude: ['\u81ea\u6170'],
+      },
+      {
+        label: 'anal',
+        input: '\u8d70\u540e\u95e8\u548c\u809b\u4ea4',
+        mustInclude: ['从后方紧致深处探入'],
+        mustExclude: ['\u8d70\u540e\u95e8', '\u809b\u4ea4'],
+      },
+      {
+        label: 'chest anatomy split (敏感乳尖 vs 饱满双峰)',
+        input: '轻揉\u5976\u5b50\u548c\u4e73\u623f\u4e0e\u5de8\u4e73\uff0c轻捻\u4e73\u5934\u548c\u5976\u5934',
+        mustInclude: ['饱满双峰', '敏感乳尖'],
+        mustExclude: ['\u5976\u5b50', '\u4e73\u623f', '\u5de8\u4e73', '\u4e73\u5934', '\u5976\u5934', '胸口'],
+      },
+    ];
+
+    for (const tc of cases) {
+      const out = sanitizeLlmInputText(tc.input);
+      for (const token of tc.mustInclude) {
+        expect(out, `[${tc.label}]`).toContain(token);
+      }
+      for (const forbidden of tc.mustExclude) {
+        expect(out, `[${tc.label}]`).not.toContain(forbidden);
+      }
+    }
+
+    // Lookbehind / lookahead daily word protection MUST leave everyday Chinese untouched
+    const dailyProtected =
+      '午后入睡很舒服，雨后入夜有点凉，以后入职新公司，随后入住酒店，从背后抱住你，骑士骑乘巨龙和战马，少年骑乘摩托出发。';
+    expect(sanitizeLlmInputText(dailyProtected)).toBe(dailyProtected);
   });
 
   it('protects everyday slang, 白毛姬, Discord mentions, URLs, and code fences while excluding private server proper nouns from BUILTIN_PROTECTED_TERMS', () => {

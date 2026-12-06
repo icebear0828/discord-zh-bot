@@ -4,6 +4,7 @@ import {
   cloneDefaultAiRegexRules,
   generateAiRegexRuleId,
   normalizeRegexFlags,
+  PACK_AI_REGEX_VALIDATION_OPTIONS,
   resolveDiscordUserMentions,
   sanitizeStoredRegexRules,
   validateAiRegexRuleInput,
@@ -130,6 +131,49 @@ describe('aiRegex module', () => {
         scope: 'both',
       }).ok,
     ).toBe(false);
+
+    // Supports /s flag and relaxed trusted pack validation options while keeping modal defaults strict
+    const longPattern = `${'foo|'.repeat(60)}bar`;
+    expect(
+      validateAiRegexRuleInput({
+        label: '超长正则默认拒绝',
+        pattern: longPattern,
+        flags: 'gi',
+        replacement: 'x',
+        scope: 'input',
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateAiRegexRuleInput(
+        {
+          label: '可信预设包超长正则与分组量词',
+          pattern: `(?:${longPattern}|a\\s+b)+`,
+          flags: 'gis',
+          replacement: 'safe_replacement',
+          scope: 'input',
+        },
+        PACK_AI_REGEX_VALIDATION_OPTIONS,
+      ),
+    ).toEqual({
+      ok: true,
+      ruleInput: {
+        label: '可信预设包超长正则与分组量词',
+        pattern: `(?:${longPattern}|a\\s+b)+`,
+        flags: 'gis',
+        replacement: 'safe_replacement',
+        scope: 'input',
+      },
+    });
+    // Escaped literal asterisk before quantifier (\*{1,2}) is NOT a consecutive quantifier
+    expect(
+      validateAiRegexRuleInput({
+        label: '转义星号量词',
+        pattern: '\\*{1,2}test\\*{1,2}',
+        flags: 'g',
+        replacement: 'ok',
+        scope: 'output',
+      }).ok,
+    ).toBe(true);
   });
 
   it('distinguishes undefined vs empty array in sanitizeStoredRegexRules and generates unique IDs', () => {

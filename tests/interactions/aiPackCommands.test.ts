@@ -276,7 +276,7 @@ describe('/ai preset, card & debug slash commands', () => {
     await aiCommand.execute(rbCardCmd.interaction, ctx);
     expect(store.getCard('rinne')?.soulPrompt).toBe('言简意赅v1');
 
-    // 3. Export preset attaches downloadable .json file
+    // 3. Export preset attaches both native .preset.json and SillyTavern .sillytavern.json files
     const exportPresetCmd = makeCmdInteraction({
       userId: 'admin1',
       isAdmin: true,
@@ -288,7 +288,21 @@ describe('/ai preset, card & debug slash commands', () => {
     await aiCommand.execute(exportPresetCmd.interaction, ctx);
     const expPayload = (exportPresetCmd.reply.mock.calls[0] as unknown as [ReplyPayload])[0];
     expect(expPayload.flags).toBe(MessageFlags.Ephemeral);
-    expect(expPayload.files?.length).toBe(1);
+    expect(expPayload.files?.length).toBe(2);
+    const fileNames = (expPayload.files ?? []).map((f) => f.name);
+    expect(fileNames).toEqual(['lab-jb-v1.0.0.preset.json', 'lab-jb-v1.0.0.sillytavern.json']);
+    const stAttachment = expPayload.files?.[1];
+    expect(Buffer.isBuffer(stAttachment?.attachment)).toBe(true);
+    const parsedSt = JSON.parse(String(stAttachment?.attachment)) as {
+      chat_completion_source: string;
+      prompts: Array<{ identifier: string; marker: boolean }>;
+      prompt_order: Array<{ character_id: number; order: Array<{ identifier: string }> }>;
+      extensions: { regex_scripts: Array<{ id: string }> };
+    };
+    expect(parsedSt.chat_completion_source).toBe('custom');
+    expect(parsedSt.prompts.some((p) => p.identifier === 'jb_bottom')).toBe(true);
+    expect(parsedSt.prompt_order.map((o) => o.character_id)).toEqual([100000, 100001]);
+    expect(parsedSt.extensions.regex_scripts.length).toBeGreaterThanOrEqual(4);
 
     // 4. Dry-run preview in c_lab triggers green lorebook keyword '斩月' and attaches compiled JSON
     const dryRunCmd = makeCmdInteraction({

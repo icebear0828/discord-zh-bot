@@ -1,5 +1,8 @@
 import { isRecord } from '../../../utils/common.js';
-import { sanitizeStoredRegexRules } from '../../aiRegex.js';
+import {
+  PACK_AI_REGEX_VALIDATION_OPTIONS,
+  sanitizeStoredRegexRules,
+} from '../../aiRegex.js';
 import {
   isValidPackId,
   VALID_SLOTS,
@@ -117,7 +120,8 @@ export function normalizePresetPack(
   const keepInReply =
     typeof rawPrefill['keepInReply'] === 'boolean' ? rawPrefill['keepInReply'] : false;
 
-  const regexRules = sanitizeStoredRegexRules(raw['regexRules']) ?? [];
+  const regexRules =
+    sanitizeStoredRegexRules(raw['regexRules'], PACK_AI_REGEX_VALIDATION_OPTIONS) ?? [];
 
   const pack: PresetPack = {
     schemaVersion: 1,
@@ -253,7 +257,8 @@ export function normalizeCharacterCardPack(
     }
   }
 
-  const regexRules = sanitizeStoredRegexRules(raw['regexRules']) ?? [];
+  const regexRules =
+    sanitizeStoredRegexRules(raw['regexRules'], PACK_AI_REGEX_VALIDATION_OPTIONS) ?? [];
 
   const pack: CharacterCardPack = {
     schemaVersion: 1,

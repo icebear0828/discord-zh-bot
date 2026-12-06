@@ -7,11 +7,13 @@ import {
   MAX_AI_REGEX_REPLACEMENT_LEN,
   MAX_AI_REGEX_RULES,
   normalizeRegexFlags,
+  PACK_AI_REGEX_VALIDATION_OPTIONS,
   sanitizeStoredRegexRules,
   validateAiRegexRuleInput,
   type AiRegexRule,
   type AiRegexRuleInput,
   type AiRegexRuleScope,
+  type AiRegexValidationOptions,
 } from '../config/aiRegexConfig.js';
 
 export {
@@ -23,11 +25,13 @@ export {
   MAX_AI_REGEX_REPLACEMENT_LEN,
   MAX_AI_REGEX_RULES,
   normalizeRegexFlags,
+  PACK_AI_REGEX_VALIDATION_OPTIONS,
   sanitizeStoredRegexRules,
   validateAiRegexRuleInput,
   type AiRegexRule,
   type AiRegexRuleInput,
   type AiRegexRuleScope,
+  type AiRegexValidationOptions,
 };
 
 export const GLOBAL_ANTI_CLICHE_PROMPT = [

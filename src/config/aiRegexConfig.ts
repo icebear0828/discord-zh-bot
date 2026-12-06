@@ -23,6 +23,22 @@ export const MAX_AI_REGEX_LABEL_LEN = 32;
 export const MAX_AI_REGEX_PATTERN_LEN = 200;
 export const MAX_AI_REGEX_REPLACEMENT_LEN = 120;
 
+export interface AiRegexValidationOptions {
+  maxLabelLen?: number;
+  maxPatternLen?: number;
+  maxReplacementLen?: number;
+  allowGroupQuantifier?: boolean;
+  maxRules?: number;
+}
+
+export const PACK_AI_REGEX_VALIDATION_OPTIONS: Readonly<AiRegexValidationOptions> = {
+  maxLabelLen: 80,
+  maxPatternLen: 2000,
+  maxReplacementLen: 500,
+  allowGroupQuantifier: true,
+  maxRules: 60,
+};
+
 const DEFAULT_AI_REGEX_RULES: ReadonlyArray<AiRegexRule> = [
   {
     id: 'cliche_jiqi',
@@ -86,9 +102,55 @@ export function cloneDefaultAiRegexRules(): AiRegexRule[] {
   return DEFAULT_AI_REGEX_RULES.map((rule) => ({ ...rule }));
 }
 
-const ALLOWED_REGEX_FLAGS = new Set(['g', 'i', 'm', 'u']);
+const ALLOWED_REGEX_FLAGS = new Set(['g', 'i', 'm', 's', 'u']);
 const NESTED_QUANTIFIER_RE = /\([^)]*[+*][^)]*\)[+*{]/;
-const CONSECUTIVE_QUANTIFIER_RE = /(?:[+*]|\{\d+,\d*\})\s*(?:[+*]|\{\d+,\d*\})/;
+const BRACE_QUANTIFIER_AT_START_RE = /^\{\d+,\d*\}/;
+
+function hasUnescapedConsecutiveQuantifier(pattern: string): boolean {
+  let inCharClass = false;
+  let prevWasQuantifier = false;
+
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i]!;
+    if (ch === '\\') {
+      i++;
+      prevWasQuantifier = false;
+      continue;
+    }
+    if (inCharClass) {
+      if (ch === ']') {
+        inCharClass = false;
+      }
+      prevWasQuantifier = false;
+      continue;
+    }
+    if (ch === '[') {
+      inCharClass = true;
+      prevWasQuantifier = false;
+      continue;
+    }
+    if (ch === '+' || ch === '*') {
+      if (prevWasQuantifier) return true;
+      prevWasQuantifier = true;
+      continue;
+    }
+    if (ch === '{') {
+      const braceMatch = BRACE_QUANTIFIER_AT_START_RE.exec(pattern.slice(i));
+      if (braceMatch) {
+        if (prevWasQuantifier) return true;
+        prevWasQuantifier = true;
+        i += braceMatch[0].length - 1;
+        continue;
+      }
+    }
+    if (ch === '?' && prevWasQuantifier) {
+      continue;
+    }
+    prevWasQuantifier = false;
+  }
+
+  return false;
+}
 
 export function normalizeRegexFlags(raw?: string): string {
   const input = (raw ?? '').trim().toLowerCase();
@@ -125,28 +187,36 @@ type ValidateAiRegexResult =
       error: string;
     };
 
-export function validateAiRegexRuleInput(input: AiRegexRuleInput): ValidateAiRegexResult {
+export function validateAiRegexRuleInput(
+  input: AiRegexRuleInput,
+  options?: AiRegexValidationOptions,
+): ValidateAiRegexResult {
+  const maxLabelLen = options?.maxLabelLen ?? MAX_AI_REGEX_LABEL_LEN;
+  const maxPatternLen = options?.maxPatternLen ?? MAX_AI_REGEX_PATTERN_LEN;
+  const maxReplacementLen = options?.maxReplacementLen ?? MAX_AI_REGEX_REPLACEMENT_LEN;
+  const allowGroupQuantifier = options?.allowGroupQuantifier === true;
+
   const label = input.label.trim();
   const pattern = input.pattern.trim();
   const replacement = input.replacement;
   const scope = input.scope;
 
-  if (!label || label.length > MAX_AI_REGEX_LABEL_LEN) {
+  if (!label || label.length > maxLabelLen) {
     return {
       ok: false,
-      error: `规则名称长度需在 1 ~ ${MAX_AI_REGEX_LABEL_LEN} 字之间。`,
+      error: `规则名称长度需在 1 ~ ${maxLabelLen} 字之间。`,
     };
   }
-  if (!pattern || pattern.length > MAX_AI_REGEX_PATTERN_LEN) {
+  if (!pattern || pattern.length > maxPatternLen) {
     return {
       ok: false,
-      error: `正则表达式长度需在 1 ~ ${MAX_AI_REGEX_PATTERN_LEN} 字符之间。`,
+      error: `正则表达式长度需在 1 ~ ${maxPatternLen} 字符之间。`,
     };
   }
-  if (replacement.length > MAX_AI_REGEX_REPLACEMENT_LEN) {
+  if (replacement.length > maxReplacementLen) {
     return {
       ok: false,
-      error: `替换文本长度不能超过 ${MAX_AI_REGEX_REPLACEMENT_LEN} 字符。`,
+      error: `替换文本长度不能超过 ${maxReplacementLen} 字符。`,
     };
   }
   if (!isValidAiRegexScope(scope)) {
@@ -158,13 +228,16 @@ export function validateAiRegexRuleInput(input: AiRegexRuleInput): ValidateAiReg
     if (!ALLOWED_REGEX_FLAGS.has(ch)) {
       return {
         ok: false,
-        error: `不支持的正则标志 \`${ch}\`，仅允许 g / i / m / u。`,
+        error: `不支持的正则标志 \`${ch}\`，仅允许 g / i / m / s / u。`,
       };
     }
   }
   const flags = normalizeRegexFlags(rawFlags);
 
-  if (NESTED_QUANTIFIER_RE.test(pattern) || CONSECUTIVE_QUANTIFIER_RE.test(pattern)) {
+  if (
+    (!allowGroupQuantifier && NESTED_QUANTIFIER_RE.test(pattern)) ||
+    hasUnescapedConsecutiveQuantifier(pattern)
+  ) {
     return {
       ok: false,
       error: '正则表达式包含嵌套或连续量词，存在回溯卡死风险，请简化表达式。',
@@ -199,7 +272,10 @@ export function validateAiRegexRuleInput(input: AiRegexRuleInput): ValidateAiReg
   };
 }
 
-export function sanitizeStoredRegexRules(raw: unknown): AiRegexRule[] | undefined {
+export function sanitizeStoredRegexRules(
+  raw: unknown,
+  options?: AiRegexValidationOptions,
+): AiRegexRule[] | undefined {
   if (raw === undefined) {
     return undefined;
   }
@@ -207,6 +283,7 @@ export function sanitizeStoredRegexRules(raw: unknown): AiRegexRule[] | undefine
     return [];
   }
 
+  const maxRules = options?.maxRules ?? MAX_AI_REGEX_RULES;
   const sanitized: AiRegexRule[] = [];
   const seenIds = new Set<string>();
 
@@ -223,13 +300,16 @@ export function sanitizeStoredRegexRules(raw: unknown): AiRegexRule[] | undefine
 
     if (!rawId || seenIds.has(rawId) || !isValidAiRegexScope(rawScope)) continue;
 
-    const validated = validateAiRegexRuleInput({
-      label: rawLabel,
-      pattern: rawPattern,
-      flags: rawFlags,
-      replacement: rawReplacement,
-      scope: rawScope,
-    });
+    const validated = validateAiRegexRuleInput(
+      {
+        label: rawLabel,
+        pattern: rawPattern,
+        flags: rawFlags,
+        replacement: rawReplacement,
+        scope: rawScope,
+      },
+      options,
+    );
     if (!validated.ok) continue;
 
     seenIds.add(rawId);
@@ -239,7 +319,7 @@ export function sanitizeStoredRegexRules(raw: unknown): AiRegexRule[] | undefine
       enabled,
     });
 
-    if (sanitized.length >= MAX_AI_REGEX_RULES) break;
+    if (sanitized.length >= maxRules) break;
   }
 
   return sanitized;

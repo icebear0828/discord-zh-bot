@@ -1,5 +1,10 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createBuiltinDefaultPreset, type PresetPack } from '../../src/services/ai/packs/packTypesAndBuiltins.js';
+import { applyAiRegexRules } from '../../src/services/aiRegex.js';
 import {
+  exportPresetToSillyTavernJson,
   importCardFromUnknownJson,
   importPresetFromUnknownJson,
 } from '../../src/services/stPresetConverter.js';
@@ -201,5 +206,285 @@ describe('stPresetConverter (Native & SillyTavern preset/card importer)', () => 
       expect(cardRes.pack.version).toBe('1.2.3');
       expect(cardRes.pack.personaName).toBe('凛');
     }
+  });
+
+  it('imports starlight-preset-v1.0.json losslessly: skips HTML markdownOnly rules and preserves all 23 placement:[1] input rules', () => {
+    const presetPath = path.resolve('data/st-releases/pure-preset-v1.0/starlight-preset-v1.0.json');
+    if (!fs.existsSync(presetPath)) return;
+    const rawJson: unknown = JSON.parse(fs.readFileSync(presetPath, 'utf8'));
+
+    const res = importPresetFromUnknownJson(rawJson, {
+      fallbackId: 'starlight-v1',
+      fallbackName: '星光纯净预设',
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.sourceFormat).toBe('sillytavern_preset');
+    // Must preserve all 23 placement:[1] promptOnly input rules and skip web-only HTML / AI-prompt-only rules
+    const inputRules = res.pack.regexRules.filter((r) => r.scope === 'input');
+    expect(inputRules).toHaveLength(23);
+    expect(res.pack.regexRules).toHaveLength(23);
+
+    // Zero HTML <details> or &lt; replacement leaked into Bot regexRules
+    for (const rule of res.pack.regexRules) {
+      expect(rule.replacement).not.toContain('<details');
+      expect(rule.replacement).not.toContain('&lt;');
+      expect(rule.replacement).not.toContain('<thought>');
+    }
+
+    // Running output stage MUST NOT inject HTML <details> tags into Discord replies
+    const discordOut = applyAiRegexRules('<think>plan</think>\n\n你好呀', res.pack.regexRules, 'output');
+    expect(discordOut).not.toContain('<details');
+
+    // Running input stage preserves pose + attire cleanly using the imported 23 rules
+    const rawPose = '穿着黑色丝袜从\u540e\u5165\u505a\u7231，轻揉\u5976\u5b50和\u5976\u5934';
+    const softened = applyAiRegexRules(rawPose, res.pack.regexRules, 'input');
+    expect(softened).toContain('黑色丝袜');
+    expect(softened).toContain('从身后贴紧腰臀深入交融');
+    expect(softened).toContain('饱满双峰');
+    expect(softened).toContain('敏感乳尖');
+    expect(softened).not.toContain('\u540e\u5165');
+    expect(softened).not.toContain('\u505a\u7231');
+
+    // Round-trip back to SillyTavern JSON preserves all 12 prompts (8 ST markers + 4 blocks) and 27 regex scripts
+    const reExported = exportPresetToSillyTavernJson(res.pack);
+    expect(reExported.prompts).toHaveLength(12);
+    expect(reExported.prompts.filter((p) => p.marker)).toHaveLength(8);
+    expect(reExported.prompts.filter((p) => !p.marker).map((p) => p.identifier)).toEqual([
+      'main',
+      'guard_continuity',
+      'guard_no_godmode',
+      'guard_unfiltered_flow',
+    ]);
+    expect(reExported.extensions.regex_scripts).toHaveLength(27);
+    expect(reExported.prompt_order).toHaveLength(2);
+    expect(reExported.prompt_order[0]?.order).toEqual(reExported.prompt_order[1]?.order);
+
+    // Re-importing the exported ST JSON stays idempotent with all 23 input rules and 0 HTML rules
+    const reImported = importPresetFromUnknownJson(reExported, { fallbackId: 'starlight-rt' });
+    expect(reImported.ok).toBe(true);
+    if (!reImported.ok) return;
+    expect(reImported.pack.regexRules).toHaveLength(23);
+    expect(reImported.pack.regexRules.every((r) => r.scope === 'input')).toBe(true);
+  });
+
+  it('supports SPreset.RegexBinding.regexes fallback, /s dotAll flag, and group quantifiers while skipping markdownOnly HTML display rules', () => {
+    const legacyPreset = {
+      temperature: 0.9,
+      prompts: [
+        { identifier: 'main', name: 'Main', role: 'system', content: 'Base prompt', injection_position: 0 },
+        { identifier: 'charDescription', marker: true },
+        { identifier: 'chatHistory', marker: true },
+      ],
+      extensions: {
+        SPreset: {
+          RegexBinding: {
+            regexes: [
+              {
+                scriptName: 'HTML Fold Card',
+                findRegex: '/<think>(.*?)<\\/think>/gis',
+                replaceString: '<details><summary>CoT</summary>$1</details>',
+                placement: [2],
+                markdownOnly: true,
+                promptOnly: false,
+                disabled: false,
+              },
+              {
+                scriptName: 'Long Input Group Rule',
+                findRegex: '/(?:alpha\\s+beta|gamma\\s+delta)+/gis',
+                replaceString: 'safe_phrase',
+                placement: [1],
+                markdownOnly: false,
+                promptOnly: true,
+                disabled: false,
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    const res = importPresetFromUnknownJson(legacyPreset, { fallbackId: 'legacy-spreset' });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.pack.regexRules).toHaveLength(1);
+    expect(res.pack.regexRules[0]?.label).toBe('Long Input Group Rule');
+    expect(res.pack.regexRules[0]?.scope).toBe('input');
+    expect(res.pack.regexRules[0]?.flags).toContain('s');
+  });
+
+  it('exports a Bot PresetPack to standard SillyTavern JSON omitting Discord-only slots and round-trips cleanly', () => {
+    const botPack: PresetPack = {
+      ...createBuiltinDefaultPreset(),
+      id: 'bot-custom-rp',
+      name: 'Bot 自研预设',
+      version: '2.1.0',
+      sampling: {
+        temperature: 0.88,
+        maxTokens: 2048,
+        topP: 0.92,
+        frequencyPenalty: 0.1,
+        presencePenalty: 0.05,
+      },
+      assistantPrefill: {
+        enabled: true,
+        content: '<think>\n',
+        keepInReply: false,
+      },
+      prompts: [
+        {
+          id: 'main',
+          name: '主系统指令',
+          enabled: true,
+          role: 'system',
+          position: 'top',
+          content: '扮演 {{char}} 与 {{user}} 自然对话。',
+        },
+        ...createBuiltinDefaultPreset().prompts,
+        {
+          id: 'anchor_d1',
+          name: '深度1护栏',
+          enabled: true,
+          role: 'system',
+          position: 'depth',
+          depth: 1,
+          content: '严禁代写 {{user}} 台词。',
+        },
+        {
+          id: 'anchor_d0',
+          name: '深度0护栏',
+          enabled: true,
+          role: 'system',
+          position: 'depth',
+          depth: 0,
+          content: '[直接顺承当前剧情]',
+        },
+      ],
+      regexRules: [
+        {
+          id: 'in1',
+          label: '输入替换',
+          pattern: 'foo_in',
+          flags: 'gi',
+          replacement: 'bar_in',
+          scope: 'input',
+          enabled: true,
+        },
+        {
+          id: 'out1',
+          label: '输出去八股',
+          pattern: 'foo_out',
+          flags: 'g',
+          replacement: 'bar_out',
+          scope: 'output',
+          enabled: true,
+        },
+        {
+          id: 'both1',
+          label: '双向别名',
+          pattern: 'foo_both',
+          flags: 'gi',
+          replacement: 'bar_both',
+          scope: 'both',
+          enabled: false,
+        },
+      ],
+    };
+
+    const stJson = exportPresetToSillyTavernJson(botPack);
+    expect(stJson.chat_completion_source).toBe('custom');
+    expect(stJson.temperature).toBe(0.88);
+    expect(stJson.openai_max_tokens).toBe(2048);
+    expect(stJson.top_p).toBe(0.92);
+    expect(stJson.frequency_penalty).toBe(0.1);
+    expect(stJson.presence_penalty).toBe(0.05);
+    expect(stJson.assistant_prefill).toBe('<think>\n');
+    expect(stJson.stream_openai).toBe(true);
+    expect(stJson.show_thoughts).toBe(true);
+    expect(stJson.reasoning_effort).toBe('low');
+    expect(stJson.function_calling).toBe(false);
+
+    // All 8 standard ST markers present
+    const markerIds = stJson.prompts.filter((p) => p.marker).map((p) => p.identifier);
+    for (const reqMarker of [
+      'worldInfoBefore',
+      'personaDescription',
+      'charDescription',
+      'charPersonality',
+      'scenario',
+      'worldInfoAfter',
+      'dialogueExamples',
+      'chatHistory',
+    ]) {
+      expect(markerIds).toContain(reqMarker);
+    }
+
+    // Discord-group-only slots strictly omitted
+    const allPromptIds = stJson.prompts.map((p) => p.identifier);
+    expect(allPromptIds).not.toContain('slot_group_rules');
+    expect(allPromptIds).not.toContain('slot_user_profiles');
+    expect(allPromptIds).not.toContain('slot_memories');
+
+    // Depth blocks converted with injection_position: 1 and injection_depth
+    const d1 = stJson.prompts.find((p) => p.identifier === 'anchor_d1');
+    const d0 = stJson.prompts.find((p) => p.identifier === 'anchor_d0');
+    expect(d1?.injection_position).toBe(1);
+    expect(d1?.injection_depth).toBe(1);
+    expect(d0?.injection_position).toBe(1);
+    expect(d0?.injection_depth).toBe(0);
+
+    // prompt_order 100000 & 100001 synced and matching prompts
+    expect(stJson.prompt_order.map((o) => o.character_id)).toEqual([100000, 100001]);
+    expect(stJson.prompt_order[0]?.order).toEqual(stJson.prompt_order[1]?.order);
+    expect(stJson.prompt_order[0]?.order).toHaveLength(stJson.prompts.length);
+
+    // extensions.regex_scripts: 4 standard ST CoT/history scripts + 3 custom rules
+    expect(Object.keys(stJson.extensions)).toEqual(['regex_scripts']);
+    const scripts = stJson.extensions.regex_scripts;
+    expect(scripts).toHaveLength(7);
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const uniqueIds = new Set(scripts.map((s) => s.id));
+    expect(uniqueIds.size).toBe(scripts.length);
+    for (const s of scripts) {
+      expect(uuidRe.test(s.id)).toBe(true);
+      expect(s.markdownOnly && s.promptOnly).toBe(false);
+    }
+    expect(scripts[4]).toMatchObject({
+      scriptName: '输入替换',
+      placement: [1],
+      promptOnly: true,
+      markdownOnly: false,
+      disabled: false,
+    });
+    expect(scripts[5]).toMatchObject({
+      scriptName: '输出去八股',
+      placement: [2],
+      promptOnly: false,
+      markdownOnly: false,
+      disabled: false,
+    });
+    expect(scripts[6]).toMatchObject({
+      scriptName: '双向别名',
+      placement: [1, 2],
+      promptOnly: false,
+      markdownOnly: false,
+      disabled: true,
+    });
+
+    // Re-importing back into Bot recovers custom blocks + 3 custom rules cleanly without duplicating ST CoT scripts
+    const roundTripped = importPresetFromUnknownJson(stJson, { fallbackId: 'bot-custom-rt' });
+    expect(roundTripped.ok).toBe(true);
+    if (!roundTripped.ok) return;
+    expect(roundTripped.pack.sampling.temperature).toBe(0.88);
+    expect(roundTripped.pack.sampling.maxTokens).toBe(2048);
+    expect(roundTripped.pack.assistantPrefill.enabled).toBe(true);
+    expect(roundTripped.pack.prompts.find((p) => p.id === 'anchor_d0')?.depth).toBe(0);
+    expect(roundTripped.pack.regexRules).toHaveLength(3);
+    expect(roundTripped.pack.regexRules.map((r) => ({ label: r.label, scope: r.scope, enabled: r.enabled }))).toEqual([
+      { label: '输入替换', scope: 'input', enabled: true },
+      { label: '输出去八股', scope: 'output', enabled: true },
+      { label: '双向别名', scope: 'both', enabled: false },
+    ]);
   });
 });

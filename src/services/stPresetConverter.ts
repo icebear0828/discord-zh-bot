@@ -11,11 +11,22 @@ import {
 } from './ai/packs/packTypesAndBuiltins.js';
 import { normalizeCharacterCardPack, normalizePresetPack } from './ai/packs/packNormalizers.js';
 import {
-  generateAiRegexRuleId,
-  validateAiRegexRuleInput,
-  type AiRegexRule,
-  type AiRegexRuleScope,
-} from './aiRegex.js';
+  exportPresetToSillyTavernJson,
+  type SillyTavernPresetJson,
+  type SillyTavernPromptEntry,
+  type SillyTavernRegexScript,
+} from './ai/packs/stPresetExporter.js';
+import {
+  convertStRegexScripts,
+  extractStRegexScriptsFromExtensions,
+} from './ai/packs/stRegexImport.js';
+
+export {
+  exportPresetToSillyTavernJson,
+  type SillyTavernPresetJson,
+  type SillyTavernPromptEntry,
+  type SillyTavernRegexScript,
+};
 
 export interface ImportPackOptions {
   fallbackId?: string;
@@ -52,67 +63,6 @@ const ST_MARKER_TO_SLOT: Readonly<Record<string, PresetPromptSlot>> = {
   worldInfoAfter: 'worldbook',
   chatHistory: 'chat_history',
 };
-
-function parseSlashRegexString(raw: string): { pattern: string; flags: string } {
-  const trimmed = raw.trim();
-  if (trimmed.startsWith('/') && trimmed.lastIndexOf('/') > 0) {
-    const lastSlash = trimmed.lastIndexOf('/');
-    return {
-      pattern: trimmed.slice(1, lastSlash),
-      flags: trimmed.slice(lastSlash + 1) || 'gi',
-    };
-  }
-  return { pattern: trimmed, flags: 'gi' };
-}
-
-function convertStRegexScripts(rawScripts: unknown): AiRegexRule[] {
-  if (!Array.isArray(rawScripts)) return [];
-  const rules: AiRegexRule[] = [];
-  const seenIds = new Set<string>();
-
-  for (const item of rawScripts) {
-    if (!isRecord(item)) continue;
-    const findRegex = typeof item['findRegex'] === 'string' ? item['findRegex'].trim() : '';
-    if (!findRegex) continue;
-    const label =
-      typeof item['scriptName'] === 'string' && item['scriptName'].trim()
-        ? item['scriptName'].trim().slice(0, 32)
-        : 'ST导入规则';
-    const replaceString =
-      typeof item['replaceString'] === 'string' ? item['replaceString'].slice(0, 120) : '';
-    const disabled = item['disabled'] === true;
-
-    // SillyTavern placement: 1 = USER_INPUT, 2 = AI_OUTPUT
-    let scope: AiRegexRuleScope = 'output';
-    if (Array.isArray(item['placement'])) {
-      const hasIn = item['placement'].includes(1);
-      const hasOut = item['placement'].includes(2);
-      if (hasIn && hasOut) scope = 'both';
-      else if (hasIn) scope = 'input';
-      else scope = 'output';
-    }
-
-    const parsedRe = parseSlashRegexString(findRegex);
-    const validated = validateAiRegexRuleInput({
-      label,
-      pattern: parsedRe.pattern,
-      flags: parsedRe.flags,
-      replacement: replaceString,
-      scope,
-    });
-    if (!validated.ok) continue;
-
-    const id = generateAiRegexRuleId(seenIds);
-    seenIds.add(id);
-    rules.push({
-      id,
-      ...validated.ruleInput,
-      enabled: !disabled,
-    });
-  }
-
-  return rules;
-}
 
 function isSillyTavernPreset(obj: Record<string, unknown>): boolean {
   if (obj['schemaVersion'] === 1) return false;
@@ -322,9 +272,7 @@ export function importPresetFromUnknownJson(
       keepInReply: false,
     },
     prompts: blocks,
-    regexRules: convertStRegexScripts(
-      isRecord(raw['extensions']) ? raw['extensions']['regex_scripts'] : undefined,
-    ),
+    regexRules: convertStRegexScripts(extractStRegexScriptsFromExtensions(raw['extensions'])),
   };
 
   const norm = normalizePresetPack(candidate);
@@ -477,8 +425,7 @@ export function importCardFromUnknownJson(
   const soulPrompt = soulParts.join('\n\n') || '- 保持角色性格自然对话，不说AI套话。';
 
   const lorebookEntries = convertStCharacterBook(data['character_book']);
-  const extensions = isRecord(data['extensions']) ? data['extensions'] : {};
-  const regexRules = convertStRegexScripts(extensions['regex_scripts']);
+  const regexRules = convertStRegexScripts(extractStRegexScriptsFromExtensions(data['extensions']));
 
   const candidate: CharacterCardPack = {
     schemaVersion: 1,
