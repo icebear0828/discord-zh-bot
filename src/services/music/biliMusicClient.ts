@@ -458,7 +458,7 @@ export class BiliMusicClient {
         coverUrl: normalizeHttpUrl(asString(item.pic)),
         playCount: asNumber(item.play),
       });
-      if (results.length >= Math.max(1, Math.min(10, limit))) {
+      if (results.length >= Math.max(1, Math.min(20, limit))) {
         break;
       }
     }
@@ -517,6 +517,58 @@ export class BiliMusicClient {
     };
   }
 
+  private rankSearchCandidates(
+    candidates: readonly BiliSearchCandidate[],
+    keyword: string,
+  ): Array<{ candidate: BiliSearchCandidate; isPreferredStudio: boolean }> {
+    const wantsLongForm = /(专辑|合集|演唱会|纪录片|全集|循环|串烧|小时|album|concert|full)/i.test(
+      keyword,
+    );
+    const wantsLiveOrVariant = /(现场|live|演唱会|翻唱|cover|伴奏|弹唱|钢琴版|吉他版|remix|dj|教学|跟唱)/i.test(
+      keyword,
+    );
+    const liveOrVariantRe =
+      /(现场|live|演唱会|翻唱|cover|伴奏|弹唱|钢琴版|吉他版|教学|教唱|跟唱|reaction|盘点|有氧|拉伸|健身|纪录片|剪辑|remix|dj版)/i;
+    const studioPositiveRe = /(无损|hi-?res|flac|原版|完整版|纯享|音频|歌词|官方|mv)/i;
+
+    const scored = candidates.map((candidate, index) => {
+      const dur = candidate.durationSec;
+      const isSongLength = dur >= 60 && dur <= 600;
+      const isLiveOrVariant = liveOrVariantRe.test(candidate.title);
+      const isStudioTagged = studioPositiveRe.test(candidate.title);
+
+      let score = 0;
+      if (!wantsLongForm) {
+        if (isSongLength) score += 100;
+        else if (dur > 600 && dur <= 1200) score += 30;
+        else if (dur > 0 && dur < 60) score += 10;
+        else score -= 80;
+      }
+      if (!wantsLiveOrVariant) {
+        if (isLiveOrVariant) score -= 50;
+        else score += 35;
+        if (isStudioTagged && !isLiveOrVariant) score += 20;
+      }
+      // Small tie-breaker preserving Bilibili's original relevance order
+      score -= index * 0.5;
+
+      return {
+        candidate,
+        score,
+        isPreferredStudio: isSongLength && !isLiveOrVariant,
+      };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+    return scored.map(({ candidate, isPreferredStudio }) => ({ candidate, isPreferredStudio }));
+  }
+
+  private async probePlayableMeta(bvid: string): Promise<BiliVideoMeta> {
+    const meta = await this.fetchVideoMeta({ bvid, page: 1 });
+    await this.resolveAudioStream(meta.bvid, meta.cid);
+    return meta;
+  }
+
   async resolveInput(rawInput: string): Promise<BiliVideoMeta> {
     const parsed = parseBiliVideoInput(rawInput);
     if (parsed.kind === 'video') {
@@ -532,40 +584,63 @@ export class BiliMusicClient {
       throw new BiliMusicError(`在 B站没有搜到「${parsed.keyword}」相关歌曲，换个关键词或直接贴 BV 号试试吧。`);
     }
 
-    const wantsLongForm = /(专辑|合集|演唱会|纪录片|全集|循环|串烧|小时|album|concert|full)/i.test(
+    const wantsLiveOrVariant = /(现场|live|演唱会|翻唱|cover|伴奏|弹唱|钢琴版|吉他版|remix|dj|教学|跟唱|专辑|合集|纪录片)/i.test(
       parsed.keyword,
     );
-    const ranked = wantsLongForm
-      ? candidates
-      : [...candidates].sort((a, b) => {
-          const tier = (sec: number): number => {
-            if (sec >= 60 && sec <= 600) return 0; // Normal song length (1-10 min)
-            if (sec > 600 && sec <= 1200) return 1; // Extended live / medley (10-20 min)
-            if (sec > 0 && sec < 60) return 2; // Short clip
-            return 3; // Multi-hour documentary / full album / unknown
-          };
-          return tier(a.durationSec) - tier(b.durationSec);
-        });
-
+    const ranked = this.rankSearchCandidates(candidates, parsed.keyword);
+    const probedBvids = new Set<string>();
+    let fallbackMeta: BiliVideoMeta | null = null;
     let lastErr: unknown = null;
-    for (const candidate of ranked) {
+
+    for (const entry of ranked) {
+      probedBvids.add(entry.candidate.bvid);
       try {
-        const meta = await this.fetchVideoMeta({ bvid: candidate.bvid, page: 1 });
-        // Probe audio stream availability so region-locked or empty-stream hits are skipped automatically
-        await this.resolveAudioStream(meta.bvid, meta.cid);
-        return meta;
+        const meta = await this.probePlayableMeta(entry.candidate.bvid);
+        if (wantsLiveOrVariant || entry.isPreferredStudio) {
+          return meta;
+        }
+        // Keep the first playable Live/long candidate as a safety fallback while checking for a studio version
+        if (!fallbackMeta) {
+          fallbackMeta = meta;
+          break;
+        }
       } catch (err) {
         lastErr = err;
-        // Stop immediately on rate-limit/risk errors rather than hammering Bilibili
         if (err instanceof BiliMusicError && (err.code === -352 || err.code === -412)) {
           throw err;
         }
       }
     }
 
+    // If pass 1 only found a Live/variant/long video (or all blocked), try one targeted "无损" search for a studio single
+    if (!wantsLiveOrVariant && !parsed.keyword.includes('无损')) {
+      try {
+        const studioCandidates = await this.searchVideos(`${parsed.keyword} 无损`, 10);
+        const studioRanked = this.rankSearchCandidates(studioCandidates, parsed.keyword);
+        for (const entry of studioRanked) {
+          if (!entry.isPreferredStudio || probedBvids.has(entry.candidate.bvid)) continue;
+          probedBvids.add(entry.candidate.bvid);
+          try {
+            return await this.probePlayableMeta(entry.candidate.bvid);
+          } catch (err) {
+            lastErr = err;
+            if (err instanceof BiliMusicError && (err.code === -352 || err.code === -412)) {
+              break;
+            }
+          }
+        }
+      } catch {
+        // Non-fatal; fall back to pass-1 playable track if we have one
+      }
+    }
+
+    if (fallbackMeta) {
+      return fallbackMeta;
+    }
+
     if (lastErr instanceof BiliMusicError) {
       throw new BiliMusicError(
-        `搜到的前 ${ranked.length} 条「${parsed.keyword}」视频均因版权/地区限制无法播放，试试换个关键词（如加 Live/翻唱）或用 \`/点歌 搜索\` 手动挑选。`,
+        `搜到的前 ${probedBvids.size} 条「${parsed.keyword}」视频均因版权/地区限制无法播放，试试换个关键词（如加 无损/原版/Live）或用 \`/点歌 搜索\` 手动挑选。`,
         lastErr.code,
       );
     }

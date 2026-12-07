@@ -390,4 +390,115 @@ describe('BiliMusicClient', () => {
     expect(resolved.bvid).toBe('BV1GOOD00003');
     expect(resolved.title).toBe('Fearless Live');
   });
+
+  it('prefers studio/lossless originals over live versions via ranking and automatic 无损 fallback search', async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/x/frontend/finger/spi')) {
+        return jsonResponse({ code: 0, data: { b_3: 'b3', b_4: 'b4' } });
+      }
+      if (url.includes('/x/web-interface/nav')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            wbi_img: {
+              img_url: 'https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png',
+              sub_url: 'https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png',
+            },
+          },
+        });
+      }
+      if (url.includes('/x/web-interface/wbi/search/type')) {
+        if (decodeURIComponent(url).includes('无损')) {
+          return jsonResponse({
+            code: 0,
+            data: {
+              result: [
+                {
+                  aid: 20,
+                  bvid: 'BV1STUD00020',
+                  title: 'Taylor Swift-Fearless【Hi-Res无损】',
+                  author: 'StudioUP',
+                  pic: '//i0.hdslb.com/s.jpg',
+                  duration: '4:02',
+                  play: 20000,
+                },
+              ],
+            },
+          });
+        }
+        return jsonResponse({
+          code: 0,
+          data: {
+            result: [
+              {
+                aid: 10,
+                bvid: 'BV1LIVE00010',
+                title: '霉霉《Fearless》精彩现场！',
+                author: 'LiveUP',
+                pic: '//i0.hdslb.com/l.jpg',
+                duration: '5:15',
+                play: 90000,
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes('/x/web-interface/view') && url.includes('BV1STUD00020')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            aid: 20,
+            bvid: 'BV1STUD00020',
+            title: 'Taylor Swift-Fearless【Hi-Res无损】',
+            pic: 'https://i0.hdslb.com/s.jpg',
+            duration: 242,
+            owner: { name: 'StudioUP' },
+            pages: [{ cid: 20001, page: 1, part: 'P1', duration: 242 }],
+          },
+        });
+      }
+      if (url.includes('/x/web-interface/view') && url.includes('BV1LIVE00010')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            aid: 10,
+            bvid: 'BV1LIVE00010',
+            title: '霉霉《Fearless》精彩现场！',
+            pic: 'https://i0.hdslb.com/l.jpg',
+            duration: 315,
+            owner: { name: 'LiveUP' },
+            pages: [{ cid: 10001, page: 1, part: 'P1', duration: 315 }],
+          },
+        });
+      }
+      if (url.includes('/x/player/wbi/playurl')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            timelength: 242000,
+            dash: {
+              audio: [
+                {
+                  id: 30280,
+                  bandwidth: 192000,
+                  baseUrl: 'https://cdn.example/audio.m4s',
+                  backupUrl: [],
+                },
+              ],
+            },
+          },
+        });
+      }
+      return jsonResponse({ code: -404 }, 404);
+    });
+
+    const client = new BiliMusicClient({ fetchImpl: fetchMock as unknown as typeof fetch });
+    const studioPick = await client.resolveInput('Taylor swift fearless');
+    expect(studioPick.bvid).toBe('BV1STUD00020');
+
+    // When user explicitly asks for 现场/Live, keep the live pick without forcing studio fallback
+    const livePick = await client.resolveInput('Taylor swift fearless 现场');
+    expect(livePick.bvid).toBe('BV1LIVE00010');
+  });
 });
