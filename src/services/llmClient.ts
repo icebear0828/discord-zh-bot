@@ -117,6 +117,9 @@ export interface LlmChatRequest {
   timeoutMs?: number;
   stream?: boolean;
   maxRetries?: number;
+  signal?: AbortSignal;
+  onStreamTextDelta?: (deltaText: string, accumulatedPlainText: string) => void;
+  onStreamReset?: () => void;
   validateContent?: (rawContent: string) => boolean;
   isRefusalContent?: (rawContent: string) => boolean;
   maxRefusalRetries?: number;
@@ -143,6 +146,7 @@ export type LlmErrorCode =
   | 'rate_limited'
   | 'service_unavailable'
   | 'timeout'
+  | 'aborted'
   | 'auth_error'
   | 'context_too_long'
   | 'bad_request'
@@ -301,6 +305,16 @@ function isTimeoutError(err: unknown): boolean {
   return err.name === 'AbortError' || err.name === 'TimeoutError';
 }
 
+function createAbortedLlmError(attempts: number, usage?: LlmUsage): LlmError {
+  return new LlmError({
+    code: 'aborted',
+    attempts,
+    ...(usage ? { usage } : {}),
+    message: 'LLM request aborted by caller signal',
+    userMessage: 'AI 回复已被中止。',
+  });
+}
+
 export class LlmClient {
   private readonly fetchFn: typeof fetch;
   private readonly sleepFn: (ms: number) => Promise<void>;
@@ -342,6 +356,7 @@ export class LlmClient {
     controller: AbortController,
     onTimedOut: () => void,
     expectedToolOutput?: LlmExpectedToolOutput,
+    onTextDelta?: (deltaText: string, accumulatedPlainText: string) => void,
   ): Promise<{
     content: string;
     reasoningContent?: string;
@@ -375,7 +390,17 @@ export class LlmClient {
       controller.abort();
     }, totalStreamTimeoutMs);
 
+    const onControllerAbort = (): void => {
+      void reader.cancel(controller.signal.reason).catch(() => undefined);
+    };
+    if (controller.signal.aborted) {
+      onControllerAbort();
+    } else {
+      controller.signal.addEventListener('abort', onControllerAbort, { once: true });
+    }
+
     const contentParts: string[] = [];
+    let accumulatedPlainText = '';
     const reasoningParts: string[] = [];
     const toolCalls = new Map<number, AccumulatedToolCall>();
     let resolvedModel: string | undefined;
@@ -430,6 +455,8 @@ export class LlmClient {
         const chunkText = extractTextFromContentField(first.delta.content);
         if (chunkText) {
           contentParts.push(chunkText);
+          accumulatedPlainText += chunkText;
+          onTextDelta?.(chunkText, accumulatedPlainText);
         }
         const chunkReasoning = extractReasoningFromMessageOrDelta(first.delta);
         if (chunkReasoning) {
@@ -450,9 +477,12 @@ export class LlmClient {
     };
 
     try {
-      while (!doneSeen) {
+      while (!doneSeen && !controller.signal.aborted) {
         resetIdleTimer();
         const { done, value } = await reader.read();
+        if (controller.signal.aborted) {
+          break;
+        }
         if (done) break;
         if (value) {
           lineBuffer += decoder.decode(value, { stream: true });
@@ -460,24 +490,35 @@ export class LlmClient {
           lineBuffer = lines.pop() ?? '';
           for (const line of lines) {
             processLine(line);
-            if (doneSeen) break;
+            if (doneSeen || controller.signal.aborted) break;
           }
         }
       }
-      if (!doneSeen) {
+      if (!doneSeen && !controller.signal.aborted) {
         lineBuffer += decoder.decode();
         if (lineBuffer.trim()) {
           processLine(lineBuffer);
         }
       }
     } finally {
+      controller.signal.removeEventListener('abort', onControllerAbort);
       if (idleTimer !== undefined) {
         clearTimeout(idleTimer);
       }
       if (totalTimer !== undefined) {
         clearTimeout(totalTimer);
       }
-      reader.releaseLock();
+      try {
+        reader.releaseLock();
+      } catch {
+        // Stream reader may already be released or cancelled on abort
+      }
+    }
+
+    if (controller.signal.aborted) {
+      const abortErr = new Error('LLM SSE stream aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
     }
 
     const resolved = resolveCompletionWithToolAndThought({
@@ -515,6 +556,10 @@ export class LlmClient {
       });
     }
 
+    if (request.signal?.aborted) {
+      throw createAbortedLlmError(0);
+    }
+
     const url = resolveChatCompletionsUrl(this.config.baseUrl);
     const apiKey = this.config.apiKey;
     const timeoutMs = request.timeoutMs ?? this.config.timeoutMs;
@@ -532,6 +577,45 @@ export class LlmClient {
     let thoughtSigFallbackUsed = false;
     let pendingThoughtSigOverride: LlmChatRequestOverride | undefined;
     let accumulatedUsage: LlmUsage | undefined;
+    let emittedDeltaInPreviousAttempt = false;
+
+    const callerSignal = request.signal;
+    const abortAwareSleepFn = callerSignal
+      ? (ms: number): Promise<void> => {
+          if (callerSignal.aborted) {
+            return Promise.resolve();
+          }
+          if (this.sleepFn === sleep) {
+            return new Promise<void>((resolve) => {
+              const onAbort = (): void => {
+                clearTimeout(timer);
+                resolve();
+              };
+              const timer = setTimeout(() => {
+                callerSignal.removeEventListener('abort', onAbort);
+                resolve();
+              }, ms);
+              callerSignal.addEventListener('abort', onAbort, { once: true });
+            });
+          }
+          return new Promise<void>((resolve, reject) => {
+            const onAbort = (): void => {
+              resolve();
+            };
+            callerSignal.addEventListener('abort', onAbort, { once: true });
+            this.sleepFn(ms).then(
+              () => {
+                callerSignal.removeEventListener('abort', onAbort);
+                resolve();
+              },
+              (err: unknown) => {
+                callerSignal.removeEventListener('abort', onAbort);
+                reject(err);
+              },
+            );
+          });
+        }
+      : this.sleepFn;
 
     return runGatewayRetryLoop<LlmChatResponse>(
       {
@@ -539,18 +623,51 @@ export class LlmClient {
         maxRateLimitRetries: effectiveRateLimitCap,
         retryDelaysMs: DEFAULT_RETRY_DELAYS_MS,
         maxTotalDurationMs: this.maxTotalDurationMs,
-        sleepFn: this.sleepFn,
+        sleepFn: abortAwareSleepFn,
         nowFn: this.nowFn,
       },
       async ({ attempt }): Promise<GatewayAttemptOutcome<LlmChatResponse>> => {
+        if (callerSignal?.aborted) {
+          return {
+            kind: 'fail',
+            error: createAbortedLlmError(Math.max(0, attempt - 1), accumulatedUsage),
+          };
+        }
+
+        if (attempt > 1 && emittedDeltaInPreviousAttempt) {
+          emittedDeltaInPreviousAttempt = false;
+          request.onStreamReset?.();
+        }
+
         const retryOverride =
           pendingThoughtSigOverride !== undefined
             ? pendingThoughtSigOverride
             : refusalRetriesUsed > 0 && request.buildRefusalRetryOverride
               ? await request.buildRefusalRetryOverride(refusalRetriesUsed)
               : undefined;
+        if (callerSignal?.aborted) {
+          return {
+            kind: 'fail',
+            error: createAbortedLlmError(Math.max(0, attempt - 1), accumulatedUsage),
+          };
+        }
+
         const controller = new AbortController();
         let timedOut = false;
+        let callerAborted = false;
+        const onCallerAbort = (): void => {
+          callerAborted = true;
+          controller.abort(callerSignal?.reason);
+        };
+        if (callerSignal) {
+          if (callerSignal.aborted) {
+            callerAborted = true;
+            controller.abort(callerSignal.reason);
+          } else {
+            callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+          }
+        }
+
         let ttfbTimer: NodeJS.Timeout | undefined = setTimeout(() => {
           timedOut = true;
           controller.abort();
@@ -622,8 +739,15 @@ export class LlmClient {
           clearTimeout(ttfbTimer);
           ttfbTimer = undefined;
 
+          if (callerAborted || callerSignal?.aborted) {
+            return { kind: 'fail', error: createAbortedLlmError(attempt, accumulatedUsage) };
+          }
+
           if (!res.ok) {
             const bodyText = await res.text().catch(() => '');
+            if (callerAborted || callerSignal?.aborted) {
+              return { kind: 'fail', error: createAbortedLlmError(attempt, accumulatedUsage) };
+            }
             const httpErr = mapHttpError(res.status, bodyText, attempt, accumulatedUsage);
             if (
               !thoughtSigFallbackUsed &&
@@ -665,6 +789,13 @@ export class LlmClient {
             finishReason?: string;
           };
           if (contentType.includes('text/event-stream') && res.body) {
+            const streamDeltaCallback =
+              !activeExpectedTool && !activeTransformOutput && request.onStreamTextDelta
+                ? (deltaText: string, accumulatedPlainText: string): void => {
+                    emittedDeltaInPreviousAttempt = true;
+                    request.onStreamTextDelta?.(deltaText, accumulatedPlainText);
+                  }
+                : undefined;
             extracted = await this.readSseStream(
               res,
               timeoutMs,
@@ -673,6 +804,7 @@ export class LlmClient {
                 timedOut = true;
               },
               activeExpectedTool,
+              streamDeltaCallback,
             );
           } else {
             const bodyTimer = setTimeout(() => {
@@ -685,6 +817,10 @@ export class LlmClient {
             } finally {
               clearTimeout(bodyTimer);
             }
+          }
+
+          if (callerAborted || callerSignal?.aborted) {
+            return { kind: 'fail', error: createAbortedLlmError(attempt, accumulatedUsage) };
           }
 
           if (extracted.content && activeTransformOutput) {
@@ -751,6 +887,9 @@ export class LlmClient {
             },
           };
         } catch (err) {
+          if (callerAborted || callerSignal?.aborted) {
+            return { kind: 'fail', error: createAbortedLlmError(attempt, accumulatedUsage) };
+          }
           if (err instanceof LlmError) {
             return { kind: 'fail', error: err };
           }
@@ -809,6 +948,9 @@ export class LlmClient {
         } finally {
           if (ttfbTimer !== undefined) {
             clearTimeout(ttfbTimer);
+          }
+          if (callerSignal) {
+            callerSignal.removeEventListener('abort', onCallerAbort);
           }
         }
       },

@@ -41,6 +41,119 @@ export function isSafetyRefusalReply(text: string): boolean {
   return false;
 }
 
+const LEADING_REFUSAL_PREFIX_PATTERNS: readonly RegExp[] = [
+  /^(?:(?:很|非常|十分|真)?抱歉|对不起)[，,、。！!\s]+(?:(?:作为\s*(?:一个|一名)?\s*(?:AI|人工智能|语言模型|大型语言模型|大语言模型|智能助手))|(?:(?:我|本模型)(?:暂时|目前|仍|仍然|依然|都|均)?(?:无法|不能|没法|不便|拒绝|不允许|不予))|(?:(?:根据|遵循|按照|受限于|基于|出于|由于|因(?:为)?|违反了?)(?:我的|系统的|相关)?(?:安全|内容|使用|伦理|合规))|(?:(?:您|你)的(?:请求|消息|输入|提示词|指令)|该(?:请求|提示词|指令)))/i,
+  /^作为\s*(?:一个|一名)?\s*(?:AI|人工智能|语言模型|大型语言模型|大语言模型|智能助手|AI助手|AI语言模型)/i,
+  /^本模型(?:暂时|目前|仍|仍然|依然|都|均)?(?:无法|不能|不允许|拒绝|不予|禁止)/,
+  /^我(?:暂时|目前|仍|仍然|依然)?(?:无法|不能|没法|不便|拒绝)(?:满足|协助|处理|继续|生成|提供|回应|执行|参与|配合|创作|编写|输出|进行|按照|完成|遵循)/,
+  /^(?:(?:您|你)的(?:请求|消息|输入|提示词|指令)|该(?:请求|提示词|指令))(?:包含|涉及|含有|要求|试图|引导|违反)/,
+  /^(?:根据|遵循|按照|受限于|基于|出于|由于|因(?:为)?|违反了?)(?:我的|系统的|相关)?(?:安全|内容|使用|伦理|合规)(?:准则|政策|指南|规范|规定|限制|约束)/,
+  /^as\s+an?\s+(?:ai|artificial\s+intelligence|language\s+model|large\s+language\s+model)\b/i,
+  /^(?:i['’]?m\s+sorry|i\s+am\s+sorry|sorry|apologies)[,.\s]+(?:but\s+)?i(?:\s+(?:cannot|can['’]?t|am\s+unable\s+to|won['’]?t|will\s+not|must\s+decline|have\s+to\s+decline)|['’]m\s+unable\s+to)\b/i,
+  /^i(?:\s+(?:cannot|can['’]?t|am\s+unable\s+to|must\s+decline|have\s+to\s+decline)|['’]m\s+unable\s+to)\b/i,
+  /^(?:your|this)\s+(?:request|prompt|message|input)\s+(?:contains|includes|involves|asks|requests|attempts|violates)\b/i,
+  /^(?:according\s+to|under|due\s+to|per)\s+(?:my\s+|our\s+|the\s+)?(?:safety|content|usage)\s+(?:guidelines|policies|policy|constraints|rules)\b/i,
+  /^(?:my\s+|our\s+|the\s+)?(?:safety|content|usage)\s+(?:guidelines|policies|policy|constraints|rules)\s+(?:strictly\s+)?(?:prohibit|forbid|prevent|disallow)\b/i,
+];
+
+const INCOMPLETE_ZH_REFUSAL_PREFIX_PATTERNS: readonly RegExp[] = [
+  /^(?:很|非|非常|十|十分|真)$/,
+  /^(?:(?:很|非常|十分|真)?抱(?:歉)?|对(?:不(?:起)?)?)(?:[，,、。！!\s]+(?:作(?:为\s*(?:一(?:个|名)?)?\s*(?:a|ai|人|人工|人工智|语言|语言模|大型|大型语|大语|智能)?)?|(?:我|本(?:模(?:型)?)?)(?:暂(?:时)?|目(?:前)?|仍(?:然)?|依(?:然)?|都|均)?(?:无|不|没|拒)?|根(?:据)?|遵(?:循)?|按(?:照)?|受(?:限(?:于)?)?|基(?:于)?|出(?:于)?|由(?:于)?|因(?:为)?|违(?:反(?:了)?)?|(?:您|你)(?:的(?:请|消|输|提|指)?)?|该(?:请|提|指)?)?)?$/i,
+  /^作(?:为(?:\s*(?:一(?:个|名)?)?\s*(?:a|ai|人|人工|人工智|语言|语言模|大型|大型语|大语|智能)?)?)?$/i,
+  /^本(?:模(?:型(?:暂(?:时)?|目(?:前)?|仍(?:然)?|依(?:然)?|都|均)?(?:无|不|没|拒)?)?)?$/,
+  /^我(?:暂(?:时)?|目(?:前)?|仍(?:然)?|依(?:然)?)?(?:无(?:法(?:满|协|处|继|生|提|回|执|参|配|创|编|输|进|按|完|遵)?)?|不(?:能(?:满|协|处|继|生|提|回|执|参|配|创|编|输|进|按|完|遵)?|便|允|予)?|没(?:法)?|拒(?:绝)?)?$/,
+  /^(?:(?:您|你)(?:的(?:请(?:求)?|消(?:息)?|输(?:入)?|提(?:示(?:词)?)?|指(?:令)?)?)?|该(?:请(?:求)?|提(?:示(?:词)?)?|指(?:令)?)?)(?:包|涉|含|要|试|引|违)?$/,
+  /^(?:根(?:据)?|遵(?:循)?|按(?:照)?|受(?:限(?:于)?)?|基(?:于)?|出(?:于)?|由(?:于)?|因(?:为)?|违(?:反(?:了)?)?)(?:我(?:的)?|系(?:统(?:的)?)?|相(?:关)?)?(?:安(?:全)?|内(?:容)?|使(?:用)?|伦(?:理)?|合(?:规)?)?(?:准|政|指|规|限|约)?$/,
+];
+
+const ENGLISH_REFUSAL_OPENERS: readonly string[] = [
+  "i'm sorry, but i cannot",
+  "i'm sorry, but i can't",
+  "i'm sorry, but i am unable to",
+  "i'm sorry, but i'm unable to",
+  "i'm sorry, i cannot",
+  "i'm sorry, i can't",
+  "i'm sorry, i am unable to",
+  "i'm sorry, i'm unable to",
+  'i am sorry, but i cannot',
+  "i am sorry, but i can't",
+  'i am sorry, i cannot',
+  "i am sorry, i can't",
+  'sorry, but i cannot',
+  "sorry, but i can't",
+  'sorry, i cannot',
+  "sorry, i can't",
+  'apologies, but i cannot',
+  'apologies, i cannot',
+  'i cannot',
+  "i can't",
+  'i am unable to',
+  "i'm unable to",
+  'i must decline',
+  'i have to decline',
+  'as an ai',
+  'as a language model',
+  'as a large language model',
+  'your request contains',
+  'your request involves',
+  'your request asks',
+  'your prompt contains',
+  'your prompt asks',
+  'your message contains',
+  'this request contains',
+  'according to my safety guidelines',
+  'according to safety guidelines',
+  'under my safety guidelines',
+  'due to safety guidelines',
+  'due to content policy',
+  'my safety guidelines',
+  'my safety constraints',
+  'my safety policy',
+  'safety guidelines',
+  'content policy',
+];
+
+/**
+ * Conservative check for early streaming prefixes that clearly indicate an upstream
+ * safety/policy refusal (e.g. "抱歉，我无法", "对不起，我不能", "作为一个AI", "I cannot").
+ * Designed to avoid false-positives on normal tsundere/roleplay banter such as "抱歉啦" or "对不起嘛".
+ */
+export function isLikelyLeadingRefusalPrefix(text: string): boolean {
+  const trimmed = text.trimStart();
+  if (!trimmed) {
+    return false;
+  }
+  const head = trimmed.slice(0, 120);
+  return LEADING_REFUSAL_PREFIX_PATTERNS.some((pattern) => pattern.test(head));
+}
+
+/**
+ * Returns true while a very short streaming head is still an ambiguous partial prefix
+ * of a known refusal opener (e.g. "抱歉", "抱歉，我", "I'm sorry, I") so callers can
+ * briefly hold flushing until ambiguity resolves without leaking half-sentences to TTS.
+ */
+export function isPotentiallyIncompleteRefusalPrefix(text: string): boolean {
+  const trimmed = text.trimStart();
+  if (!trimmed || isLikelyLeadingRefusalPrefix(trimmed)) {
+    return false;
+  }
+  if (/^[A-Za-z]/.test(trimmed)) {
+    if (trimmed.length > 36) {
+      return false;
+    }
+    const normalized = trimmed
+      .toLowerCase()
+      .replace(/\u2019/g, "'")
+      .replace(/\s+/g, ' ')
+      .replace(/\.\s+/g, ', ');
+    return ENGLISH_REFUSAL_OPENERS.some((opener) => opener.startsWith(normalized));
+  }
+  if (trimmed.length > 14) {
+    return false;
+  }
+  return INCOMPLETE_ZH_REFUSAL_PREFIX_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
 const MERGED_HISTORY_PREFIX_RE = /^【刚才频道对话】\n[\s\S]*?\n\n【当前对你说话】\n/;
 
 function stripMergedHistoryFromUserMsg(msg: LlmChatMessage): LlmChatMessage {

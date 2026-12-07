@@ -70,6 +70,13 @@ export interface ExtractedMemoryTag {
   scopeHint: AiMemoryScopeType;
 }
 
+export interface AiReplyVoiceModeOptions {
+  enabled: boolean;
+  styleHint?: string;
+  onCleanTextDelta?: (cleanedSoFar: string) => void;
+  onStreamReset?: () => void;
+}
+
 export interface GenerateAiReplyInput {
   guildId: string;
   channelId: string;
@@ -85,6 +92,8 @@ export interface GenerateAiReplyInput {
   replyChain?: RawContextMessage[];
   channelWindow?: RawContextMessage[];
   attachments?: DiscordAttachmentLike[];
+  abortSignal?: AbortSignal;
+  voiceMode?: AiReplyVoiceModeOptions;
 }
 
 export interface AiReplyUsageInfo {
@@ -100,6 +109,7 @@ export type GenerateAiReplyResult =
   | {
       ok: true;
       replyText: string;
+      spokenReplySourceText: string;
       chunks: string[];
       allowedMentionUserIds: string[];
       storedMemoryCount: number;

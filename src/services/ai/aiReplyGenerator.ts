@@ -3,6 +3,7 @@ import {
   resolveEffectivePluginSettings,
 } from '../../config/defaults.js';
 import { stripCotBlocks } from '../aiCompiler.js';
+import type { AiRegexRule } from '../aiRegex.js';
 import { mergeAssistantReasoning } from './aiChatArchive.js';
 import {
   normalizeChatInputSegment,
@@ -27,9 +28,12 @@ import {
   type LlmChatMessage,
   type LlmChatRequestOverride,
   type LlmChatResponse,
+  type LlmContentPart,
   type LlmErrorCode,
   type LlmUsage,
 } from '../llmClient.js';
+import { splitLeakedEnglishThoughtPrefix } from './llmParsingAndUsage.js';
+import type { PresetCotStripConfig } from './packs/packTypesAndBuiltins.js';
 import { listBuiltinOcPoses } from './selfie/selfiePresetStore.js';
 import { resolveTurnSelfiePromptOp } from './selfie/selfieShotPlanner.js';
 import { prepareReplyTurnContext } from './aiHistoryAndVision.js';
@@ -38,6 +42,8 @@ import {
   calculateUsageCostUsd,
   computeReplyUsage,
   isFreeTierAiModel,
+  isLikelyLeadingRefusalPrefix,
+  isPotentiallyIncompleteRefusalPrefix,
   isSafetyRefusalReply,
 } from './aiSafetyAndTokens.js';
 import { buildTurnPromptBundle, resolveTurnBaseConfig } from './aiSystemPromptBuilder.js';
@@ -52,6 +58,7 @@ import {
   EMPTY_AI_REPLY_FALLBACK,
   EMPTY_AI_SELFIE_ONLY_FALLBACK,
   MAX_DEBUG_TRACES,
+  type AiReplyVoiceModeOptions,
   type AiServiceRuntimeDeps,
   type ChannelDebugTrace,
   type ExtractedMemoryTag,
@@ -77,6 +84,152 @@ export function createMemoizedCompletionExtractor(
     const result = compute(rawContent);
     cached = { rawContent, result };
     return result;
+  };
+}
+
+const LEADING_ENG_THOUGHT_HEADING_RE = /^\*\*[A-Z][A-Za-z0-9 &/'’-]{1,76}\*\*\s*\n/;
+const INCOMPLETE_ENG_THOUGHT_HEADING_RE = /^\*\*[A-Z][A-Za-z0-9 &/'’-]{0,76}\*{0,2}\s*$/;
+const TRAILING_UNCLOSED_INTERNAL_TAG_RE = /\[(?:MEMORY|VOICE|IMAGE|USAGE|SELFIE|OC_IMAGE)(?::[^\]]*)?$/i;
+
+function appendVoiceStyleHintToUserContent(
+  content: string | LlmContentPart[],
+  voiceMode?: AiReplyVoiceModeOptions,
+): string | LlmContentPart[] {
+  if (!voiceMode?.enabled) {
+    return content;
+  }
+  const styleHint = voiceMode.styleHint?.trim();
+  if (!styleHint) {
+    return content;
+  }
+  if (typeof content === 'string') {
+    return `${content}\n\n${styleHint}`;
+  }
+  let appended = false;
+  const updated = content.map((part) => {
+    if (!appended && part.type === 'text') {
+      appended = true;
+      return { type: 'text' as const, text: `${part.text}\n\n${styleHint}` };
+    }
+    return part;
+  });
+  return appended ? updated : [{ type: 'text' as const, text: styleHint }, ...content];
+}
+
+function isPartialLeadingCotOpenTag(trimmedStart: string, cotTags: ReadonlyArray<string>): boolean {
+  if (!trimmedStart.startsWith('<') || trimmedStart.length > 32) {
+    return false;
+  }
+  const lower = trimmedStart.toLowerCase();
+  if ('<|channel>thought'.startsWith(lower) || '<|thought|>'.startsWith(lower)) {
+    return true;
+  }
+  return cotTags.some(
+    (tag) => `<${tag}>`.startsWith(lower) || (lower.startsWith(`<${tag} `) && !lower.includes('>')),
+  );
+}
+
+function findEarliestUnclosedCotMarkerIndex(
+  text: string,
+  cotTags: ReadonlyArray<string>,
+): number {
+  let earliest = -1;
+  const record = (idx: number): void => {
+    if (idx >= 0 && (earliest < 0 || idx < earliest)) {
+      earliest = idx;
+    }
+  };
+
+  record(text.search(/<\|channel>thought\b/i));
+  record(text.search(/<\|thought\|>/i));
+  if (cotTags.length > 0) {
+    const xmlOpenRe = new RegExp(`<(?:${cotTags.join('|')})(?:\\s[^>]*)?>`, 'i');
+    record(text.search(xmlOpenRe));
+  }
+  return earliest;
+}
+
+function extractStreamableVisibleText(params: {
+  accumulatedPlainText: string;
+  renderedPrefill: string | null;
+  keepPrefillInReply: boolean;
+  cotStrip: PresetCotStripConfig;
+  personaName: string;
+  effectiveRegexRules: ReadonlyArray<AiRegexRule>;
+}): { ready: boolean; cleanedSoFar: string; extractedCotLen: number } {
+  const {
+    accumulatedPlainText,
+    renderedPrefill,
+    keepPrefillInReply,
+    cotStrip,
+    personaName,
+    effectiveRegexRules,
+  } = params;
+
+  const combinedRaw =
+    renderedPrefill !== null ? `${renderedPrefill}${accumulatedPlainText}` : accumulatedPlainText;
+  const cotStripped = stripCotBlocks(combinedRaw, cotStrip);
+  let working = cotStripped.cleaned.trimStart();
+
+  if (!working) {
+    return { ready: false, cleanedSoFar: '', extractedCotLen: cotStripped.extractedCot.length };
+  }
+
+  if (cotStrip.enabled) {
+    const cotTags = [
+      ...new Set(
+        [...cotStrip.tags, 'thought']
+          .map((t) => t.replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase())
+          .filter(Boolean),
+      ),
+    ];
+
+    const unclosedIdx = findEarliestUnclosedCotMarkerIndex(working, cotTags);
+    if (unclosedIdx === 0) {
+      return { ready: false, cleanedSoFar: '', extractedCotLen: cotStripped.extractedCot.length };
+    }
+    if (unclosedIdx > 0) {
+      working = working.slice(0, unclosedIdx).trimEnd();
+    } else if (isPartialLeadingCotOpenTag(working, cotTags)) {
+      return { ready: false, cleanedSoFar: '', extractedCotLen: cotStripped.extractedCot.length };
+    }
+  }
+
+  if (!working) {
+    return { ready: false, cleanedSoFar: '', extractedCotLen: cotStripped.extractedCot.length };
+  }
+
+  // Wait out leaked English Gemini thought headers (`**Heading**\n\nEnglish paragraph...`)
+  if (working === '*' || working === '**' || INCOMPLETE_ENG_THOUGHT_HEADING_RE.test(working)) {
+    return { ready: false, cleanedSoFar: '', extractedCotLen: cotStripped.extractedCot.length };
+  }
+  if (LEADING_ENG_THOUGHT_HEADING_RE.test(working)) {
+    const split = splitLeakedEnglishThoughtPrefix(working);
+    if (!split.extractedThought) {
+      return { ready: false, cleanedSoFar: '', extractedCotLen: cotStripped.extractedCot.length };
+    }
+    if (
+      /^[A-Za-z]{2,}\s+[A-Za-z]/.test(split.remainingText) &&
+      !isLikelyLeadingRefusalPrefix(split.remainingText)
+    ) {
+      return { ready: false, cleanedSoFar: '', extractedCotLen: cotStripped.extractedCot.length };
+    }
+    working = split.remainingText;
+  }
+
+  if (renderedPrefill !== null && !keepPrefillInReply) {
+    const trimmedPrefill = renderedPrefill.trim();
+    if (trimmedPrefill && working.startsWith(trimmedPrefill)) {
+      working = working.slice(trimmedPrefill.length).trimStart();
+    }
+  }
+
+  working = working.replace(TRAILING_UNCLOSED_INTERNAL_TAG_RE, '');
+  const cleanedSoFar = cleanAiOutput(working, personaName, effectiveRegexRules);
+  return {
+    ready: true,
+    cleanedSoFar,
+    extractedCotLen: cotStripped.extractedCot.length,
   };
 }
 
@@ -111,6 +264,15 @@ export async function generateAiReplyOp(
       ok: false,
       errorCode: 'not_configured',
       errorMessage: 'AI 对话功能暂未配置完成，请联系服务器管理员检查服务设置。',
+    };
+  }
+
+  if (input.abortSignal?.aborted) {
+    return {
+      ok: false,
+      errorCode: 'aborted',
+      errorMessage: 'AI 回复已被中止。',
+      errorDetail: 'LLM request aborted by caller signal',
     };
   }
 
@@ -157,6 +319,14 @@ export async function generateAiReplyOp(
     sanitizerStore: deps.inputSanitizerStore,
     fetchFn: deps.fetchFn,
   });
+  if (input.abortSignal?.aborted) {
+    return {
+      ok: false,
+      errorCode: 'aborted',
+      errorMessage: 'AI 回复已被中止。',
+      errorDetail: 'LLM request aborted by caller signal',
+    };
+  }
   const { rawUserText } = turnCtx;
 
   const bundle = buildTurnPromptBundle(deps, {
@@ -168,7 +338,10 @@ export async function generateAiReplyOp(
     speakerDesc: turnCtx.speakerDesc,
     activeProfiles: turnCtx.activeProfiles,
     combinedHistory: turnCtx.combinedHistory,
-    finalUserMessageContent: turnCtx.userMessageContent,
+    finalUserMessageContent: appendVoiceStyleHintToUserContent(
+      turnCtx.userMessageContent,
+      input.voiceMode,
+    ),
     scanCorpusLower: turnCtx.scanCorpusLower,
     messageTimestamp: input.messageTimestamp,
     ...(engageArmorOnFirstAttempt ? { sanitizerMode: losslessSanitizerMode } : {}),
@@ -213,7 +386,10 @@ export async function generateAiReplyOp(
       speakerDesc: modeTurnCtx.speakerDesc,
       activeProfiles: modeTurnCtx.activeProfiles,
       combinedHistory: modeTurnCtx.combinedHistory,
-      finalUserMessageContent: modeTurnCtx.userMessageContent,
+      finalUserMessageContent: appendVoiceStyleHintToUserContent(
+        modeTurnCtx.userMessageContent,
+        input.voiceMode,
+      ),
       scanCorpusLower: modeTurnCtx.scanCorpusLower,
       messageTimestamp: input.messageTimestamp,
       sanitizerMode: mode,
@@ -270,6 +446,25 @@ export async function generateAiReplyOp(
   let primaryFailedUsage: LlmUsage | undefined;
   let fallbackStarted = false;
   let fallbackUsed = false;
+
+  const canStreamIncrementally =
+    Boolean(input.voiceMode?.enabled && input.voiceMode.onCleanTextDelta) &&
+    !engageArmorOnFirstAttempt &&
+    activeStScript === null;
+  let streamSuppressed = false;
+  let streamResetNotified = false;
+  let hasEmittedCleanDelta = false;
+  let lastEmittedCleanedSoFar = '';
+  let lastStreamExtractedCotLen = 0;
+
+  const notifyVoiceStreamResetOnce = (): void => {
+    streamSuppressed = true;
+    if (!streamResetNotified) {
+      streamResetNotified = true;
+      input.voiceMode?.onStreamReset?.();
+    }
+  };
+
   try {
     const softLandingMessages = buildRefusalSoftLandingMessages(
       messages,
@@ -413,13 +608,81 @@ export async function generateAiReplyOp(
       : undefined;
     let lastDispatchedMessages: LlmChatMessage[] = initialM2?.messages ?? messages;
 
+    const handlePrimaryStreamTextDelta = canStreamIncrementally
+      ? (_deltaText: string, accumulatedPlainText: string): void => {
+          if (streamSuppressed || input.abortSignal?.aborted) {
+            return;
+          }
+          const extracted = extractStreamableVisibleText({
+            accumulatedPlainText,
+            renderedPrefill: compiled.renderedPrefill,
+            keepPrefillInReply: Boolean(resolved.preset.assistantPrefill.keepInReply),
+            cotStrip: resolved.preset.cotStrip,
+            personaName: resolved.card.personaName,
+            effectiveRegexRules,
+          });
+          if (!extracted.ready) {
+            return;
+          }
+          if (hasEmittedCleanDelta && extracted.extractedCotLen > lastStreamExtractedCotLen) {
+            notifyVoiceStreamResetOnce();
+            return;
+          }
+          lastStreamExtractedCotLen = extracted.extractedCotLen;
+
+          const { cleanedSoFar } = extracted;
+          if (!cleanedSoFar) {
+            return;
+          }
+          if (
+            isLikelyLeadingRefusalPrefix(cleanedSoFar) ||
+            isSafetyRefusalReply(cleanedSoFar)
+          ) {
+            notifyVoiceStreamResetOnce();
+            return;
+          }
+          if (!hasEmittedCleanDelta && isPotentiallyIncompleteRefusalPrefix(cleanedSoFar)) {
+            return;
+          }
+          if (cleanedSoFar === lastEmittedCleanedSoFar) {
+            return;
+          }
+
+          hasEmittedCleanDelta = true;
+          lastEmittedCleanedSoFar = cleanedSoFar;
+          input.voiceMode?.onCleanTextDelta?.(cleanedSoFar);
+        }
+      : undefined;
+
+    const handlePrimaryStreamReset = canStreamIncrementally
+      ? (): void => {
+          notifyVoiceStreamResetOnce();
+        }
+      : undefined;
+
     const baseRequest = {
       messages,
       refusalRetryMessages: softLandingMessages,
       ...bundle.sampling,
-      validateContent: (raw: string) => extractCleanedCompletion(raw).isNonEmpty,
-      isRefusalContent: (raw: string) =>
-        isSafetyRefusalReply(extractCleanedCompletion(raw).cleanedText),
+      ...(input.abortSignal ? { signal: input.abortSignal } : {}),
+      validateContent: (raw: string) => {
+        const valid = extractCleanedCompletion(raw).isNonEmpty;
+        if (!valid && canStreamIncrementally) {
+          streamSuppressed = true;
+        }
+        return valid;
+      },
+      isRefusalContent: (raw: string) => {
+        const refused = isSafetyRefusalReply(extractCleanedCompletion(raw).cleanedText);
+        if (refused && canStreamIncrementally) {
+          if (hasEmittedCleanDelta) {
+            notifyVoiceStreamResetOnce();
+          } else {
+            streamSuppressed = true;
+          }
+        }
+        return refused;
+      },
     };
 
     let response: LlmChatResponse;
@@ -428,9 +691,14 @@ export async function generateAiReplyOp(
       response = await deps.llmClient.chat({
         ...baseRequest,
         ...(initialM2 ?? {}),
+        ...(handlePrimaryStreamTextDelta
+          ? { onStreamTextDelta: handlePrimaryStreamTextDelta }
+          : {}),
+        ...(handlePrimaryStreamReset ? { onStreamReset: handlePrimaryStreamReset } : {}),
         ...(effectiveArmorMode !== 'off'
           ? {
               buildRefusalRetryOverride: async (refusalRetryIndex: number) => {
+                streamSuppressed = true;
                 // On paid/Vertex routes without synthetic input tool support:
                 // - In `always` mode, Attempt 1 already tried output-tool-only M2 -> soft-land on retry.
                 // - In `auto_on_refusal`, Retry 1 tries output-tool-only M2, Retry 2 soft-lands cleanly.
@@ -455,6 +723,7 @@ export async function generateAiReplyOp(
                 return retryM2;
               },
               buildThoughtSignatureFallbackOverride: async () => {
+                streamSuppressed = true;
                 primarySyntheticInputBlocked = true;
                 primaryStScriptDisabled = true;
                 const losslessMsgs = await getLosslessBaseMessages();
@@ -476,9 +745,16 @@ export async function generateAiReplyOp(
       if (
         !fallbackModel ||
         primaryCode === 'not_configured' ||
-        primaryCode === 'context_too_long'
+        primaryCode === 'context_too_long' ||
+        primaryCode === 'aborted' ||
+        input.abortSignal?.aborted
       ) {
         throw primaryErr;
+      }
+      if (hasEmittedCleanDelta) {
+        notifyVoiceStreamResetOnce();
+      } else {
+        streamSuppressed = true;
       }
       console.info(
         `[ai:fallback] from=${effectiveModel} to=${fallbackModel} reason=${primaryCode} primaryAttempts=${primaryAttempts} guild=${input.guildId} channel=${input.channelId}`,
@@ -555,6 +831,15 @@ export async function generateAiReplyOp(
         attempts: primaryAttempts + fallbackResponse.attempts,
         ...(mergedUsage ? { usage: mergedUsage } : {}),
       };
+    }
+    if (input.abortSignal?.aborted) {
+      throw new LlmError({
+        code: 'aborted',
+        attempts: response.attempts,
+        ...(response.usage ? { usage: response.usage } : {}),
+        message: 'LLM request aborted by caller signal',
+        userMessage: 'AI 回复已被中止。',
+      });
     }
     const latencyMs = Math.max(0, Date.now() - startedAt);
 
@@ -715,6 +1000,7 @@ export async function generateAiReplyOp(
     return {
       ok: true,
       replyText: finalReplyText,
+      spokenReplySourceText: baseReplyText,
       chunks,
       allowedMentionUserIds: resolvedMentions.allowedMentionUserIds,
       storedMemoryCount,
@@ -725,8 +1011,16 @@ export async function generateAiReplyOp(
       usage: replyUsage,
     };
   } catch (err) {
+    if (hasEmittedCleanDelta && !streamResetNotified) {
+      notifyVoiceStreamResetOnce();
+    }
     const latencyMs = Math.max(0, Date.now() - startedAt);
-    const errorCode: LlmErrorCode = err instanceof LlmError ? err.code : 'unknown';
+    const errorCode: LlmErrorCode =
+      err instanceof LlmError
+        ? err.code
+        : input.abortSignal?.aborted
+          ? 'aborted'
+          : 'unknown';
     const errAttempts = err instanceof LlmError ? err.attempts : 1;
     const errUsage = err instanceof LlmError ? err.usage : undefined;
     const failedUsage = fallbackStarted ? mergeLlmUsage(primaryFailedUsage, errUsage) : errUsage;
@@ -747,25 +1041,27 @@ export async function generateAiReplyOp(
           aiCfg.inputPricePer1MUsd,
           aiCfg.outputPricePer1MUsd,
         );
-    try {
-      deps.aiMemoryRepo.recordUsageLog({
-        guildId: input.guildId,
-        channelId: input.channelId,
-        userId: input.userId,
-        model: failedModel,
-        status: 'error',
-        errorCode,
-        attempts,
-        promptTokens: failedPromptTokens,
-        completionTokens: failedCompletionTokens,
-        totalTokens: failedTotalTokens,
-        usageEstimated: false,
-        estimatedCostUsd: failedCostUsd,
-        latencyMs,
-        createdAt: Date.now(),
-      });
-    } catch {
-      // Best-effort usage persistence
+    if (errorCode !== 'aborted') {
+      try {
+        deps.aiMemoryRepo.recordUsageLog({
+          guildId: input.guildId,
+          channelId: input.channelId,
+          userId: input.userId,
+          model: failedModel,
+          status: 'error',
+          errorCode,
+          attempts,
+          promptTokens: failedPromptTokens,
+          completionTokens: failedCompletionTokens,
+          totalTokens: failedTotalTokens,
+          usageEstimated: false,
+          estimatedCostUsd: failedCostUsd,
+          latencyMs,
+          createdAt: Date.now(),
+        });
+      } catch {
+        // Best-effort usage persistence
+      }
     }
 
     if (err instanceof LlmError) {
@@ -774,6 +1070,14 @@ export async function generateAiReplyOp(
         errorCode: err.code,
         errorMessage: err.userMessage,
         errorDetail: err.message,
+      };
+    }
+    if (errorCode === 'aborted') {
+      return {
+        ok: false,
+        errorCode: 'aborted',
+        errorMessage: 'AI 回复已被中止。',
+        errorDetail: err instanceof Error ? err.message : String(err),
       };
     }
     return {
