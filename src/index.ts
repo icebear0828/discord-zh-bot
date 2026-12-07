@@ -41,13 +41,16 @@ import { DefaultImagePromptProcessor } from './services/imagePromptProcessor.js'
 import { ImageService } from './services/imageService.js';
 import { CreditLoanService } from './services/creditLoanService.js';
 import { RpgService } from './services/rpgService.js';
+import { MusicService } from './services/music/musicService.js';
 import type { AppContext } from './core/context.js';
+import { sendToChannel } from './interactions/menuHelpers.js';
 import { registerReadyEvent } from './events/ready.js';
 import { registerMessageCreateEvent } from './events/messageCreate.js';
 import { registerGuildMemberAddEvent } from './events/guildMemberAdd.js';
 import { registerGuildMemberRemoveEvent } from './events/guildMemberRemove.js';
 import { registerInviteEvents } from './events/inviteEvents.js';
 import { registerInteractionCreateEvent } from './events/interactionCreate.js';
+import { registerVoiceStateUpdateEvent } from './events/voiceStateUpdate.js';
 
 function main(): void {
   console.log(`[boot] ${formatBuildBadge()}`);
@@ -116,6 +119,26 @@ function main(): void {
     guildConfigRepo,
     socialPetRepo,
     creditLoanService,
+  });
+
+  const client = new Client({
+    intents: [
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMembers,
+      GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.MessageContent,
+      GatewayIntentBits.GuildVoiceStates,
+      GatewayIntentBits.GuildInvites,
+    ],
+  });
+
+  const musicService = MusicService.createDefault({
+    biliCookie: env.music?.biliCookie,
+    ffmpegPath: env.music?.ffmpegPath,
+    onTrackNotice: (_guildId, textChannelId, notice) => {
+      if (!textChannelId) return;
+      void sendToChannel(client, textChannelId, { content: notice });
+    },
   });
 
   const ctx: AppContext = {
@@ -207,19 +230,9 @@ function main(): void {
       image: imageService,
       creditLoan: creditLoanService,
       rpg: rpgService,
+      music: musicService,
     },
   };
-
-  const client = new Client({
-    intents: [
-      GatewayIntentBits.Guilds,
-      GatewayIntentBits.GuildMembers,
-      GatewayIntentBits.GuildMessages,
-      GatewayIntentBits.MessageContent,
-      GatewayIntentBits.GuildVoiceStates,
-      GatewayIntentBits.GuildInvites,
-    ],
-  });
 
   const schedulers = registerReadyEvent(client, ctx);
   registerMessageCreateEvent(client, ctx);
@@ -227,6 +240,7 @@ function main(): void {
   registerGuildMemberRemoveEvent(client, ctx);
   registerInviteEvents(client, ctx);
   registerInteractionCreateEvent(client, ctx);
+  registerVoiceStateUpdateEvent(client, ctx);
 
   client.on('error', (err) => {
     console.error('[discord:client_error]', err);
@@ -244,6 +258,7 @@ function main(): void {
     shuttingDown = true;
     console.log(`[bot] 收到 ${signal}，正在安全关闭...`);
     schedulers.stop();
+    musicService.dispose();
     void client.destroy();
     void Promise.allSettled([chatArchiveWriter.flush(), aiService.dispose()]).finally(() => {
       db.close();

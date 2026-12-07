@@ -70,7 +70,7 @@ done
 echo "🔧 [ship] Pulling ${LOCAL_SHORT}, building dist + build-info.json, and restarting ${DEPLOY_SERVICE} (plus any enabled companion services)..."
 ssh "$DEPLOY_SSH_HOST" "
   set -euo pipefail
-  su - ${DEPLOY_REMOTE_USER} -c 'cd ${DEPLOY_REMOTE_DIR} && git fetch origin main && git checkout main && git reset --hard ${LOCAL_SHA} && pnpm run build'
+  su - ${DEPLOY_REMOTE_USER} -c 'cd ${DEPLOY_REMOTE_DIR} && git fetch origin main && git checkout main && git reset --hard ${LOCAL_SHA} && pnpm install --frozen-lockfile && pnpm run build'
   systemctl restart ${DEPLOY_SERVICE}
   for extra_svc in \$(systemctl list-unit-files 'zh-discord-bot-*.service' --state=enabled --no-legend --no-pager | awk '{print \$1}'); do
     echo \"   ↻ restarting companion service: \${extra_svc}\"

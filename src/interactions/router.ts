@@ -30,6 +30,7 @@ import {
 } from './rpgHandler.js';
 import { handleImageButton, handleImageStringSelect } from './image/imageUserButtonsAndSelects.js';
 import { handleImageModal } from './image/imageUserModalSubmits.js';
+import { handleMusicButton, handleMusicStringSelect } from './musicHandler.js';
 
 import { extractDiscordErrorCode } from './menuHelpers.js';
 
@@ -244,6 +245,8 @@ export async function routeInteraction(
         await handleRpgButton(interaction, ctx);
       } else if (prefix === 'img') {
         await handleImageButton(interaction, ctx);
+      } else if (prefix === 'music') {
+        await handleMusicButton(interaction, ctx);
       }
     } else if (interaction.isStringSelectMenu()) {
       const prefix = interaction.customId.split(':')[0];
@@ -255,6 +258,8 @@ export async function routeInteraction(
         await handleRpgStringSelect(interaction, ctx);
       } else if (prefix === 'img') {
         await handleImageStringSelect(interaction, ctx);
+      } else if (prefix === 'music') {
+        await handleMusicStringSelect(interaction, ctx);
       }
     } else if (interaction.isUserSelectMenu()) {
       const prefix = interaction.customId.split(':')[0];

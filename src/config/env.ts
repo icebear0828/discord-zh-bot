@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import type { MusicEnvConfig } from '../services/music/types.js';
 
 export const DEFAULT_AI_CHAT_ARCHIVE_ENABLED = true;
 export const DEFAULT_AI_CHAT_ARCHIVE_DIR = './data/ai-chat-archive';
@@ -44,6 +45,7 @@ interface AppEnv {
   aiChatArchive: AiChatArchiveEnvConfig;
   llm?: LlmEnvConfig;
   image?: ImageEnvConfig;
+  music?: MusicEnvConfig;
 }
 
 function parseIntInBounds(
@@ -156,6 +158,16 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
       }
     : undefined;
 
+  const biliCookie = source.BILI_COOKIE?.trim();
+  const ffmpegPath = source.FFMPEG_PATH?.trim();
+  const music: MusicEnvConfig | undefined =
+    biliCookie || ffmpegPath
+      ? {
+          ...(biliCookie ? { biliCookie } : {}),
+          ...(ffmpegPath ? { ffmpegPath } : {}),
+        }
+      : undefined;
+
   return {
     discordToken,
     discordClientId,
@@ -165,6 +177,7 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
     aiChatArchive,
     ...(llm ? { llm } : {}),
     ...(image ? { image } : {}),
+    ...(music ? { music } : {}),
   };
 }
 

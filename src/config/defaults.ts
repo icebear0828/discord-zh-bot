@@ -41,6 +41,7 @@ export interface ModuleToggles {
   imageGen: boolean;
   creditLoan: boolean;
   rpg: boolean;
+  music: boolean;
 }
 
 export type ModuleKey = keyof ModuleToggles;
@@ -59,6 +60,7 @@ export const MODULE_META: ReadonlyArray<{ key: ModuleKey; label: string; emoji: 
   { key: 'imageGen', label: 'AI 绘图', emoji: '🎨' },
   { key: 'creditLoan', label: '征信与借贷', emoji: '🏦' },
   { key: 'rpg', label: '奇幻RPG地牢', emoji: '⚔️' },
+  { key: 'music', label: '语音点歌', emoji: '🎵' },
 ];
 
 export const MODULE_LABEL_MAP: Readonly<Record<ModuleKey, string>> = Object.fromEntries(
@@ -376,6 +378,7 @@ export const DEFAULT_MODULES: ModuleToggles = {
   imageGen: true,
   creditLoan: true,
   rpg: true,
+  music: true,
 };
 
 export const DEFAULT_LEVELING_CONFIG: LevelingConfig = {

@@ -18,6 +18,7 @@ import {
 } from '../services/aiService.js';
 import type { AppContext } from '../core/context.js';
 import { buildWorldBossCard, buildWorldChestCard } from '../ui/worldEventMenuBuilder.js';
+import { handleChatMusicMessage } from './chatMusicHandler.js';
 import { sendLevelUpNotice, syncLevelRewardRoles } from './timers/levelUpNotifier.js';
 
 const AI_USER_COOLDOWN_MS = 5_000;
@@ -668,7 +669,18 @@ export async function handleMessageCreate(
     console.error('[worldEvent] 自动触发世界事件失败:', err);
   }
 
-  // 3. AI chat (isolated)
+  // 3. Mention-triggered music playback (isolated; skips AI chat when matched)
+  let handledByMusic = false;
+  try {
+    handledByMusic = await handleChatMusicMessage(client, message, ctx);
+  } catch (err) {
+    console.error('[music] 处理聊天点歌失败:', err);
+  }
+  if (handledByMusic) {
+    return;
+  }
+
+  // 4. AI chat (isolated)
   try {
     await handleAiMessage(client, message, ctx);
   } catch (err) {

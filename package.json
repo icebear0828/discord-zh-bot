@@ -16,6 +16,7 @@
     "e2e:image": "tsx scripts/e2e/e2e-image.ts",
     "e2e:img2img": "tsx scripts/e2e/e2e-img2img.ts",
     "e2e:selfie": "tsx scripts/e2e/e2e-selfie.ts",
+    "e2e:music": "tsx scripts/e2e/e2e-music.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
@@ -28,6 +29,8 @@
     ]
   },
   "dependencies": {
+    "@discordjs/voice": "^0.19.2",
+    "@noble/ciphers": "^2.4.0",
     "better-sqlite3": "^11.10.0",
     "discord.js": "^14.19.3",
     "dotenv": "^16.5.0"

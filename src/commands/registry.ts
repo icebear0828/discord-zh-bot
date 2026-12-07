@@ -18,6 +18,7 @@ import { invitesCommand } from './invites/invites.js';
 import { aiCommand } from './ai/ai.js';
 import { drawCommand } from './ai/draw.js';
 import { img2imgCommand } from './ai/img2img.js';
+import { musicCommand } from './music/music.js';
 
 export const commands: readonly CommandDefinition[] = [
   helpCommand,
@@ -39,6 +40,7 @@ export const commands: readonly CommandDefinition[] = [
   aiCommand,
   drawCommand,
   img2imgCommand,
+  musicCommand,
 ];
 
 export const commandMap: ReadonlyMap<string, CommandDefinition> = new Map(

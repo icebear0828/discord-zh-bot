@@ -34,6 +34,7 @@ import type { AiService } from '../services/aiService.js';
 import type { ImageService } from '../services/imageService.js';
 import type { CreditLoanService } from '../services/creditLoanService.js';
 import type { RpgService } from '../services/rpgService.js';
+import type { MusicService } from '../services/music/musicService.js';
 
 /**
  * Shared application dependency container passed across commands, events, and interaction handlers.
@@ -78,6 +79,7 @@ export interface AppContext {
     image?: ImageService;
     creditLoan: CreditLoanService;
     rpg: RpgService;
+    music?: MusicService;
   };
 }
 

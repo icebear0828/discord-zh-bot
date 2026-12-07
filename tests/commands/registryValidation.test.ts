@@ -28,8 +28,8 @@ function validateNode(node: JsonOptionLike, path: string): void {
 }
 
 describe('command registry localization & Discord constraints', () => {
-  it('registers 19 unique commands with valid names, zh-CN localizations, and descriptions', () => {
-    expect(commands).toHaveLength(19);
+  it('registers 20 unique commands with valid names, zh-CN localizations, and descriptions', () => {
+    expect(commands).toHaveLength(20);
 
     const names = new Set<string>();
     const zhNames = new Set<string>();
@@ -68,6 +68,8 @@ describe('command registry localization & Discord constraints', () => {
     expect(zhNames.has('打劫')).toBe(true);
     expect(names.has('inventory')).toBe(true);
     expect(zhNames.has('背包')).toBe(true);
+    expect(names.has('music')).toBe(true);
+    expect(zhNames.has('点歌')).toBe(true);
 
     // Retired menu-mirror & removed-module commands must not be registered
     for (const retired of [

@@ -190,5 +190,17 @@ describe('loadEnv multi-instance ENV_FILE support', () => {
       timeoutMs: 300_000,
       maxRetries: 8,
     });
+
+    expect(env.music).toBeUndefined();
+    const withMusic = parseEnv({
+      DISCORD_TOKEN: 'tok-123',
+      DISCORD_CLIENT_ID: 'app-456',
+      BILI_COOKIE: 'SESSDATA=abc123',
+      FFMPEG_PATH: '/usr/bin/ffmpeg',
+    });
+    expect(withMusic.music).toEqual({
+      biliCookie: 'SESSDATA=abc123',
+      ffmpegPath: '/usr/bin/ffmpeg',
+    });
   });
 });
