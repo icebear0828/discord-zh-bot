@@ -63,23 +63,31 @@ else
     fi
   fi
 
-  TMP_ARCHIVE="$(mktemp "${TMPDIR:-/tmp}/${MODEL_NAME}.XXXXXX.tar.bz2")"
-  trap 'rm -f "${TMP_ARCHIVE}"' EXIT
+  STAGING_DIR="${MODEL_ROOT}/.staging-$$"
+  rm -rf "${STAGING_DIR}"
+  mkdir -p "${STAGING_DIR}"
+  trap 'rm -rf "${STAGING_DIR}"' EXIT
 
-  curl -fL --retry 3 --retry-delay 2 -o "${TMP_ARCHIVE}" "${MODEL_URL}"
-  tar -xjf "${TMP_ARCHIVE}" -C "${MODEL_ROOT}"
-  rm -f "${TMP_ARCHIVE}"
+  # Stream directly through tar while excluding the ~895 MB fp32 model.onnx (~228 MB peak disk)
+  curl -fL --retry 3 --retry-delay 2 "${MODEL_URL}" \
+    | tar --exclude='*/model.onnx' -xjf - -C "${STAGING_DIR}"
 
-  # Prune unquantized fp32 model (~895 MB) to keep disk footprint at ~228 MB
-  if [[ -f "${MODEL_DIR}/model.onnx" ]]; then
-    rm -f "${MODEL_DIR}/model.onnx"
+  STAGED_MODEL_DIR="${STAGING_DIR}/${MODEL_NAME}"
+  # Belt-and-suspenders guard in case archive layout ever changes
+  if [[ -f "${STAGED_MODEL_DIR}/model.onnx" ]]; then
+    rm -f "${STAGED_MODEL_DIR}/model.onnx"
     echo "[setup-stt] Removed unquantized model.onnx (keeping model.int8.onnx)"
   fi
 
-  if [[ ! -f "${MODEL_DIR}/model.int8.onnx" || ! -f "${MODEL_DIR}/tokens.txt" ]]; then
-    echo "[setup-stt] ERROR: model.int8.onnx or tokens.txt missing in ${MODEL_DIR}" >&2
+  if [[ ! -f "${STAGED_MODEL_DIR}/model.int8.onnx" || ! -f "${STAGED_MODEL_DIR}/tokens.txt" ]]; then
+    echo "[setup-stt] ERROR: model.int8.onnx or tokens.txt missing in ${STAGED_MODEL_DIR}" >&2
     exit 1
   fi
+
+  rm -rf "${MODEL_DIR}"
+  mv "${STAGED_MODEL_DIR}" "${MODEL_DIR}"
+  rm -rf "${STAGING_DIR}"
+  trap - EXIT
   echo "[setup-stt] Model ready: ${MODEL_DIR}"
 fi
 

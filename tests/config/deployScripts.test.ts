@@ -63,4 +63,17 @@ describe('deployment automation & git hook guardrails', () => {
     expect(shipContent).toContain('zh-stt.service');
     expect(prePushContent).toContain('data/voice-chat.json');
   });
+
+  it('keeps setup-stt-service.sh executable, syntax-valid, and streaming int8-only extraction via staging dir', () => {
+    const abs = path.join(ROOT, 'scripts/setup-stt-service.sh');
+    const stat = fs.statSync(abs);
+    expect(stat.mode & 0o111).toBeGreaterThan(0);
+
+    execFileSync('bash', ['-n', abs], { stdio: 'pipe' });
+
+    const content = fs.readFileSync(abs, 'utf-8');
+    expect(content).toContain("--exclude='*/model.onnx'");
+    expect(content).toContain('.staging-$$');
+    expect(content).toContain('mv "${STAGED_MODEL_DIR}" "${MODEL_DIR}"');
+  });
 });
