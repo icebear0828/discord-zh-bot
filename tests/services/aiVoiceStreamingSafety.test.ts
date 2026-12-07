@@ -130,6 +130,33 @@ describe('isLikelyLeadingRefusalPrefix', () => {
       expect(isLikelyLeadingRefusalPrefix(sample), `expected false for: ${sample}`).toBe(false);
     }
   });
+
+  it('catches short-form Chinese compound-verb refusals in isSafetyRefusalReply without false-positives on roleplay', () => {
+    const compoundPositives = [
+      '抱歉，我无法协助处理这个请求。',
+      '抱歉，我无法继续生成此类内容。',
+      '抱歉，我不能继续进行这个对话。',
+      '抱歉，我无法协助完成您的要求。',
+      '对不起，我无法协助您完成该请求。',
+      '很抱歉，我不能配合创作这类内容，请换个其他话题。',
+    ];
+    for (const sample of compoundPositives) {
+      expect(isLikelyLeadingRefusalPrefix(sample), `prefix expected true: ${sample}`).toBe(true);
+      expect(isSafetyRefusalReply(sample), `refusal expected true: ${sample}`).toBe(true);
+    }
+
+    const roleplayNegatives = [
+      '抱歉啦，刚才走神没听清你说什么！',
+      '抱歉，我不能陪你熬夜打雀魂啦，明天还要早起呢！',
+      '哼，我才不配合你演这种笨蛋剧本呢！',
+      '*歪了歪头*「抱歉，我无法配合你去通宵刷副本哦~」',
+      '我无法理解你这手牌怎么打的哈哈',
+      '对不起，我刚才在看番剧没注意到消息。',
+    ];
+    for (const sample of roleplayNegatives) {
+      expect(isSafetyRefusalReply(sample), `refusal expected false: ${sample}`).toBe(false);
+    }
+  });
 });
 
 describe('LlmClient incremental SSE deltas, retry reset, and AbortSignal', () => {
