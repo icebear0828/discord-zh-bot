@@ -2,6 +2,7 @@ import type { ButtonInteraction } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createDefaultGuildConfig,
+  DEFAULT_AI_CONFIG,
   DEFAULT_CREDIT_LOAN_CONFIG,
   DEFAULT_GAMES_CONFIG,
   DEFAULT_LEVELING_CONFIG,
@@ -9,6 +10,7 @@ import {
 } from '../../src/config/defaults.js';
 import type { AppContext } from '../../src/core/context.js';
 import type { RpgTrial } from '../../src/db/repositories/rpgRepo.js';
+import { buildAiParamsModal } from '../../src/interactions/aiMenu/aiModals.js';
 import {
   buildCreditLoanConfigModal,
   buildEditCardModal,
@@ -157,6 +159,25 @@ describe('modal builders & truncateText(45) guard', () => {
     expect(buildAdminBountyModal(DEFAULT_GAMES_CONFIG).toJSON().components).toHaveLength(2);
     expect(isValidPropKey('trap')).toBe(true);
     expect(isValidPropKey('unknown_prop')).toBe(false);
+  });
+
+  it('uses paid/gemini-4-carbon as the example placeholder in buildAiParamsModal when defaultModel is empty', () => {
+    const fallbackModal = buildAiParamsModal(DEFAULT_AI_CONFIG, '').toJSON();
+    expect(fallbackModal.custom_id).toBe('menu:modal_sub:admin_ai_params');
+    expect(fallbackModal.title.length).toBeLessThanOrEqual(45);
+    const firstRow = fallbackModal.components[0];
+    const modelInput = firstRow && 'components' in firstRow ? firstRow.components[0] : undefined;
+    expect(modelInput && 'placeholder' in modelInput ? modelInput.placeholder : '').toContain(
+      'paid/gemini-4-carbon',
+    );
+
+    const configuredModal = buildAiParamsModal(DEFAULT_AI_CONFIG, 'paid/gemini-4-carbon').toJSON();
+    const configuredRow = configuredModal.components[0];
+    const configuredInput =
+      configuredRow && 'components' in configuredRow ? configuredRow.components[0] : undefined;
+    expect(
+      configuredInput && 'placeholder' in configuredInput ? configuredInput.placeholder : '',
+    ).toContain('默认: paid/gemini-4-carbon');
   });
 });
 

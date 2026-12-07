@@ -71,7 +71,7 @@ export function buildAiParamsModal(
     .setPlaceholder(
       defaultModel
         ? `默认: ${truncateText(defaultModel, 40)} | 兜底: ${truncateText(fallbackValue || '无', 30)}`
-        : '例如：paid/gemini-4-argon（可选 | 兜底模型）',
+        : '例如：paid/gemini-4-carbon（可选 | 兜底模型）',
     )
     .setRequired(false);
   const leftPrefill = ai.modelOverride?.trim() ?? '';
