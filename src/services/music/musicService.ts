@@ -72,8 +72,24 @@ export class DiscordVoiceBridge implements VoiceBridge {
       channelId: params.voiceChannelId,
       guildId: params.guildId,
       adapterCreator: params.adapterCreator,
-      selfDeaf: true,
+      selfDeaf: false,
       selfMute: false,
+      debug: true,
+    });
+
+    const redactVoiceDebug = (msg: string): string =>
+      msg
+        .replace(/"token":"[^"]*"/g, '"token":"[REDACTED]"')
+        .replace(/"secret_key":\[[^\]]*\]/g, '"secret_key":[REDACTED]');
+
+    connection.on('debug', (msg) => {
+      // Log voice handshake, DAVE MLS transitions, speaking op5, and state changes (skip noisy heartbeat ticks)
+      if (msg.includes('"op":3') || msg.includes('"op":6') || msg.includes('Heartbeat')) return;
+      console.info(`[voice:debug:${params.guildId}] ${redactVoiceDebug(msg).slice(0, 400)}`);
+    });
+
+    connection.on('error', (err) => {
+      console.error(`[voice:error:${params.guildId}]`, err);
     });
 
     try {
@@ -88,6 +104,9 @@ export class DiscordVoiceBridge implements VoiceBridge {
       behaviors: {
         noSubscriber: NoSubscriberBehavior.Pause,
       },
+    });
+    player.on('stateChange', (oldState, newState) => {
+      console.info(`[voice:player:${params.guildId}] ${oldState.status} -> ${newState.status}`);
     });
     connection.subscribe(player);
 
