@@ -78,7 +78,8 @@ async function main(): Promise<void> {
     { label: '关键词搜索 #1（周杰伦 晴天）', input: '周杰伦 晴天' },
     { label: '关键词搜索 #2（起风了）', input: '起风了 买辣椒也用券' },
     { label: '关键词搜索 #3（恋爱循环）', input: '恋爱循环' },
-    { label: '直链解析 #4（BV1ft4y1G7so）', input: 'https://www.bilibili.com/video/BV1ft4y1G7so?p=1' },
+    { label: '地区受限自动跳过 #4（Taylor swift fearless）', input: 'Taylor swift fearless' },
+    { label: '直链解析 #5（BV1ft4y1G7so）', input: 'https://www.bilibili.com/video/BV1ft4y1G7so?p=1' },
   ];
 
   console.log(

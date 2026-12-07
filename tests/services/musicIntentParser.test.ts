@@ -36,6 +36,14 @@ describe('parseChatMusicIntent', () => {
       action: 'play',
       query: 'BV1GJ411x7h7',
     });
+    expect(parseChatMusicIntent('点首Taylor swift 的fearless')).toEqual({
+      action: 'play',
+      query: 'Taylor swift fearless',
+    });
+    expect(parseChatMusicIntent('点首夜的第七章')).toEqual({
+      action: 'play',
+      query: '夜的第七章',
+    });
   });
 
   it('parses explicit playback control intents', () => {

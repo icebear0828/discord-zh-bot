@@ -290,4 +290,104 @@ describe('BiliMusicClient', () => {
     expect(navCalls).toBe(2);
     expect(searchCalls).toBe(2);
   });
+
+  it('automatically skips region-locked (-404) search hits and prefers song-length videos over multi-hour documentaries', async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/x/frontend/finger/spi')) {
+        return jsonResponse({ code: 0, data: { b_3: 'b3', b_4: 'b4' } });
+      }
+      if (url.includes('/x/web-interface/nav')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            wbi_img: {
+              img_url: 'https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png',
+              sub_url: 'https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png',
+            },
+          },
+        });
+      }
+      if (url.includes('/x/web-interface/wbi/search/type')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            result: [
+              {
+                aid: 1,
+                bvid: 'BV1LONG00001',
+                title: 'Full Concert Documentary',
+                author: 'UP1',
+                pic: '//i0.hdslb.com/1.jpg',
+                duration: '120:00',
+                play: 50000,
+              },
+              {
+                aid: 2,
+                bvid: 'BV1DEAD00002',
+                title: 'Fearless (Taylor&#x27;s Version)',
+                author: 'UP2',
+                pic: '//i0.hdslb.com/2.jpg',
+                duration: '4:01',
+                play: 100000,
+              },
+              {
+                aid: 3,
+                bvid: 'BV1GOOD00003',
+                title: 'Fearless Live',
+                author: 'UP3',
+                pic: '//i0.hdslb.com/3.jpg',
+                duration: '5:15',
+                play: 80000,
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes('/x/web-interface/view') && url.includes('BV1DEAD00002')) {
+        return jsonResponse({ code: -404, message: '啥都木有' });
+      }
+      if (url.includes('/x/web-interface/view') && url.includes('BV1GOOD00003')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            aid: 3,
+            bvid: 'BV1GOOD00003',
+            title: 'Fearless Live',
+            pic: 'https://i0.hdslb.com/3.jpg',
+            duration: 315,
+            owner: { name: 'UP3' },
+            pages: [{ cid: 3001, page: 1, part: 'P1', duration: 315 }],
+          },
+        });
+      }
+      if (url.includes('/x/player/wbi/playurl') && url.includes('BV1GOOD00003')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            timelength: 315000,
+            dash: {
+              audio: [
+                {
+                  id: 30280,
+                  bandwidth: 192000,
+                  baseUrl: 'https://cdn.example/good.m4s',
+                  backupUrl: [],
+                },
+              ],
+            },
+          },
+        });
+      }
+      return jsonResponse({ code: -404 }, 404);
+    });
+
+    const client = new BiliMusicClient({ fetchImpl: fetchMock as unknown as typeof fetch });
+    const searchHits = await client.searchVideos('Taylor swift fearless', 5);
+    expect(searchHits[1]?.title).toBe("Fearless (Taylor's Version)");
+
+    const resolved = await client.resolveInput('Taylor swift fearless');
+    expect(resolved.bvid).toBe('BV1GOOD00003');
+    expect(resolved.title).toBe('Fearless Live');
+  });
 });

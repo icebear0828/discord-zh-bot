@@ -64,6 +64,14 @@ function decodeHtmlEntities(raw: string): string {
     .replace(/<em\s+class="keyword">/gi, '')
     .replace(/<\/em>/gi, '')
     .replace(/<[^>]+>/g, '')
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d+);/g, (_m, dec: string) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
     .replace(/&amp;/g, '&')
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
@@ -519,11 +527,49 @@ export class BiliMusicClient {
       return this.fetchVideoMeta(resolved);
     }
 
-    const candidates = await this.searchVideos(parsed.keyword, 5);
+    const candidates = await this.searchVideos(parsed.keyword, 10);
     if (candidates.length === 0) {
       throw new BiliMusicError(`在 B站没有搜到「${parsed.keyword}」相关歌曲，换个关键词或直接贴 BV 号试试吧。`);
     }
-    return this.fetchVideoMeta({ bvid: candidates[0]!.bvid, page: 1 });
+
+    const wantsLongForm = /(专辑|合集|演唱会|纪录片|全集|循环|串烧|小时|album|concert|full)/i.test(
+      parsed.keyword,
+    );
+    const ranked = wantsLongForm
+      ? candidates
+      : [...candidates].sort((a, b) => {
+          const tier = (sec: number): number => {
+            if (sec >= 60 && sec <= 600) return 0; // Normal song length (1-10 min)
+            if (sec > 600 && sec <= 1200) return 1; // Extended live / medley (10-20 min)
+            if (sec > 0 && sec < 60) return 2; // Short clip
+            return 3; // Multi-hour documentary / full album / unknown
+          };
+          return tier(a.durationSec) - tier(b.durationSec);
+        });
+
+    let lastErr: unknown = null;
+    for (const candidate of ranked) {
+      try {
+        const meta = await this.fetchVideoMeta({ bvid: candidate.bvid, page: 1 });
+        // Probe audio stream availability so region-locked or empty-stream hits are skipped automatically
+        await this.resolveAudioStream(meta.bvid, meta.cid);
+        return meta;
+      } catch (err) {
+        lastErr = err;
+        // Stop immediately on rate-limit/risk errors rather than hammering Bilibili
+        if (err instanceof BiliMusicError && (err.code === -352 || err.code === -412)) {
+          throw err;
+        }
+      }
+    }
+
+    if (lastErr instanceof BiliMusicError) {
+      throw new BiliMusicError(
+        `搜到的前 ${ranked.length} 条「${parsed.keyword}」视频均因版权/地区限制无法播放，试试换个关键词（如加 Live/翻唱）或用 \`/点歌 搜索\` 手动挑选。`,
+        lastErr.code,
+      );
+    }
+    throw new BiliMusicError(`暂时无法播放「${parsed.keyword}」，请换个关键词或直接贴 BV 号再试。`);
   }
 
   async resolveAudioStream(bvid: string, cid: number): Promise<BiliAudioStream> {

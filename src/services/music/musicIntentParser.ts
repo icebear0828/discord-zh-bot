@@ -44,6 +44,10 @@ function cleanExtractedQuery(raw: string): string {
     cleaned = innerQuoted[1].trim();
   }
 
+  // Normalize conversational possessive "Taylor swift 的fearless" -> "Taylor swift fearless"
+  // while keeping titles like "夜的第七章" intact (only triggers when preceded by whitespace).
+  cleaned = cleaned.replace(/\s+的\s*/g, ' ').replace(/\s+/g, ' ').trim();
+
   return cleaned;
 }
 
