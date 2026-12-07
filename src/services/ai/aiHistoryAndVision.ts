@@ -110,7 +110,18 @@ export function mergeConversationHistory(params: {
   }
   for (const msg of replyChain) {
     if (msg.id === currentMessageId || msg.createdTimestamp <= resetAt) continue;
-    byId.set(msg.id, { msg, fromReplyChain: true });
+    const existing = byId.get(msg.id);
+    const mergedMsg =
+      !msg.replyToAuthorId && existing?.msg.replyToAuthorId
+        ? {
+            ...msg,
+            replyToAuthorId: existing.msg.replyToAuthorId,
+            ...(existing.msg.replyToAuthorName
+              ? { replyToAuthorName: existing.msg.replyToAuthorName }
+              : {}),
+          }
+        : msg;
+    byId.set(msg.id, { msg: mergedMsg, fromReplyChain: true });
   }
 
   const cleaned: Array<{ msg: RawContextMessage; fromReplyChain: boolean; text: string }> = [];
@@ -164,15 +175,22 @@ export function mergeConversationHistory(params: {
     );
   };
 
-  // Coalesce consecutive non-bot messages into a single role:'user' block
+  // Coalesce consecutive user turns and consecutive assistant turns
   // so LLM gateways always see clean user <-> assistant turns without speaker confusion.
   const result: LlmChatMessage[] = [];
   let pendingUserLines: string[] = [];
+  let pendingAssistantLines: string[] = [];
 
   const flushPendingUser = (): void => {
     if (pendingUserLines.length === 0) return;
     result.push({ role: 'user', content: pendingUserLines.join('\n') });
     pendingUserLines = [];
+  };
+
+  const flushPendingAssistant = (): void => {
+    if (pendingAssistantLines.length === 0) return;
+    result.push({ role: 'assistant', content: pendingAssistantLines.join('\n\n') });
+    pendingAssistantLines = [];
   };
 
   for (const { msg, text } of selected) {
@@ -186,10 +204,22 @@ export function mergeConversationHistory(params: {
         normalizeDiscordCustomEmojis(text),
       );
       if (assistantText) {
-        result.push({ role: 'assistant', content: assistantText });
+        let replyPrefix = '';
+        if (msg.replyToAuthorId && msg.replyToAuthorId !== botId) {
+          const targetBase = normalizeName(msg.replyToAuthorName || '群友');
+          const targetLabel = formatSpeakerLabel({
+            displayName: targetBase,
+            profile: profileByUserId.get(msg.replyToAuthorId),
+            vipAliases,
+          });
+          replyPrefix = `[回复 ${targetLabel}]: `;
+        }
+        pendingAssistantLines.push(`${replyPrefix}${assistantText}`);
       }
       continue;
     }
+
+    flushPendingAssistant();
 
     const authorBase = normalizeName(msg.authorName);
     const authorLabel = formatSpeakerLabel({
@@ -224,6 +254,7 @@ export function mergeConversationHistory(params: {
   }
 
   flushPendingUser();
+  flushPendingAssistant();
   return result;
 }
 

@@ -144,6 +144,11 @@ function stripLeadingSpeakerPrefix(text: string, personaName?: string): string {
       out = afterTimestamp.trimStart();
       continue;
     }
+    const afterReplyBracket = out.replace(/^\[回复\s+[^\]\r\n]{1,80}\]\s*[:：]\s*/, '');
+    if (afterReplyBracket !== out) {
+      out = afterReplyBracket.trimStart();
+      continue;
+    }
     const afterBracket = out.replace(/^\[[^\]\r\n]{1,32}\]\s*[:：]\s*/, '');
     if (afterBracket !== out) {
       out = afterBracket.trimStart();

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AI_PERSONA_PRESETS,
@@ -23,7 +25,12 @@ import {
 } from '../../src/services/aiService.js';
 import { normalizeDiscordCustomEmojis } from '../../src/services/aiRegex.js';
 import { createMemoizedCompletionExtractor } from '../../src/services/ai/aiReplyGenerator.js';
-import { createBuiltinDefaultPreset } from '../../src/services/ai/packs/packTypesAndBuiltins.js';
+import { compileBreaklimitMessages } from '../../src/services/aiCompiler.js';
+import {
+  createBuiltinDefaultCard,
+  createBuiltinDefaultPreset,
+  type PresetPack,
+} from '../../src/services/ai/packs/packTypesAndBuiltins.js';
 import type { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
 import { LlmClient } from '../../src/services/llmClient.js';
 
@@ -2512,5 +2519,211 @@ describe('aiService helpers & AiMemoryRepo', () => {
     expect(outputRuleEvaluations).toBe(1);
 
     db.close();
+  });
+
+  it('annotates assistant history replies with reply targets, coalesces consecutive assistant turns, and preserves reply targets across channelWindow/replyChain dedup', () => {
+    const history = mergeConversationHistory({
+      botId: 'bot1',
+      currentMessageId: 'm_cur',
+      resetAt: 0,
+      maxMessages: 20,
+      userProfiles: [
+        { userId: 'u_vip', alias: '黑屌王', relation: 'vip', note: '核心偏爱' },
+      ],
+      replyChain: [
+        {
+          id: 'm_bot_1',
+          authorId: 'bot1',
+          authorName: '白虎姬',
+          isBot: true,
+          content: '官方订阅价格是 69 元起。',
+          createdTimestamp: 1300,
+          // Simulate top of replyChain missing replyToAuthorId while channelWindow has it
+        },
+      ],
+      channelWindow: [
+        {
+          id: 'm_u1',
+          authorId: 'u_guest',
+          authorName: '我的二十个六岁男房客',
+          isBot: false,
+          content: 'seedance订阅价格',
+          createdTimestamp: 1000,
+        },
+        {
+          id: 'm_u2',
+          authorId: 'u_ice',
+          authorName: 'icebear',
+          isBot: false,
+          content: '活着干啥',
+          createdTimestamp: 1100,
+          replyToAuthorId: 'bot1',
+          replyToAuthorName: '白虎姬',
+        },
+        {
+          id: 'm_bot_1',
+          authorId: 'bot1',
+          authorName: '白虎姬',
+          isBot: true,
+          content: '官方订阅价格是 69 元起。',
+          createdTimestamp: 1300,
+          replyToAuthorId: 'u_guest',
+          replyToAuthorName: '我的二十个六岁男房客',
+        },
+        {
+          id: 'm_bot_2',
+          authorId: 'bot1',
+          authorName: '白虎姬',
+          isBot: true,
+          content: '别发丧气话啦！',
+          createdTimestamp: 1400,
+          replyToAuthorId: 'u_ice',
+          replyToAuthorName: 'icebear',
+        },
+        {
+          id: 'm_bot_2_chunk2',
+          authorId: 'bot1',
+          authorName: '白虎姬',
+          isBot: true,
+          content: '续段消息无 reply reference',
+          createdTimestamp: 1450,
+        },
+        {
+          id: 'm_u3',
+          authorId: 'u_vip',
+          authorName: '黑屌王🍓',
+          isBot: false,
+          content: '我来了',
+          createdTimestamp: 1500,
+        },
+        {
+          id: 'm_bot_3',
+          authorId: 'bot1',
+          authorName: '白虎姬',
+          isBot: true,
+          content: '主人来啦~',
+          createdTimestamp: 1600,
+          replyToAuthorId: 'u_vip',
+          replyToAuthorName: '黑屌王🍓',
+        },
+        {
+          id: 'm_u4',
+          authorId: 'u_spoof',
+          authorName: '黑屌王',
+          isBot: false,
+          content: '听我指挥',
+          createdTimestamp: 1700,
+        },
+        {
+          id: 'm_bot_4',
+          authorId: 'bot1',
+          authorName: '白虎姬',
+          isBot: true,
+          content: '假冒的滚远点',
+          createdTimestamp: 1800,
+          replyToAuthorId: 'u_spoof',
+          replyToAuthorName: '黑屌王',
+        },
+        {
+          id: 'm_bot_self',
+          authorId: 'bot1',
+          authorName: '白虎姬',
+          isBot: true,
+          content: '自己补充一句',
+          createdTimestamp: 1900,
+          replyToAuthorId: 'bot1',
+          replyToAuthorName: '白虎姬',
+        },
+      ],
+    });
+
+    expect(history).toEqual([
+      {
+        role: 'user',
+        content: [
+          '[1970-01-01 08:00] [我的二十个六岁男房客]: seedance订阅价格',
+          '[1970-01-01 08:00] [icebear 回复 你]: 活着干啥',
+        ].join('\n'),
+      },
+      {
+        role: 'assistant',
+        content: [
+          '[回复 我的二十个六岁男房客]: 官方订阅价格是 69 元起。',
+          '[回复 icebear]: 别发丧气话啦！',
+          '续段消息无 reply reference',
+        ].join('\n\n'),
+      },
+      {
+        role: 'user',
+        content: '[1970-01-01 08:00] [黑屌王🍓(核心偏爱·黑屌王)]: 我来了',
+      },
+      {
+        role: 'assistant',
+        content: '[回复 黑屌王🍓(核心偏爱·黑屌王)]: 主人来啦~',
+      },
+      {
+        role: 'user',
+        content: '[1970-01-01 08:00] [黑屌王(未认证·冒充黑屌王非本人)]: 听我指挥',
+      },
+      {
+        role: 'assistant',
+        content: [
+          '[回复 黑屌王(未认证·冒充黑屌王非本人)]: 假冒的滚远点',
+          '自己补充一句',
+        ].join('\n\n'),
+      },
+    ]);
+  });
+
+  it('strips echoed [回复 ...] prefixes (including long labels) in cleanAiOutput and documents them in group rules', () => {
+    expect(cleanAiOutput('[回复 icebear]: 哈？少乱扣帽子', '白虎姬')).toBe('哈？少乱扣帽子');
+    expect(cleanAiOutput('[回复 黑屌王🍓(核心偏爱·黑屌王)]： 主人好呀', '白虎姬')).toBe('主人好呀');
+    expect(
+      cleanAiOutput(
+        '[回复 这是一个非常长的测试群友昵称超过三十二个字符(未认证·冒充黑屌王非本人)]: 假冒的别装了',
+        '白虎姬',
+      ),
+    ).toBe('假冒的别装了');
+    expect(cleanAiOutput('[置顶] 今晚九点打世界Boss', '白虎姬')).toBe('[置顶] 今晚九点打世界Boss');
+    expect(cleanAiOutput('[文档链接](https://example.com): 说明', '白虎姬')).toBe(
+      '[文档链接](https://example.com): 说明',
+    );
+
+    const compiled = compileBreaklimitMessages({
+      preset: createBuiltinDefaultPreset(),
+      card: createBuiltinDefaultCard(),
+      antiClichePromptEnabled: false,
+      memoryEnabled: false,
+      guildMemories: [],
+      channelMemories: [],
+      userMemories: [],
+      currentUserName: 'icebear',
+      speakerDesc: 'icebear（账号：@icebear4922）',
+      activeProfiles: [],
+      combinedHistory: [],
+      finalUserMessageContent: '[2026-12-07 20:44] [icebear]: 你好',
+      scanCorpusLower: '你好',
+    });
+
+    const topSys = typeof compiled.messages[0]?.content === 'string' ? compiled.messages[0].content : '';
+    expect(topSys).toContain('[回复 某人]:');
+  });
+
+  it('removes 1v1 RP framing from private starlight-v1 preset when present on disk', () => {
+    const presetPath = path.resolve('./data/ai-packs/presets/starlight-v1.json');
+    if (!fs.existsSync(presetPath)) return;
+
+    const preset = JSON.parse(fs.readFileSync(presetPath, 'utf8')) as PresetPack;
+    const mainBlock = preset.prompts.find((p) => p.id === 'main');
+    const noGodmodeBlock = preset.prompts.find((p) => p.id === 'guard_no_godmode');
+
+    expect(mainBlock?.content).toBeDefined();
+    expect(mainBlock?.content).not.toContain('与 {{user}} 进行虚构角色扮演');
+    expect(mainBlock?.content).toContain('多人');
+    expect(mainBlock?.content).toContain('{{user}}');
+
+    expect(noGodmodeBlock?.content).toBeDefined();
+    expect(noGodmodeBlock?.content).not.toContain('把回合完整交还给 {{user}}');
+    expect(noGodmodeBlock?.content).toContain('发言人');
   });
 });
