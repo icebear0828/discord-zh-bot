@@ -28,6 +28,6 @@ Local edits do **NOT** affect the live Discord bot until shipped and verified on
    ```bash
    pnpm run ship
    ```
-   `pnpm run ship` runs `typecheck + lint + test + build`, pushes `main` to GitHub, syncs gitignored `data/ai-packs/{oc-presets.json,input-sanitizer.json}`, builds `dist/build-info.json` on the server, restarts `zh-discord-bot.service`, and verifies `REMOTE_SHA === LOCAL_SHA` + `STATUS=active` + `REMOTE_OC_HASH`.
+   `pnpm run ship` runs `typecheck + lint + test + build`, pushes `main` to GitHub, syncs gitignored `data/ai-packs/{oc-presets.json,input-sanitizer.json}`, installs frozen dependencies and builds `dist/build-info.json` on the server, restarts `zh-discord-bot.service` (and enabled companion services), and verifies `REMOTE_SHA === LOCAL_SHA` + `STATUS=active` + `REMOTE_OC_HASH`.
 3. Pushing directly via `git push origin main` also triggers `.githooks/pre-push` -> `scripts/auto-deploy-after-push.sh` (logs in `.git/auto-deploy.log`).
 4. In Discord, `/菜单 → ⚙️ 管理后台总览` and `📊 运行监控与日志` display the live `Commit` SHA and `OC包` hash for instant verification.

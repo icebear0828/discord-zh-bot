@@ -1,6 +1,6 @@
 # 原生中文 Discord 多功能社群 Bot — 技术架构与运维文档
 
-> 本文档面向项目维护者与二次开发者，基于当前代码库真实实现编写，涵盖分层架构、模块化子目录布局、全部 **19 个斜杠指令**、**13 个模块开关 (`ModuleKey`)**、**17 个 Repository**、**17 个领域 Service**、**42 张活跃 SQLite 数据表**、交互前缀路由、后台调度器、E2E 校验脚本（`scripts/e2e/`）以及 systemd + `pnpm run ship` 生产发布流程。
+> 本文档面向项目维护者与二次开发者，基于当前代码库真实实现编写，涵盖分层架构、模块化子目录布局、全部 **20 个斜杠指令**、**14 个模块开关 (`ModuleKey`)**、**17 个 Repository**、**18 个领域 Service**、**42 张活跃 SQLite 数据表**、交互前缀路由、后台调度器、E2E 校验脚本（`scripts/e2e/`）以及 systemd + `pnpm run ship` 生产发布流程。
 
 ---
 
@@ -11,7 +11,7 @@
 | 运行时 | Node.js（ES2022 / `NodeNext` ESM） | 源码与脚本相对 `import` 统一使用 `.js` 扩展名 |
 | 语言与编译 | TypeScript `^5.8.3` | `strict: true`、`noUncheckedIndexedAccess: true`、`noImplicitOverride: true`；`dist/` 仅编译 `src/` |
 | 代码规范 | ESLint `^9.26.0` + `typescript-eslint` | `eslint src tests scripts`；`@typescript-eslint/no-explicit-any: "error"`，**严格零 `any`** |
-| Discord SDK | `discord.js` `^14.19.3` | Slash Commands、Embed、ActionRow、Button、String/User/Role/Channel Select、Modal |
+| Discord SDK | `discord.js` `^14.19.3` + `@discordjs/voice` `^0.19.2` | Slash Commands、Embed、Button/Select/Modal，及语音 DAVE E2EE（`@snazzah/davey` + `@noble/ciphers` + 系统 `ffmpeg` OggOpus） |
 | 数据库 | `better-sqlite3` `^11.10.0` | 单进程嵌入式 SQLite（生产文件库启用 `WAL` 与 `foreign_keys = ON`，`user_version = 2`） |
 | 测试与脚本 | `vitest` `^3.1.3` + `tsx` | 单测使用 `:memory:` / 临时目录隔离；E2E 校验脚本统一位于 `scripts/e2e/` |
 | 环境配置 | `dotenv` `^16.5.0` | `src/config/env.ts` 支持 `ENV_FILE` 多实例覆盖与集中参数校验 |
@@ -37,10 +37,10 @@ flowchart LR
 
 ### 核心目录职责
 
-- **`src/core/`**：`context.ts` 定义全局共享容器 `AppContext`（承载 `db`、`timezone`、17 个 `repos`、17 个 `services`）与 `CommandDefinition`。
+- **`src/core/`**：`context.ts` 定义全局共享容器 `AppContext`（承载 `db`、`timezone`、17 个 `repos`、18 个 `services`）与 `CommandDefinition`。
 - **`src/config/`**：
-  - `env.ts`：`parseEnv()` / `loadEnv()` 解析 Discord、数据库、时区、LLM 网关、独立生图网关与对话归档参数，支持 `ENV_FILE` 伴生多实例隔离。
-  - `defaults.ts`：定义全部 **13 个 `ModuleKey`**（`ModuleToggles`）与各业务域默认配置。
+  - `env.ts`：`parseEnv()` / `loadEnv()` 解析 Discord、数据库、时区、LLM 网关、独立生图网关、语音点歌（`BILI_COOKIE` / `FFMPEG_PATH`）与对话归档参数，支持 `ENV_FILE` 伴生多实例隔离。
+  - `defaults.ts`：定义全部 **14 个 `ModuleKey`**（`ModuleToggles`）与各业务域默认配置。
   - `economyConstants.ts`：经济上限、抢劫倍率、赌注上限、冷却与保留时长常量。
   - `buildInfo.ts`：读取构建期由 `scripts/write-build-info.mjs` 生成的 `dist/build-info.json` 展示线上版本标识。
 - **`src/db/`**：
@@ -48,7 +48,7 @@ flowchart LR
   - `schema.ts` & `migrations.ts`：声明核心表、调用全部领域 Schema 初始化器，并基于 `PRAGMA user_version`（当前 `LATEST_SCHEMA_VERSION = 2`）执行幂等列补齐、约束升级与历史数据兼容迁移。
   - `repositories/`：**17 个 Repository**，复杂域按子目录拆分：`creditLoan/`、`duel/`、`rpg/`。
 - **`src/services/`**：
-  - **17 个领域服务实例**（外加纯函数/规则/客户端/包管理支撑模块），大型服务按业务域拆分至子目录：`ai/`（含 `ai/packs/`、`ai/selfie/`）、`image/`（含 `image/prompt/`）、`rpg/`（含 `rpg/combat/`）、`economy/`、`shop/`、`creditLoan/`、`chaos/`、`multiplayer/`、`socialPet/`、`worldEvent/`。
+  - **18 个领域服务实例**（外加纯函数/规则/客户端/包管理支撑模块），大型服务按业务域拆分至子目录：`ai/`（含 `ai/packs/`、`ai/selfie/`）、`image/`（含 `image/prompt/`）、`music/`（B站 WBI/DASH 直连客户端、自然语言意图解析、FFmpeg 384K OggOpus 管道与 `MusicService`）、`rpg/`（含 `rpg/combat/`）、`economy/`、`shop/`、`creditLoan/`、`chaos/`、`multiplayer/`、`socialPet/`、`worldEvent/`。
   - 读多写少的跨模块榜单查询独立为 `LeaderboardQueryService`（与 `LevelingService` 解耦）；称号授予/佩戴/卸下统一收口至 `TitleService`。
   - 涉及资金与跨表状态流转的操作统一在 `db.transaction(...)()` 内原子执行。
 - **`src/interactions/`**：
@@ -56,17 +56,17 @@ flowchart LR
   - `menuHelpers.ts`：统一 Actor 解析、管理员/超管鉴权、参数解析、Modal 回写与公开广播工具。
   - 模块化处理器子目录：`menu/`（含 `menu/handlers/` 与 `menu/subRouter.ts`）、`sharedActions/`、`configMenu/`、`gamesMenu/`、`aiMenu/`、`image/`、`rpg/`，及各领域 `*Handler.ts`（`router.ts` 与 `menuHandler.ts` 直接分发至具体子模块，无外层空转发 Barrel）。
 - **`src/ui/`**：`embeds.ts`、`localization.ts`、`menuShared.ts`、`soloFormatters.ts` 与各业务视图构建器，大型视图拆分于 `ui/menu/`、`ui/adminConfig/` 与 `ui/rpg/`。
-- **`src/commands/`**：`registry.ts` 汇总全部 **19 个斜杠指令**（高频/带参/管理直达，其余单人与面板玩法统一收纳于 `/菜单`），`guards.ts` 提供公会/模块/管理员鉴权守卫；子命令密集域拆分为 `commands/ai/subcommands/` 与 `commands/economy/shop/`。
-- **`src/events/`**：`ready.ts`、`messageCreate.ts`、`guildMemberAdd.ts`、`guildMemberRemove.ts`、`inviteEvents.ts`、`interactionCreate.ts`，后台定时任务与升级通知拆分为 `events/timers/`。
+- **`src/commands/`**：`registry.ts` 汇总全部 **20 个斜杠指令**（高频/带参/管理直达，其余单人与面板玩法统一收纳于 `/菜单`），`guards.ts` 提供公会/模块/管理员鉴权守卫；子命令密集域拆分为 `commands/ai/subcommands/`、`commands/economy/shop/` 与 `commands/music/`。
+- **`src/events/`**：`ready.ts`、`messageCreate.ts`（含 `chatMusicHandler.ts` `@机器人` 聊天点歌前置拦截）、`voiceStateUpdate.ts`（语音频道无人/被踢自动清理）、`guildMemberAdd.ts`、`guildMemberRemove.ts`、`inviteEvents.ts`、`interactionCreate.ts`，后台定时任务与升级通知拆分为 `events/timers/`。
 - **`scripts/`**：
-  - `scripts/e2e/`：真实外部联调校验脚本（`e2e-check.ts`、`e2e-llm.ts`、`e2e-image.ts`、`e2e-img2img.ts`、`e2e-selfie.ts` 及共用 PNG 断言模块 `pngAssert.ts`），不编入 `dist/`。
+  - `scripts/e2e/`：真实外部联调校验脚本（`e2e-check.ts`、`e2e-llm.ts`、`e2e-image.ts`、`e2e-img2img.ts`、`e2e-selfie.ts`、`e2e-music.ts` 及共用 PNG 断言模块 `pngAssert.ts`），不编入 `dist/`。
   - `scripts/write-build-info.mjs`、`scripts/ship.sh`、`scripts/auto-deploy-after-push.sh`：构建信息写入与生产原子发布脚本。
 
 ---
 
-## 3. 19 个斜杠指令与 13 大模块开关
+## 3. 20 个斜杠指令与 14 大模块开关
 
-### 3.1 全部 19 个斜杠指令（`src/commands/registry.ts`）
+### 3.1 全部 20 个斜杠指令（`src/commands/registry.ts`）
 
 | 分组 | 数量 | 指令清单（英文 / 中文） |
 | --- | --- | --- |
@@ -76,10 +76,11 @@ flowchart LR
 | **信用与整活** | 2 | `/信用`、`/卖屁股` |
 | **社群运维工具** | 3 | `/welcome-config`（`/欢迎设置`）、`/giveaway`（`/抽奖`）、`/invites`（`/邀请`） |
 | **AI 陪聊与独立生图** | 3 | `/ai`、`/draw`（`/画图`）、`/img2img`（`/改图`） |
+| **语音点歌** | 1 | `/music`（`/点歌` · 繁 `/點歌`：播放/搜索/当前/队列/切歌/暂停/循环/停止） |
 
 > 其余日常与可视化玩法（签到、打工、钱包、转账、银行借贷、猜大小、二十一点、每日运势、群友互动、西幻 RPG 秘境、多人轮盘/炸弹/黑市道具/悬赏/宝箱 Boss/CP 宠物）均收纳在交互式 **`/菜单`** 中。
 
-### 3.2 全部 13 个模块开关（`ModuleKey` in `src/config/defaults.ts`）
+### 3.2 全部 14 个模块开关（`ModuleKey` in `src/config/defaults.ts`）
 
 | # | `ModuleKey` | 模块说明 |
 | --- | --- | --- |
@@ -96,6 +97,7 @@ flowchart LR
 | 11 | `imageGen` | NovelAI V5/V4.5 独立文生图与垫图重绘工作台 |
 | 12 | `creditLoan` | 信用评分、授信借贷、逾期扣押与高利贷催收 |
 | 13 | `rpg` | 西幻冒险 RPG 2.0（十阶渡劫、词条装备、深渊爬塔、天梯与组队团本） |
+| 14 | `music` | B站直连语音点歌、384K 自适应 Opus 推流、交互播放面板与 `@机器人` 聊天点歌 |
 
 ---
 
@@ -115,6 +117,7 @@ flowchart LR
 | `sp` | Button | CP 求婚/结拜仪式与宠物斗兽场应战 |
 | `help` | StringSelect | `/帮助` 分类下拉菜单（唯一允许 DM 交互） |
 | `giveaway` | Button | 定时抽奖参与/退出 |
+| `music` | Button / StringSelect | 语音点歌播放控制（暂停/切歌/循环/队列/停止）与 B站搜歌候选选择 |
 
 ### 4.2 后台定时器（`src/events/ready.ts` & `src/events/timers/`）
 
@@ -129,7 +132,7 @@ flowchart LR
 
 ---
 
-## 5. 数据层：17 个 Repository、17 个 Service 与 42 张活跃 SQLite 表
+## 5. 数据层：17 个 Repository、18 个 Service 与 42 张活跃 SQLite 表
 
 ### 5.1 17 个 Repository 与 42 张活跃表
 
@@ -155,9 +158,9 @@ flowchart LR
 
 > **向后兼容说明**：历史废弃表（`rpg_runs`、`tickets`、`role_panels`、`role_panel_options`、`predictions`、`prediction_bets`、`rps_duels`、`duel_roulettes`、`nickname_locks`）已停止在新库创建（不执行 `DROP TABLE`），已有生产库中的存量表与旧 `modules_json` 键值均保持无损兼容。所有表结构升级均通过 `CREATE TABLE IF NOT EXISTS` 与 `PRAGMA user_version` + `PRAGMA table_info` 幂等补列执行。
 
-### 5.2 17 个领域 Service（`AppContext.services`）
+### 5.2 18 个领域 Service（`AppContext.services`）
 
-`leveling`（`LevelingService`）、`leaderboard`（`LeaderboardQueryService`）、`economy`（`EconomyService`）、`blackjack`（`BlackjackManager`）、`shop`（`ShopService`）、`title`（`TitleService`）、`fun`（`FunService`）、`giveaway`（`GiveawayService`）、`invite`（`InviteService`）、`multiplayer`（`MultiplayerService`）、`chaos`（`ChaosService`）、`worldEvent`（`WorldEventService`）、`socialPet`（`SocialPetService`）、`ai`（`AiService`）、`image`（`ImageService`）、`creditLoan`（`CreditLoanService`）、`rpg`（`RpgService`）。
+`leveling`（`LevelingService`）、`leaderboard`（`LeaderboardQueryService`）、`economy`（`EconomyService`）、`blackjack`（`BlackjackManager`）、`shop`（`ShopService`）、`title`（`TitleService`）、`fun`（`FunService`）、`giveaway`（`GiveawayService`）、`invite`（`InviteService`）、`multiplayer`（`MultiplayerService`）、`chaos`（`ChaosService`）、`worldEvent`（`WorldEventService`）、`socialPet`（`SocialPetService`）、`ai`（`AiService`）、`image`（`ImageService`）、`creditLoan`（`CreditLoanService`）、`rpg`（`RpgService`）、`music`（`MusicService`）。
 
 ---
 
@@ -170,7 +173,7 @@ pnpm run typecheck        # tsc --noEmit（校验 src/）
 pnpm run lint             # eslint src tests scripts（零 any / 无未使用变量）
 pnpm test                 # vitest run 全量单元测试
 pnpm run build            # tsc + 生成 dist/build-info.json（不含 dist/scripts/）
-pnpm run deploy-commands  # 向 Discord 注册/更新全部 19 个斜杠指令
+pnpm run deploy-commands  # 向 Discord 注册/更新全部 20 个斜杠指令
 ```
 
 真实外部服务 E2E 脚本位于 `scripts/e2e/`（复用 `scripts/e2e/pngAssert.ts`）：
@@ -182,6 +185,7 @@ pnpm run deploy-commands  # 向 Discord 注册/更新全部 19 个斜杠指令
 | `pnpm run e2e:image` | `scripts/e2e/e2e-image.ts` | 独立文生图、批量串行、多角色坐标/独立 UC 与模型切换真实出图校验 |
 | `pnpm run e2e:img2img` | `scripts/e2e/e2e-img2img.ts` | 垫图换装、角色分栏垫图与一键 Enhance 精修真实出图校验 |
 | `pnpm run e2e:selfie` | `scripts/e2e/e2e-selfie.ts` | 群聊 OC 自设拍照全链路真实 LLM + NAI V5 校验 |
+| `pnpm run e2e:music` | `scripts/e2e/e2e-music.ts` | 真实 B站搜歌、自动跳过地区受限/原版优先、DASH 音频流与 384K FFmpeg OggOpus 解码校验 |
 
 ### 6.2 生产部署（systemd + `pnpm run ship`）
 
