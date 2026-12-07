@@ -19,6 +19,7 @@ import {
 import type { AppContext } from '../core/context.js';
 import { buildWorldBossCard, buildWorldChestCard } from '../ui/worldEventMenuBuilder.js';
 import { handleChatMusicMessage } from './chatMusicHandler.js';
+import { handleChatVoiceMessage, hasChatVoiceIntent } from './chatVoiceHandler.js';
 import { sendLevelUpNotice, syncLevelRewardRoles } from './timers/levelUpNotifier.js';
 
 const AI_USER_COOLDOWN_MS = 5_000;
@@ -669,7 +670,20 @@ export async function handleMessageCreate(
     console.error('[worldEvent] 自动触发世界事件失败:', err);
   }
 
-  // 3. Mention-triggered music playback (isolated; skips AI chat when matched)
+  // 3. Mention-triggered voice chat join/leave (sync fast-path avoids extra microtask on regular chat)
+  if (ctx.services.voiceChat?.isEnabled() && hasChatVoiceIntent(client, message)) {
+    let handledByVoice = false;
+    try {
+      handledByVoice = await handleChatVoiceMessage(client, message, ctx);
+    } catch (err) {
+      console.error('[voice] 处理聊天语音指令失败:', err);
+    }
+    if (handledByVoice) {
+      return;
+    }
+  }
+
+  // 4. Mention-triggered music playback (isolated; skips AI chat when matched)
   let handledByMusic = false;
   try {
     handledByMusic = await handleChatMusicMessage(client, message, ctx);
@@ -680,7 +694,7 @@ export async function handleMessageCreate(
     return;
   }
 
-  // 4. AI chat (isolated)
+  // 5. AI chat (isolated)
   try {
     await handleAiMessage(client, message, ctx);
   } catch (err) {

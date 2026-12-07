@@ -1,23 +1,31 @@
 import { Events, type Client, type VoiceState } from 'discord.js';
 import type { AppContext } from '../core/context.js';
+import type { VoiceChannelLike } from '../services/voice/voiceChatService.js';
 
 export function handleVoiceStateUpdate(
   oldState: VoiceState,
   newState: VoiceState,
   ctx: AppContext,
 ): void {
-  const musicSvc = ctx.services.music;
-  if (!musicSvc) return;
-
   const guild = newState.guild ?? oldState.guild;
   if (!guild) return;
 
-  const snapshot = musicSvc.getSnapshot(guild.id);
-  if (!snapshot) return;
+  const musicSvc = ctx.services.music;
+  const voiceChatSvc = ctx.services.voiceChat;
+  if (!musicSvc && !voiceChatSvc) return;
+
+  const hasMusic = Boolean(musicSvc?.getSnapshot(guild.id));
+  const hasVoiceChat = Boolean(voiceChatSvc?.hasActiveSession(guild.id));
+  if (!hasMusic && !hasVoiceChat) return;
 
   const botVoiceChannel = guild.members.me?.voice.channel ?? null;
   if (!botVoiceChannel) {
-    musicSvc.handleVoiceStateUpdate(guild.id, null, 0);
+    if (hasMusic) {
+      musicSvc?.handleVoiceStateUpdate(guild.id, null, 0);
+    }
+    if (hasVoiceChat) {
+      voiceChatSvc?.handleVoiceStateUpdate(guild.id, null, 0, null);
+    }
     return;
   }
 
@@ -27,7 +35,18 @@ export function handleVoiceStateUpdate(
       nonBotCount++;
     }
   }
-  musicSvc.handleVoiceStateUpdate(guild.id, botVoiceChannel.id, nonBotCount);
+
+  if (hasMusic) {
+    musicSvc?.handleVoiceStateUpdate(guild.id, botVoiceChannel.id, nonBotCount);
+  }
+  if (hasVoiceChat) {
+    voiceChatSvc?.handleVoiceStateUpdate(
+      guild.id,
+      botVoiceChannel.id,
+      nonBotCount,
+      botVoiceChannel as unknown as VoiceChannelLike,
+    );
+  }
 }
 
 export function registerVoiceStateUpdateEvent(client: Client, ctx: AppContext): void {
@@ -35,7 +54,7 @@ export function registerVoiceStateUpdateEvent(client: Client, ctx: AppContext): 
     try {
       handleVoiceStateUpdate(oldState, newState, ctx);
     } catch (err) {
-      console.error('[music:voice_state_update]', err);
+      console.error('[voice:voice_state_update]', err);
     }
   });
 }

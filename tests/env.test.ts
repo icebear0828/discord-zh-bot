@@ -202,5 +202,44 @@ describe('loadEnv multi-instance ENV_FILE support', () => {
       biliCookie: 'SESSDATA=abc123',
       ffmpegPath: '/usr/bin/ffmpeg',
     });
+
+    expect(env.voiceChat).toBeUndefined();
+    const withVoiceChatDisabled = parseEnv({
+      DISCORD_TOKEN: 'tok-123',
+      DISCORD_CLIENT_ID: 'app-456',
+      VOICE_CHAT_ENABLED: 'false',
+      FISH_API_KEY: 'fish-test-key',
+      VOICE_CHAT_CONFIG_PATH: './data/voice-chat.json',
+    });
+    expect(withVoiceChatDisabled.voiceChat).toEqual({
+      enabled: false,
+      fishApiKey: 'fish-test-key',
+      configPath: './data/voice-chat.json',
+    });
+
+    const withVoiceChatEnabled = parseEnv({
+      DISCORD_TOKEN: 'tok-123',
+      DISCORD_CLIENT_ID: 'app-456',
+      DB_PATH: '/tmp/custom-bot/bot.db',
+      VOICE_CHAT_ENABLED: 'true',
+      FISH_API_KEY: 'fish-test-key',
+    });
+    expect(withVoiceChatEnabled.voiceChat).toEqual({
+      enabled: true,
+      fishApiKey: 'fish-test-key',
+      configPath: path.join(path.dirname(path.resolve('/tmp/custom-bot/bot.db')), 'voice-chat.json'),
+    });
+
+    const withVoiceChatMemoryDb = parseEnv({
+      DISCORD_TOKEN: 'tok-123',
+      DISCORD_CLIENT_ID: 'app-456',
+      DB_PATH: ':memory:',
+      VOICE_CHAT_ENABLED: '1',
+    });
+    expect(withVoiceChatMemoryDb.voiceChat).toEqual({
+      enabled: true,
+      fishApiKey: '',
+      configPath: './data/voice-chat.json',
+    });
   });
 });

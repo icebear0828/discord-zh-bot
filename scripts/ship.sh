@@ -27,7 +27,7 @@ if [[ "${DEPLOY_ALLOW_DIRTY:-0}" != "1" ]] && [[ -n "$(git status --porcelain)" 
 fi
 
 # Security redline: ensure private files are never tracked in the public repository
-TRACKED_FORBIDDEN="$(git ls-files 'data/ai-packs/oc-presets.json' 'data/ai-packs/oc-poses.json' 'data/ai-packs/input-sanitizer.json' 'data/ai-packs/scripts/*' 'data/ai-chat-archive/*' '.env' '.env.*' | grep -v '^\.env\.example$' || true)"
+TRACKED_FORBIDDEN="$(git ls-files 'data/voice-chat.json' 'data/ai-packs/oc-presets.json' 'data/ai-packs/oc-poses.json' 'data/ai-packs/input-sanitizer.json' 'data/ai-packs/scripts/*' 'data/ai-chat-archive/*' '.env' '.env.*' | grep -v '^\.env\.example$' || true)"
 if [[ -n "$TRACKED_FORBIDDEN" ]]; then
   echo "❌ [ship] Forbidden private file tracked by git:" >&2
   echo "$TRACKED_FORBIDDEN" >&2
@@ -67,6 +67,13 @@ for pack_file in oc-presets.json oc-poses.json input-sanitizer.json presets/qwen
   fi
 done
 
+if [[ -f "data/voice-chat.json" ]]; then
+  ssh "$DEPLOY_SSH_HOST" "mkdir -p '${DEPLOY_REMOTE_DIR}/data' && chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} '${DEPLOY_REMOTE_DIR}/data'"
+  scp -q "data/voice-chat.json" "${DEPLOY_SSH_HOST}:${DEPLOY_REMOTE_DIR}/data/voice-chat.json.tmp"
+  ssh "$DEPLOY_SSH_HOST" "chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} '${DEPLOY_REMOTE_DIR}/data/voice-chat.json.tmp' && chmod 600 '${DEPLOY_REMOTE_DIR}/data/voice-chat.json.tmp' && mv '${DEPLOY_REMOTE_DIR}/data/voice-chat.json.tmp' '${DEPLOY_REMOTE_DIR}/data/voice-chat.json'"
+  echo "   ✓ synced data/voice-chat.json"
+fi
+
 echo "🔧 [ship] Pulling ${LOCAL_SHORT}, building dist + build-info.json, and restarting ${DEPLOY_SERVICE} (plus any enabled companion services)..."
 ssh "$DEPLOY_SSH_HOST" "
   set -euo pipefail
@@ -87,6 +94,10 @@ LOCAL_POSES_HASH=""
 if [[ -f "data/ai-packs/oc-poses.json" ]]; then
   LOCAL_POSES_HASH="$(shasum -a 256 data/ai-packs/oc-poses.json | cut -c1-8)"
 fi
+LOCAL_VOICE_HASH=""
+if [[ -f "data/voice-chat.json" ]]; then
+  LOCAL_VOICE_HASH="$(shasum -a 256 data/voice-chat.json | cut -c1-8)"
+fi
 
 sleep 2
 VERIFY_OUT="$(ssh "$DEPLOY_SSH_HOST" "
@@ -97,6 +108,10 @@ VERIFY_OUT="$(ssh "$DEPLOY_SSH_HOST" "
     es=\$(systemctl is-active \"\${extra_svc}\" || true)
     EXTRA_STATUSES=\"\${EXTRA_STATUSES}\${extra_svc}=\${es} \"
   done
+  STT_STATUS='not-installed'
+  if systemctl list-unit-files 'zh-stt.service' --no-legend --no-pager | grep -q '^zh-stt\.service'; then
+    STT_STATUS=\$(systemctl is-active zh-stt.service || true)
+  fi
   REMOTE_SHA=\$(su - ${DEPLOY_REMOTE_USER} -c 'git -C ${DEPLOY_REMOTE_DIR} rev-parse HEAD')
   BUILD_JSON=\$(cat ${DEPLOY_REMOTE_DIR}/dist/build-info.json)
   REMOTE_OC_HASH=''
@@ -107,8 +122,12 @@ VERIFY_OUT="$(ssh "$DEPLOY_SSH_HOST" "
   if [[ -f '${DEPLOY_REMOTE_DIR}/data/ai-packs/oc-poses.json' ]]; then
     REMOTE_POSES_HASH=\$(sha256sum '${DEPLOY_REMOTE_DIR}/data/ai-packs/oc-poses.json' | cut -c1-8)
   fi
+  REMOTE_VOICE_HASH=''
+  if [[ -f '${DEPLOY_REMOTE_DIR}/data/voice-chat.json' ]]; then
+    REMOTE_VOICE_HASH=\$(sha256sum '${DEPLOY_REMOTE_DIR}/data/voice-chat.json' | cut -c1-8)
+  fi
   BOOT_LOG=\$(journalctl -u ${DEPLOY_SERVICE} -n 25 --no-pager | grep -E '\\[boot\\]|\\[bot\\]' | tail -n 2 || true)
-  printf 'STATUS=%s\nEXTRA_STATUSES=%s\nREMOTE_SHA=%s\nREMOTE_OC_HASH=%s\nREMOTE_POSES_HASH=%s\nBUILD_JSON=%s\nBOOT_LOG=%s\n' \"\$STATUS\" \"\${EXTRA_STATUSES:-none}\" \"\$REMOTE_SHA\" \"\$REMOTE_OC_HASH\" \"\$REMOTE_POSES_HASH\" \"\$(echo \"\$BUILD_JSON\" | tr -d '\n')\" \"\$BOOT_LOG\"
+  printf 'STATUS=%s\nEXTRA_STATUSES=%s\nSTT_STATUS=%s\nREMOTE_SHA=%s\nREMOTE_OC_HASH=%s\nREMOTE_POSES_HASH=%s\nREMOTE_VOICE_HASH=%s\nBUILD_JSON=%s\nBOOT_LOG=%s\n' \"\$STATUS\" \"\${EXTRA_STATUSES:-none}\" \"\$STT_STATUS\" \"\$REMOTE_SHA\" \"\$REMOTE_OC_HASH\" \"\$REMOTE_POSES_HASH\" \"\$REMOTE_VOICE_HASH\" \"\$(echo \"\$BUILD_JSON\" | tr -d '\n')\" \"\$BOOT_LOG\"
 ")"
 
 echo "$VERIFY_OUT"
@@ -133,5 +152,9 @@ if [[ -n "$LOCAL_POSES_HASH" ]] && ! grep -q "^REMOTE_POSES_HASH=${LOCAL_POSES_H
   echo "❌ [ship] Remote oc-poses.json hash mismatch (expected ${LOCAL_POSES_HASH})!" >&2
   exit 1
 fi
+if [[ -n "$LOCAL_VOICE_HASH" ]] && ! grep -q "^REMOTE_VOICE_HASH=${LOCAL_VOICE_HASH}$" <<<"$VERIFY_OUT"; then
+  echo "❌ [ship] Remote voice-chat.json hash mismatch (expected ${LOCAL_VOICE_HASH})!" >&2
+  exit 1
+fi
 
-echo "✅ [ship] Live in production: commit ${LOCAL_SHORT} (OC hash: ${LOCAL_OC_HASH:-none}, poses hash: ${LOCAL_POSES_HASH:-none})"
+echo "✅ [ship] Live in production: commit ${LOCAL_SHORT} (OC hash: ${LOCAL_OC_HASH:-none}, poses hash: ${LOCAL_POSES_HASH:-none}, voice hash: ${LOCAL_VOICE_HASH:-none})"

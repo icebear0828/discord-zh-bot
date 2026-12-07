@@ -52,4 +52,15 @@ describe('deployment automation & git hook guardrails', () => {
     expect(prePushContent).toContain('data/ai-packs/oc-poses.json');
     expect(prePushContent).toContain('data/ai-packs/oc-presets.json');
   });
+
+  it('guards data/voice-chat.json against git tracking, syncs/verifies its hash, and checks zh-stt.service in ship.sh', () => {
+    const shipContent = fs.readFileSync(path.join(ROOT, 'scripts/ship.sh'), 'utf-8');
+    const prePushContent = fs.readFileSync(path.join(ROOT, '.githooks/pre-push'), 'utf-8');
+
+    expect(shipContent).toContain('data/voice-chat.json');
+    expect(shipContent).toContain('LOCAL_VOICE_HASH');
+    expect(shipContent).toContain('REMOTE_VOICE_HASH');
+    expect(shipContent).toContain('zh-stt.service');
+    expect(prePushContent).toContain('data/voice-chat.json');
+  });
 });

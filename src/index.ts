@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { Client, GatewayIntentBits } from 'discord.js';
-import { loadEnv } from './config/env.js';
+import { DEFAULT_VOICE_CHAT_CONFIG_PATH, loadEnv } from './config/env.js';
 import { formatBuildBadge } from './config/buildInfo.js';
 import { createDatabase } from './db/database.js';
 import { GuildConfigRepo } from './db/repositories/guildConfigRepo.js';
@@ -42,6 +42,11 @@ import { ImageService } from './services/imageService.js';
 import { CreditLoanService } from './services/creditLoanService.js';
 import { RpgService } from './services/rpgService.js';
 import { MusicService } from './services/music/musicService.js';
+import { FishTtsClient } from './services/voice/fishTtsClient.js';
+import { GuildVoiceManager } from './services/voice/guildVoiceManager.js';
+import { SherpaSttClient } from './services/voice/sherpaSttClient.js';
+import { VoiceChatService } from './services/voice/voiceChatService.js';
+import { VoiceChatConfigStore } from './services/voice/voiceConfigStore.js';
 import type { AppContext } from './core/context.js';
 import { sendToChannel } from './interactions/menuHelpers.js';
 import { registerReadyEvent } from './events/ready.js';
@@ -132,13 +137,41 @@ function main(): void {
     ],
   });
 
+  const guildVoiceManager = new GuildVoiceManager({
+    ffmpegPath: env.music?.ffmpegPath,
+  });
+
   const musicService = MusicService.createDefault({
     biliCookie: env.music?.biliCookie,
     ffmpegPath: env.music?.ffmpegPath,
+    voiceBridge: guildVoiceManager.createMusicVoiceBridge(),
     onTrackNotice: (_guildId, textChannelId, notice) => {
       if (!textChannelId) return;
       void sendToChannel(client, textChannelId, { content: notice });
     },
+  });
+
+  const voiceChatConfigPath =
+    env.voiceChat?.configPath ??
+    (env.dbPath === ':memory:'
+      ? DEFAULT_VOICE_CHAT_CONFIG_PATH
+      : path.join(path.dirname(path.resolve(env.dbPath)), 'voice-chat.json'));
+  const voiceChatConfigStore = new VoiceChatConfigStore(voiceChatConfigPath);
+  const sherpaSttClient = new SherpaSttClient();
+  const fishTtsClient = new FishTtsClient(env.voiceChat?.fishApiKey, {
+    ffmpegPath: env.music?.ffmpegPath,
+  });
+  const voiceChatService = new VoiceChatService({
+    enabled: env.voiceChat?.enabled === true,
+    configStore: voiceChatConfigStore,
+    sttClient: sherpaSttClient,
+    fishTtsClient,
+    guildVoiceManager,
+    guildConfigRepo,
+    aiService,
+    imageService,
+    musicService,
+    timezone: env.timezone,
   });
 
   const ctx: AppContext = {
@@ -231,6 +264,7 @@ function main(): void {
       creditLoan: creditLoanService,
       rpg: rpgService,
       music: musicService,
+      voiceChat: voiceChatService,
     },
   };
 
@@ -258,7 +292,9 @@ function main(): void {
     shuttingDown = true;
     console.log(`[bot] 收到 ${signal}，正在安全关闭...`);
     schedulers.stop();
+    voiceChatService.dispose();
     musicService.dispose();
+    guildVoiceManager.dispose();
     void client.destroy();
     void Promise.allSettled([chatArchiveWriter.flush(), aiService.dispose()]).finally(() => {
       db.close();

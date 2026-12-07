@@ -1,8 +1,10 @@
+import path from 'node:path';
 import dotenv from 'dotenv';
 import type { MusicEnvConfig } from '../services/music/types.js';
 
 export const DEFAULT_AI_CHAT_ARCHIVE_ENABLED = true;
 export const DEFAULT_AI_CHAT_ARCHIVE_DIR = './data/ai-chat-archive';
+export const DEFAULT_VOICE_CHAT_CONFIG_PATH = './data/voice-chat.json';
 
 const DEFAULT_LLM_FALLBACK_MODEL = '';
 export const DEFAULT_LLM_MAX_RETRIES = 8;
@@ -36,7 +38,13 @@ export interface ImageEnvConfig {
   galleryUrl?: string;
 }
 
-interface AppEnv {
+export interface VoiceChatEnvConfig {
+  enabled: boolean;
+  fishApiKey: string;
+  configPath: string;
+}
+
+export interface AppEnv {
   discordToken: string;
   discordClientId: string;
   discordGuildId?: string;
@@ -46,6 +54,7 @@ interface AppEnv {
   llm?: LlmEnvConfig;
   image?: ImageEnvConfig;
   music?: MusicEnvConfig;
+  voiceChat?: VoiceChatEnvConfig;
 }
 
 function parseIntInBounds(
@@ -168,6 +177,22 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
         }
       : undefined;
 
+  const voiceChatEnabledRaw = source.VOICE_CHAT_ENABLED?.trim();
+  const fishApiKey = source.FISH_API_KEY?.trim() ?? '';
+  const voiceChatConfigPathRaw = source.VOICE_CHAT_CONFIG_PATH?.trim();
+  const defaultVoiceChatConfigPath =
+    dbPath === ':memory:'
+      ? DEFAULT_VOICE_CHAT_CONFIG_PATH
+      : path.join(path.dirname(path.resolve(dbPath)), 'voice-chat.json');
+  const voiceChat: VoiceChatEnvConfig | undefined =
+    voiceChatEnabledRaw || fishApiKey || voiceChatConfigPathRaw
+      ? {
+          enabled: parseBooleanEnv(voiceChatEnabledRaw, false),
+          fishApiKey,
+          configPath: voiceChatConfigPathRaw || defaultVoiceChatConfigPath,
+        }
+      : undefined;
+
   return {
     discordToken,
     discordClientId,
@@ -178,6 +203,7 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
     ...(llm ? { llm } : {}),
     ...(image ? { image } : {}),
     ...(music ? { music } : {}),
+    ...(voiceChat ? { voiceChat } : {}),
   };
 }
 
