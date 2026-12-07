@@ -47,9 +47,13 @@ function createSampleConfig(overrides?: {
   idleAutoLeaveSec?: number;
   hotWindowSec?: number;
   allowNonAdminVoiceLeave?: boolean;
+  llmModelOverride?: string | null;
 }): VoiceChatRuntimeConfig {
   return {
     version: 1,
+    llm: {
+      modelOverride: overrides?.llmModelOverride ?? null,
+    },
     stt: {
       baseUrl: 'http://127.0.0.1:18765',
       timeoutMs: 5000,
@@ -1174,5 +1178,61 @@ describe('VoiceChatService orchestrator', () => {
       errorCode: 'aborted',
       errorMessage: 'aborted',
     });
+  });
+
+  it('forwards cfg.llm.modelOverride in voiceMode and exposes it in guild status and session snapshot', async () => {
+    const withOverride = createHarness({
+      configOverrides: { llmModelOverride: 'paid/gemini-voice-fast' },
+    });
+    const joinRes = await withOverride.joinDefault();
+    expect(joinRes.ok).toBe(true);
+    if (joinRes.ok) {
+      expect(joinRes.snapshot.llmModelOverride).toBe('paid/gemini-voice-fast');
+    }
+
+    const statusWithOverride = await withOverride.service.getGuildStatus('g1');
+    expect(statusWithOverride.llmModelOverride).toBe('paid/gemini-voice-fast');
+
+    withOverride.setSttQueue([
+      {
+        ok: true,
+        text: '测试语音模型切换',
+        language: 'zh',
+        emotion: 'NEUTRAL',
+        event: 'Speech',
+        durationSec: 1.0,
+        inferenceMs: 25,
+      },
+    ]);
+    await withOverride.triggerUtterance(makeUtterance('u1'));
+    expect(withOverride.aiCalls).toHaveLength(1);
+    expect(withOverride.aiCalls[0]?.voiceMode?.modelOverride).toBe('paid/gemini-voice-fast');
+
+    // Without override (null), voiceMode.modelOverride is omitted and status reports null
+    const withoutOverride = createHarness({
+      configOverrides: { llmModelOverride: null },
+    });
+    const joinDefaultRes = await withoutOverride.joinDefault();
+    expect(joinDefaultRes.ok).toBe(true);
+    if (joinDefaultRes.ok) {
+      expect(joinDefaultRes.snapshot.llmModelOverride).toBeNull();
+    }
+    const statusDefault = await withoutOverride.service.getGuildStatus('g1');
+    expect(statusDefault.llmModelOverride).toBeNull();
+
+    withoutOverride.setSttQueue([
+      {
+        ok: true,
+        text: '默认语音模型测试',
+        language: 'zh',
+        emotion: 'NEUTRAL',
+        event: 'Speech',
+        durationSec: 1.0,
+        inferenceMs: 25,
+      },
+    ]);
+    await withoutOverride.triggerUtterance(makeUtterance('u1'));
+    expect(withoutOverride.aiCalls).toHaveLength(1);
+    expect(withoutOverride.aiCalls[0]?.voiceMode?.modelOverride).toBeUndefined();
   });
 });

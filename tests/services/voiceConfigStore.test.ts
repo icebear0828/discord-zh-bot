@@ -129,6 +129,53 @@ describe('VoiceChatConfigStore', () => {
     expect(store.getLastError()).toBeNull();
     expect(cfg?.tts.referenceId).toBe('replace-with-fish-reference-id');
     expect(cfg?.conversation.wakeWords).toEqual(['小助手']);
+    expect(cfg?.llm.modelOverride).toBeNull();
+  });
+
+  it('parses llm.modelOverride as trimmed string, null, omitted backward-compatible default, and rejects invalid values', () => {
+    // 1. Omitted llm section -> defaults cleanly to { modelOverride: null }
+    const omitted = createValidConfigObject();
+    delete omitted['llm'];
+    const omittedRes = parseVoiceChatRuntimeConfig(omitted);
+    expect(omittedRes.ok).toBe(true);
+    if (omittedRes.ok) {
+      expect(omittedRes.config.llm).toEqual({ modelOverride: null });
+    }
+
+    // 2. Explicit null -> { modelOverride: null }
+    const explicitNull = createValidConfigObject();
+    explicitNull['llm'] = { modelOverride: null };
+    const nullRes = parseVoiceChatRuntimeConfig(explicitNull);
+    expect(nullRes.ok).toBe(true);
+    if (nullRes.ok) {
+      expect(nullRes.config.llm).toEqual({ modelOverride: null });
+    }
+
+    // 3. Trimmed non-empty string -> preserved trimmed value
+    const explicitModel = createValidConfigObject();
+    explicitModel['llm'] = { modelOverride: '  paid/gemini-voice-fast  ' };
+    const modelRes = parseVoiceChatRuntimeConfig(explicitModel);
+    expect(modelRes.ok).toBe(true);
+    if (modelRes.ok) {
+      expect(modelRes.config.llm).toEqual({ modelOverride: 'paid/gemini-voice-fast' });
+    }
+
+    // 4. Invalid types / empty string / missing field -> rejected
+    const invalidCases: unknown[] = [
+      null,
+      'paid/gemini-voice-fast',
+      {},
+      { modelOverride: '' },
+      { modelOverride: '   ' },
+      { modelOverride: 123 },
+      { modelOverride: true },
+    ];
+    for (const badLlm of invalidCases) {
+      const candidate = createValidConfigObject();
+      candidate['llm'] = badLlm;
+      const res = parseVoiceChatRuntimeConfig(candidate);
+      expect(res.ok, `expected invalid llm=${JSON.stringify(badLlm)}`).toBe(false);
+    }
   });
 
   it('returns null and sets diagnostic lastError when file is missing at boot', () => {

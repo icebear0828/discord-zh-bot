@@ -54,6 +54,10 @@ export interface HotwordRuntimeConfig {
   readonly regexReplacements: readonly HotwordRegexRule[];
 }
 
+export interface VoiceLlmRuntimeConfig {
+  readonly modelOverride: string | null;
+}
+
 export type FishTtsFormat = 'mp3' | 'opus' | 'wav' | 'pcm';
 export type FishTtsLatency = 'normal' | 'balanced';
 
@@ -88,6 +92,7 @@ export interface VoiceChatRuntimeConfig {
   readonly bargeIn: BargeInRuntimeConfig;
   readonly conversation: ConversationRuntimeConfig;
   readonly hotwords: HotwordRuntimeConfig;
+  readonly llm: VoiceLlmRuntimeConfig;
   readonly tts: FishTtsRuntimeConfig;
   readonly dialogueExtractor: DialogueExtractorRuntimeConfig;
 }
@@ -331,6 +336,21 @@ export function parseVoiceChatRuntimeConfig(raw: unknown): VoiceConfigParseResul
     regexReplacements.push({ pattern, flags, replacement });
   }
 
+  // llm (optional for backward compatibility; defaults to { modelOverride: null })
+  let llmModelOverride: string | null = null;
+  if (raw['llm'] !== undefined) {
+    const llmObj = readRecord(raw, 'llm', '');
+    if (typeof llmObj === 'string') return fail(llmObj);
+    const overrideRaw = llmObj['modelOverride'];
+    if (overrideRaw === null) {
+      llmModelOverride = null;
+    } else if (typeof overrideRaw === 'string' && overrideRaw.trim()) {
+      llmModelOverride = overrideRaw.trim();
+    } else {
+      return fail('llm.modelOverride must be null or a non-empty string');
+    }
+  }
+
   // tts
   const ttsObj = readRecord(raw, 'tts', '');
   if (typeof ttsObj === 'string') return fail(ttsObj);
@@ -455,6 +475,9 @@ export function parseVoiceChatRuntimeConfig(raw: unknown): VoiceConfigParseResul
       hotwords: {
         exactReplacements,
         regexReplacements,
+      },
+      llm: {
+        modelOverride: llmModelOverride,
       },
       tts: {
         baseUrl: ttsBaseUrl,

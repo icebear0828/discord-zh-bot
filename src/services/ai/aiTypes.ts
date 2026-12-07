@@ -73,6 +73,7 @@ export interface ExtractedMemoryTag {
 export interface AiReplyVoiceModeOptions {
   enabled: boolean;
   styleHint?: string;
+  modelOverride?: string;
   onCleanTextDelta?: (cleanedSoFar: string) => void;
   onStreamReset?: () => void;
 }

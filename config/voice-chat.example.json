@@ -46,6 +46,9 @@
       }
     ]
   },
+  "llm": {
+    "modelOverride": null
+  },
   "tts": {
     "baseUrl": "https://api.fish.audio",
     "endpointPath": "/v1/tts",

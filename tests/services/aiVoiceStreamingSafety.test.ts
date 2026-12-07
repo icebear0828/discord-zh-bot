@@ -1134,4 +1134,215 @@ describe('AiService voice streaming, thought stripping, refusal safety guard, an
     }
     hMidErr.db.close();
   });
+
+  it('applies voiceMode.modelOverride only to enabled voice turns while keeping text turns and downstream trace/usage/armor consistent', async () => {
+    const capturedRequests: Array<{ model: string; hasTools: boolean }> = [];
+    const h = createHarness(
+      async (_url, init) => {
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as {
+          model: string;
+          tools?: unknown[];
+        };
+        capturedRequests.push({
+          model: parsed.model,
+          hasTools: Array.isArray(parsed.tools) && parsed.tools.length > 0,
+        });
+        const upstreamModel = parsed.model.includes('/')
+          ? parsed.model.slice(parsed.model.indexOf('/') + 1)
+          : parsed.model;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                `data: ${JSON.stringify({
+                  model: upstreamModel,
+                  choices: [{ index: 0, delta: { content: '「语音模型回复！」' }, finish_reason: null }],
+                })}\n\n`,
+              ),
+            );
+            controller.enqueue(
+              encoder.encode(
+                'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":80,"completion_tokens":20,"total_tokens":100}}\n\n',
+              ),
+            );
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+        });
+      },
+      { model: 'paid/gemini-4-argon', fallbackModel: 'paid/gemini-voice-fast' },
+    );
+
+    // 1. Normal text turn -> uses default paid/gemini-4-argon
+    const textRes = await h.aiService.generateReply({
+      guildId: 'g_override',
+      channelId: 'c_text',
+      userId: 'u1',
+      userName: 'Alice',
+      messageId: 'm_text',
+      userContent: '文字频道你好',
+    });
+    expect(textRes.ok).toBe(true);
+    if (textRes.ok) {
+      expect(textRes.model).toBe('paid/gemini-4-argon');
+    }
+    expect(capturedRequests[0]?.model).toBe('paid/gemini-4-argon');
+
+    // 2. Enabled voice turn with modelOverride -> switches effective model, debug trace, and usage log
+    const voiceRes = await h.aiService.generateReply({
+      guildId: 'g_override',
+      channelId: 'c_voice',
+      userId: 'u1',
+      userName: 'Alice',
+      messageId: 'm_voice',
+      userContent: '语音你好',
+      voiceMode: {
+        enabled: true,
+        modelOverride: '  paid/gemini-voice-fast  ',
+      },
+    });
+    expect(voiceRes.ok).toBe(true);
+    if (voiceRes.ok) {
+      expect(voiceRes.model).toBe('paid/gemini-voice-fast');
+    }
+    expect(capturedRequests[1]?.model).toBe('paid/gemini-voice-fast');
+    expect(h.aiService.getLastChannelDebugTrace('g_override', 'c_voice')?.model).toBe(
+      'paid/gemini-voice-fast',
+    );
+    const usageLogs = h.aiMemoryRepo.listRecentUsageLogs('g_override', 10);
+    expect(usageLogs.some((row) => row.model === 'paid/gemini-voice-fast')).toBe(true);
+    expect(usageLogs.some((row) => row.model === 'paid/gemini-4-argon')).toBe(true);
+
+    // 3. Disabled voiceMode or whitespace-only modelOverride -> keeps default text model untouched
+    const disabledVoiceRes = await h.aiService.generateReply({
+      guildId: 'g_override',
+      channelId: 'c_text2',
+      userId: 'u1',
+      userName: 'Alice',
+      messageId: 'm_text2',
+      userContent: '禁用语音模式测试',
+      voiceMode: {
+        enabled: false,
+        modelOverride: 'paid/gemini-voice-fast',
+      },
+    });
+    expect(disabledVoiceRes.ok).toBe(true);
+    if (disabledVoiceRes.ok) {
+      expect(disabledVoiceRes.model).toBe('paid/gemini-4-argon');
+    }
+    expect(capturedRequests[2]?.model).toBe('paid/gemini-4-argon');
+
+    const blankOverrideRes = await h.aiService.generateReply({
+      guildId: 'g_override',
+      channelId: 'c_voice2',
+      userId: 'u1',
+      userName: 'Alice',
+      messageId: 'm_voice2',
+      userContent: '空白覆盖测试',
+      voiceMode: {
+        enabled: true,
+        modelOverride: '   ',
+      },
+    });
+    expect(blankOverrideRes.ok).toBe(true);
+    if (blankOverrideRes.ok) {
+      expect(blankOverrideRes.model).toBe('paid/gemini-4-argon');
+    }
+    expect(capturedRequests[3]?.model).toBe('paid/gemini-4-argon');
+
+    // 4. Non-Gemini voice modelOverride disables Gemini M2 armor even when armorMode='always'
+    const guildCfg = h.guildConfigRepo.getOrCreate('g_override');
+    h.guildConfigRepo.updateAi('g_override', { ...guildCfg.ai, armorMode: 'always' });
+    h.aiService.updatePluginConfig('g_override', { smartRiskTrigger: false }, 'guild');
+
+    const nonGeminiRes = await h.aiService.generateReply({
+      guildId: 'g_override',
+      channelId: 'c_voice3',
+      userId: 'u1',
+      userName: 'Alice',
+      messageId: 'm_voice3',
+      userContent: '非双子座模型测试',
+      voiceMode: {
+        enabled: true,
+        modelOverride: 'custom/fast-voice-rp',
+      },
+    });
+    expect(nonGeminiRes.ok).toBe(true);
+    expect(capturedRequests[4]).toEqual({ model: 'custom/fast-voice-rp', hasTools: false });
+
+    h.db.close();
+
+    // 5. Fallback skips identical model when voiceMode.modelOverride === fallbackModel,
+    //    and triggers fallback when voiceMode.modelOverride !== fallbackModel
+    const attemptedModels: string[] = [];
+    const hSameFb = createHarness(
+      async (_url, init) => {
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as { model: string };
+        attemptedModels.push(parsed.model);
+        return new Response(JSON.stringify({ error: { message: 'bad gateway' } }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+      { model: 'paid/gemini-4-argon', fallbackModel: 'paid/gemini-voice-fast' },
+    );
+    const sameFbRes = await hSameFb.aiService.generateReply({
+      guildId: 'g_fb_same',
+      channelId: 'c1',
+      userId: 'u1',
+      userName: 'Alice',
+      messageId: 'm_fb1',
+      userContent: '触发错误',
+      voiceMode: {
+        enabled: true,
+        modelOverride: 'paid/gemini-voice-fast',
+      },
+    });
+    expect(sameFbRes.ok).toBe(false);
+    // Only primary attempts (no second fallback pass on identical model)
+    expect(new Set(attemptedModels)).toEqual(new Set(['paid/gemini-voice-fast']));
+    const sameFbLogs = hSameFb.aiMemoryRepo.listRecentUsageLogs('g_fb_same', 5);
+    expect(sameFbLogs[0]?.model).toBe('paid/gemini-voice-fast');
+    expect(sameFbLogs[0]?.status).toBe('error');
+    hSameFb.db.close();
+
+    const diffFbModels: string[] = [];
+    const hDiffFb = createHarness(
+      async (_url, init) => {
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as { model: string };
+        diffFbModels.push(parsed.model);
+        if (parsed.model === 'paid/gemini-voice-fast') {
+          return new Response(JSON.stringify({ error: { message: 'bad gateway' } }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return buildChunkedSseResponse(['「备用模型兜底成功！」']);
+      },
+      { model: 'paid/gemini-4-argon', fallbackModel: 'paid/gemini-4-carbon' },
+    );
+    const diffFbRes = await hDiffFb.aiService.generateReply({
+      guildId: 'g_fb_diff',
+      channelId: 'c1',
+      userId: 'u1',
+      userName: 'Alice',
+      messageId: 'm_fb2',
+      userContent: '触发备用模型',
+      voiceMode: {
+        enabled: true,
+        modelOverride: 'paid/gemini-voice-fast',
+      },
+    });
+    expect(diffFbRes.ok).toBe(true);
+    if (diffFbRes.ok) {
+      expect(diffFbRes.fallbackUsed).toBe(true);
+    }
+    expect(diffFbModels).toContain('paid/gemini-voice-fast');
+    expect(diffFbModels[diffFbModels.length - 1]).toBe('paid/gemini-4-carbon');
+    hDiffFb.db.close();
+  });
 });

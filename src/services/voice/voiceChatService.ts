@@ -169,6 +169,7 @@ export interface VoiceChatSessionSnapshot {
   readonly activeTurnSpeakerId: string | null;
   readonly isTtsPlaying: boolean;
   readonly musicActive: boolean;
+  readonly llmModelOverride: string | null;
   readonly ttsModel: string;
   readonly dailyTtsUsedChars: number;
   readonly dailyTtsSoftLimit: number;
@@ -196,6 +197,7 @@ export interface VoiceChatGuildStatus {
   readonly unconfiguredReason: string | null;
   readonly session: VoiceChatSessionSnapshot | null;
   readonly sttHealthy: boolean;
+  readonly llmModelOverride: string | null;
   readonly ttsModel: string | null;
   readonly dailyTtsUsedChars: number;
   readonly dailyTtsSoftLimit: number;
@@ -352,6 +354,7 @@ export class VoiceChatService {
       unconfiguredReason: this.getUnconfiguredReason(),
       session: session && !session.disposed ? this.buildSessionSnapshot(session, cfg) : null,
       sttHealthy,
+      llmModelOverride: cfg?.llm.modelOverride ?? null,
       ttsModel: cfg?.tts.model ?? null,
       dailyTtsUsedChars: this.quotaTracker.getUsedChars(guildId),
       dailyTtsSoftLimit: cfg?.tts.dailyCharSoftLimit ?? 0,
@@ -1084,6 +1087,7 @@ export class VoiceChatService {
             ...(cfg.conversation.voiceReplyStyleHint
               ? { styleHint: cfg.conversation.voiceReplyStyleHint }
               : {}),
+            ...(cfg.llm.modelOverride ? { modelOverride: cfg.llm.modelOverride } : {}),
             onCleanTextDelta: (cleanedSoFar) => {
               if (turnAbort.signal.aborted || session.turnToken !== turnToken) return;
               extractor.pushCleanedSoFar(cleanedSoFar);
@@ -1547,6 +1551,7 @@ export class VoiceChatService {
       activeTurnSpeakerId: session.activeTurnSpeakerId,
       isTtsPlaying: session.lease.isTtsPlaying(),
       musicActive,
+      llmModelOverride: cfg?.llm.modelOverride ?? null,
       ttsModel: cfg?.tts.model ?? 'unknown',
       dailyTtsUsedChars: this.quotaTracker.getUsedChars(session.guildId),
       dailyTtsSoftLimit: cfg?.tts.dailyCharSoftLimit ?? 0,

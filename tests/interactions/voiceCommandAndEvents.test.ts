@@ -40,11 +40,21 @@ afterEach(() => {
   }
 });
 
-function createVoiceFixture(options?: { enabled?: boolean; sttHealthy?: boolean }) {
+function createVoiceFixture(options?: {
+  enabled?: boolean;
+  sttHealthy?: boolean;
+  llmModelOverride?: string | null;
+}) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zh-bot-voice-cmd-'));
   tempDirs.push(tmpDir);
   const cfgPath = path.join(tmpDir, 'voice-chat.json');
-  fs.copyFileSync(path.resolve('./config/voice-chat.example.json'), cfgPath);
+  const rawExample = JSON.parse(
+    fs.readFileSync(path.resolve('./config/voice-chat.example.json'), 'utf8'),
+  ) as Record<string, unknown>;
+  if (options?.llmModelOverride !== undefined) {
+    rawExample['llm'] = { modelOverride: options.llmModelOverride };
+  }
+  fs.writeFileSync(cfgPath, JSON.stringify(rawExample, null, 2), 'utf8');
 
   const db = createDatabase(':memory:');
   const guildConfig = new GuildConfigRepo(db);
@@ -372,6 +382,10 @@ describe('/voice command, @mention natural language voice join/leave, and voiceS
     await voiceCommand.execute(statusCmd, ctx);
     expect(statusDefer).toHaveBeenCalledOnce();
     expect(statusEdit).toHaveBeenCalledOnce();
+    const statusPayload = statusEdit.mock.calls[0]?.[0] as {
+      embeds?: Array<{ data?: { description?: string } }>;
+    };
+    expect(statusPayload.embeds?.[0]?.data?.description).toContain('默认 (跟随文字频道)');
 
     // Admin /voice leave -> releases voiceChat AND stops music
     const leaveReply = vi.fn(async () => undefined);
@@ -512,5 +526,33 @@ describe('/voice command, @mention natural language voice join/leave, and voiceS
     } as unknown as VoiceState;
     handleVoiceStateUpdate(state, disconnectedState, ctx);
     expect(voiceChat.hasActiveSession('g1')).toBe(false);
+  });
+
+  it('renders configured voice llm.modelOverride in /voice status embed', async () => {
+    const { ctx } = createVoiceFixture({ llmModelOverride: 'paid/gemini-voice-fast' });
+    const member = makeFakeMember('u_normal', null, { isAdmin: false });
+    const statusEdit = vi.fn(async () => undefined);
+    const statusCmd = {
+      guildId: 'g1',
+      channelId: 'tc1',
+      client: { user: { id: 'bot1' } },
+      user: { id: 'u_normal' },
+      member,
+      guild: member.guild,
+      inCachedGuild: () => true,
+      options: {
+        getSubcommand: () => 'status',
+      },
+      reply: vi.fn(async () => undefined),
+      deferReply: vi.fn(async () => undefined),
+      editReply: statusEdit,
+    } as unknown as ChatInputCommandInteraction;
+
+    await voiceCommand.execute(statusCmd, ctx);
+    expect(statusEdit).toHaveBeenCalledOnce();
+    const payload = statusEdit.mock.calls[0]?.[0] as {
+      embeds?: Array<{ data?: { description?: string } }>;
+    };
+    expect(payload.embeds?.[0]?.data?.description).toContain('`paid/gemini-voice-fast`');
   });
 });

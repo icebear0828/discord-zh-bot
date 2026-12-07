@@ -257,7 +257,12 @@ export async function generateAiReplyOp(
   const baseConfig = resolveTurnBaseConfig(deps, input.guildId, input.channelId);
   const { cfg, resolved, effectiveRegexRules } = baseConfig;
   const aiCfg = cfg.ai;
-  const effectiveModel = resolved.effectiveModel;
+  const voiceModelOverride = input.voiceMode?.enabled ? input.voiceMode.modelOverride?.trim() : '';
+  const effectiveModel = voiceModelOverride || resolved.effectiveModel;
+  const effectiveFallbackModel =
+    resolved.effectiveFallbackModel && resolved.effectiveFallbackModel !== effectiveModel
+      ? resolved.effectiveFallbackModel
+      : null;
 
   if (!deps.llmClient.isConfigured() || !effectiveModel) {
     return {
@@ -741,7 +746,7 @@ export async function generateAiReplyOp(
       const primaryCode: LlmErrorCode = primaryErr instanceof LlmError ? primaryErr.code : 'unknown';
       primaryAttempts = primaryErr instanceof LlmError ? primaryErr.attempts : 1;
       primaryFailedUsage = primaryErr instanceof LlmError ? primaryErr.usage : undefined;
-      const fallbackModel = resolved.effectiveFallbackModel;
+      const fallbackModel = effectiveFallbackModel;
       if (
         !fallbackModel ||
         primaryCode === 'not_configured' ||
@@ -1030,8 +1035,8 @@ export async function generateAiReplyOp(
       failedUsage?.totalTokens ?? failedPromptTokens + failedCompletionTokens;
     const attempts = fallbackStarted ? primaryAttempts + errAttempts : errAttempts;
     const failedModel =
-      fallbackStarted && resolved.effectiveFallbackModel
-        ? resolved.effectiveFallbackModel
+      fallbackStarted && effectiveFallbackModel
+        ? effectiveFallbackModel
         : effectiveModel;
     const failedCostUsd = isFreeTierAiModel(failedModel)
       ? 0

@@ -122,12 +122,17 @@ export const voiceCommand: CommandDefinition = {
           ? `${status.dailyTtsUsedChars} / ${status.dailyTtsSoftLimit} 字`
           : `${status.dailyTtsUsedChars} 字（无上限）`;
 
+      const voiceLlmText = status.llmModelOverride
+        ? `\`${status.llmModelOverride}\``
+        : '默认 (跟随文字频道)';
+
       const lines = [
         `• **实例状态**：${status.enabled ? (status.configured ? '✅ 已启用并就绪' : `⚠️ 已开启但未就绪（${status.unconfiguredReason ?? '配置异常'}）`) : '⏸️ 当前实例已关闭（VOICE_CHAT_ENABLED=false）'}`,
         `• **当前语音频道**：${session ? `<#${session.voiceChannelId}>（频道内真人 **${session.humanCount}** 人）` : '未连接'}`,
         `• **触发模式**：${modeText}`,
         `• **唤醒词**：${status.wakeWords.length > 0 ? status.wakeWords.map((w) => `\`${w}\``).join(' / ') : '未配置'}`,
         `• **本地 STT 服务**：${status.sttHealthy ? '✅ 在线正常' : '⚠️ 未连通'}`,
+        `• **语音 LLM 模型**：${voiceLlmText}`,
         `• **TTS 模型**：\`${status.ttsModel ?? '未配置'}\``,
         `• **今日 TTS 用量**：${quotaText}`,
         `• **点歌共存**：${status.musicActive ? '🎵 放歌中（开口说话时自动避让，说完恢复）' : '空闲'}`,
@@ -268,10 +273,15 @@ export const voiceCommand: CommandDefinition = {
           ? '1v1 免唤醒模式（直接开口即可对话）'
           : `多人模式（叫 ${status.wakeWords.map((w) => `\`${w}\``).join(' / ') || '唤醒词'} 触发，随后 ${status.hotWindowSec}s 热窗口免唤醒）`;
 
+      const voiceLlmText = res.snapshot.llmModelOverride
+        ? `\`${res.snapshot.llmModelOverride}\``
+        : '默认 (跟随文字频道)';
+
       const lines = [
         `• **频道**：<#${res.snapshot.voiceChannelId}>（当前真人 **${res.snapshot.humanCount}** 人）`,
         `• **模式**：${modeDesc}`,
         `• **本地 STT**：${res.sttHealthy ? '✅ 在线正常' : '⚠️ 暂未连通'}`,
+        `• **语音 LLM 模型**：${voiceLlmText}`,
         `• **TTS 模型**：\`${res.snapshot.ttsModel}\``,
       ];
       if (res.warning) {

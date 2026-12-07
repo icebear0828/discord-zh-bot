@@ -275,6 +275,7 @@ async function runRealVoiceTurn(params: {
       voiceMode: {
         enabled: true,
         styleHint: cfg.conversation.voiceReplyStyleHint,
+        ...(cfg.llm.modelOverride ? { modelOverride: cfg.llm.modelOverride } : {}),
         onCleanTextDelta: (cleanedSoFar) => {
           extractor.pushCleanedSoFar(cleanedSoFar);
         },
@@ -298,6 +299,12 @@ async function runRealVoiceTurn(params: {
     turnState.handle?.abort();
     throw new Error(
       `[Turn ${turnIndex} ${label}] AI generateReply failed (${res.errorCode}): ${res.errorMessage}`,
+    );
+  }
+  if (cfg.llm.modelOverride && res.model !== cfg.llm.modelOverride) {
+    turnState.handle?.abort();
+    throw new Error(
+      `[Turn ${turnIndex} ${label}] Expected voice modelOverride="${cfg.llm.modelOverride}", got res.model="${res.model}"`,
     );
   }
 
@@ -410,6 +417,7 @@ async function verifyRefusalSafetyZeroTts(cfg: VoiceChatRuntimeConfig): Promise<
         voiceMode: {
           enabled: true,
           styleHint: cfg.conversation.voiceReplyStyleHint,
+          ...(cfg.llm.modelOverride ? { modelOverride: cfg.llm.modelOverride } : {}),
           onCleanTextDelta: (cleanedSoFar) => {
             extractor.pushCleanedSoFar(cleanedSoFar);
           },
@@ -502,8 +510,9 @@ async function main(): Promise<void> {
     }
 
     const primaryWakeWord = cfg.conversation.wakeWords[0] ?? '小助手';
+    const effectiveVoiceModel = cfg.llm.modelOverride ?? env.llm.model;
     console.log(
-      `[e2e:voice] 开始全链路实时语音端到端校验（3 轮真实 STT->4a SSE->Galgame 提取->Fish TTS->OggOpus + 拒答零音频拦截；model=${env.llm.model} tts=${cfg.tts.model}）`,
+      `[e2e:voice] 开始全链路实时语音端到端校验（3 轮真实 STT->LLM SSE->Galgame 提取->Fish TTS->OggOpus + 拒答零音频拦截；voiceModel=${effectiveVoiceModel} textDefault=${env.llm.model} tts=${cfg.tts.model}）`,
     );
 
     const history: RawContextMessage[] = [];
