@@ -233,6 +233,7 @@ interface GuildVoiceChatSession {
   turnToken: number;
   activeTurnAbort: AbortController | null;
   activeTtsTurn: TtsTurnStreamHandle | null;
+  activeTtsPlayingStream: TtsTurnStreamHandle | null;
   emptyChannelTimer: NodeJS.Timeout | null;
   idleTimer: NodeJS.Timeout | null;
   disposed: boolean;
@@ -419,7 +420,11 @@ export class VoiceChatService {
           onTtsIdle: () => {
             const active = sessionRef;
             if (!active || active.disposed || this.sessions.get(params.guildId) !== active) return;
-            active.activeTtsTurn = null;
+            const finishedStream = active.activeTtsPlayingStream;
+            active.activeTtsPlayingStream = null;
+            if (active.activeTtsTurn === finishedStream) {
+              active.activeTtsTurn = null;
+            }
             const liveCfg = this.configStore.getConfig();
             if (liveCfg) {
               if (active.activeTurnSpeakerId !== null) {
@@ -432,7 +437,11 @@ export class VoiceChatService {
             const active = sessionRef;
             if (!active || active.disposed || this.sessions.get(params.guildId) !== active) return;
             this.logger.warn(`[voice:tts_player_error] guild=${params.guildId} err=${err.message}`);
-            active.activeTtsTurn = null;
+            const erroredStream = active.activeTtsPlayingStream;
+            active.activeTtsPlayingStream = null;
+            if (active.activeTtsTurn === erroredStream) {
+              active.activeTtsTurn = null;
+            }
             const liveCfg = this.configStore.getConfig();
             if (liveCfg) {
               this.refreshIdleTimer(active, liveCfg);
@@ -493,6 +502,7 @@ export class VoiceChatService {
       turnToken: 0,
       activeTurnAbort: null,
       activeTtsTurn: null,
+      activeTtsPlayingStream: null,
       emptyChannelTimer: null,
       idleTimer: null,
       disposed: false,
@@ -671,6 +681,9 @@ export class VoiceChatService {
 
     // Resolve speaker metadata & permissions
     const member = await this.resolveGuildMember(session, event.userId);
+    if (session.disposed || this.sessions.get(guildId) !== session) {
+      return;
+    }
     const userName =
       member?.displayName?.trim() ||
       member?.user.displayName?.trim() ||
@@ -737,6 +750,9 @@ export class VoiceChatService {
 
         if (!inHotWindow) {
           return;
+        }
+        if (session.activeTurnAbort !== null || session.activeTtsTurn !== null || session.lease.isTtsPlaying()) {
+          this.abortActiveTurn(session, 'multi_hot_window_follow_up');
         }
         session.hotWindowUntilMs = nowMs + cfg.conversation.hotWindowSec * 1000;
         effectivePrompt = corrected;
@@ -935,6 +951,10 @@ export class VoiceChatService {
       return;
     }
 
+    if (session.activeTurnAbort !== null || session.activeTtsTurn !== null || session.lease.isTtsPlaying()) {
+      this.abortActiveTurn(session, 'superseded_by_notification');
+    }
+
     const turnToken = ++session.turnToken;
     const turnStream = this.fishTtsClient.createTurnStream(cfg.tts);
     session.activeTtsTurn = turnStream;
@@ -976,6 +996,9 @@ export class VoiceChatService {
     };
     if (session.sessionAbort.signal.aborted) {
       return;
+    }
+    if (session.activeTurnAbort !== null || session.activeTtsTurn !== null || session.lease.isTtsPlaying()) {
+      this.abortActiveTurn(session, 'superseded_by_new_ai_turn');
     }
     session.sessionAbort.signal.addEventListener('abort', onSessionAbort, { once: true });
 
@@ -1167,6 +1190,7 @@ export class VoiceChatService {
       }
 
       session.receiverPipeline.resetBargeInCounters();
+      session.activeTtsPlayingStream = turnStream;
       session.lease.playTtsOggOpusStream(turnStream.opusStream, () => {
         turnStream.abort();
       });
@@ -1337,6 +1361,7 @@ export class VoiceChatService {
       session.activeTtsTurn.abort();
       session.activeTtsTurn = null;
     }
+    session.activeTtsPlayingStream = null;
 
     session.lease.stopTts();
     session.receiverPipeline.resetBargeInCounters();
@@ -1433,6 +1458,7 @@ export class VoiceChatService {
       session.activeTtsTurn.abort();
       session.activeTtsTurn = null;
     }
+    session.activeTtsPlayingStream = null;
 
     try {
       session.receiverPipeline.dispose();

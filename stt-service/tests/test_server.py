@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import http.client
 import io
 import json
+import socket
 import threading
 import urllib.error
 import urllib.request
@@ -227,3 +229,51 @@ def test_transcribe_rejects_odd_byte_pcm_and_unknown_route(
     status_404, body_404 = http_request(f"{base_url}/unknown")
     assert status_404 == 404
     assert body_404["ok"] is False
+
+
+def test_transcribe_413_closes_http11_keepalive_connection() -> None:
+    recognizer = FakeRecognizer()
+    small_limit = 512
+    httpd = create_server("127.0.0.1", 0, recognizer, max_body_bytes=small_limit)
+    port = httpd.server_address[1]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        # Send HTTP/1.1 keep-alive POST with unread oversized body bytes
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+            raw_req = (
+                b"POST /transcribe HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Connection: keep-alive\r\n"
+                b"Content-Type: audio/pcm\r\n"
+                + f"Content-Length: {small_limit + 128}\r\n\r\n".encode("ascii")
+                + (b"X" * (small_limit + 128))
+            )
+            sock.sendall(raw_req)
+            sock.settimeout(2.0)
+            chunks: list[bytes] = []
+            while True:
+                data = sock.recv(4096)
+                if not data:
+                    break
+                chunks.append(data)
+            raw_resp = b"".join(chunks)
+
+        assert b"HTTP/1.1 413" in raw_resp
+        assert b"Connection: close" in raw_resp
+        # Must contain exactly ONE HTTP response (server closed socket instead of reparsing unread body)
+        assert raw_resp.count(b"HTTP/1.1 ") == 1
+
+        # Server remains healthy for subsequent connections
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request("GET", "/health")
+            resp = conn.getresponse()
+            assert resp.status == 200
+            assert json.loads(resp.read().decode("utf-8"))["ok"] is True
+        finally:
+            conn.close()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=2)

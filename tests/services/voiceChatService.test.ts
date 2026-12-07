@@ -1076,4 +1076,103 @@ describe('VoiceChatService orchestrator', () => {
     h.service.handleVoiceStateUpdate('g1', null, 0, null);
     expect(h.service.hasActiveSession('g1')).toBe(false);
   });
+
+  it('cleanly aborts overlapping Turn 1 on multi-user hot-window follow-up without dropping Turn 2 TTS', async () => {
+    const turn1Deferred = createDeferred<GenerateAiReplyResult>();
+    const turn1Signals: AbortSignal[] = [];
+    let callIdx = 0;
+
+    const h = createHarness({
+      autoResolveFirstAudio: false,
+      humanMembers: [
+        makeMember('u1', '用户甲', { isAdmin: true }),
+        makeMember('u2', '用户乙', { isAdmin: false }),
+      ],
+      aiGenerateReply: async (input) => {
+        callIdx++;
+        if (callIdx === 1) {
+          if (input.abortSignal) turn1Signals.push(input.abortSignal);
+          // Turn 1 emits an early streaming sentence and starts TTS, then stays in-flight
+          input.voiceMode?.onCleanTextDelta?.('「第一轮正在说很长的话！」');
+          return turn1Deferred.promise;
+        }
+        const reply2 = '「第二轮热窗口追问的回复！」';
+        input.voiceMode?.onCleanTextDelta?.(reply2);
+        return {
+          ok: true,
+          replyText: reply2,
+          spokenReplySourceText: reply2,
+          chunks: [reply2],
+          allowedMentionUserIds: [],
+          storedMemoryCount: 0,
+          model: 'paid/gemini-4-argon',
+          attempts: 1,
+          usage: {
+            promptTokens: 30,
+            completionTokens: 15,
+            totalTokens: 45,
+            estimated: false,
+            costUsd: 0,
+            latencyMs: 80,
+          },
+        };
+      },
+    });
+    await h.joinDefault();
+
+    // Turn 1: u1 wakes bot in multi-user mode; TTS starts playing while LLM is still streaming
+    h.setSttQueue([
+      {
+        ok: true,
+        text: '小助手，给我讲个长故事',
+        language: 'zh',
+        emotion: 'NEUTRAL',
+        event: 'Speech',
+        durationSec: 1.2,
+        inferenceMs: 30,
+      },
+    ]);
+    await h.triggerUtterance(makeUtterance('u1', { endedAtMs: 1_700_000_000_000 }));
+    expect(h.ttsTurns).toHaveLength(1);
+    h.ttsTurns[0]!.resolveFirstAudio(true);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(h.playTtsSpy).toHaveBeenCalledTimes(1);
+
+    // Turn 2: short hot-window follow-up from active speaker u1 (no wake word, no 600ms VAD barge-in)
+    h.advanceNow(2000);
+    h.setSttQueue([
+      {
+        ok: true,
+        text: '换个短一点的笑话吧',
+        language: 'zh',
+        emotion: 'NEUTRAL',
+        event: 'Speech',
+        durationSec: 0.9,
+        inferenceMs: 25,
+      },
+    ]);
+    await h.triggerUtterance(makeUtterance('u1', { endedAtMs: 1_700_000_002_000 }));
+
+    // Turn 1 LLM signal and Turn 1 TTS stream MUST have been aborted before Turn 2 started
+    expect(turn1Signals[0]?.aborted).toBe(true);
+    expect(h.ttsTurns[0]?.aborted).toBe(true);
+    expect(h.stopTtsSpy).toHaveBeenCalledTimes(1);
+    expect(h.ttsTurns).toHaveLength(2);
+
+    // Even if a stale onTtsIdle fires while Turn 2 is awaiting firstAudioReady, Turn 2 TTS MUST NOT be dropped!
+    h.emitTtsIdle();
+    h.ttsTurns[1]!.resolveFirstAudio(true);
+    await new Promise((r) => setTimeout(r, 15));
+
+    expect(h.ttsTurns[1]?.aborted).toBe(false);
+    expect(h.ttsTurns[1]?.sentences).toEqual(['第二轮热窗口追问的回复！']);
+    expect(h.playTtsSpy).toHaveBeenCalledTimes(2);
+
+    // Cleanly settle Turn 1 deferred
+    turn1Deferred.resolve({
+      ok: false,
+      errorCode: 'aborted',
+      errorMessage: 'aborted',
+    });
+  });
 });

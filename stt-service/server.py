@@ -147,6 +147,7 @@ def create_server(
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
             if close_connection:
+                self.close_connection = True
                 self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(raw)
