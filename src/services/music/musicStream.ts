@@ -1,10 +1,22 @@
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable } from 'node:stream';
 
+export const MIN_OPUS_BITRATE_KBPS = 128;
+export const DEFAULT_OPUS_BITRATE_KBPS = 256;
+export const MAX_OPUS_BITRATE_KBPS = 384;
+
 export interface SpawnedAudioStream {
   stream: Readable;
   cleanup(): void;
   getLastErrorText(): string;
+}
+
+export function resolveTargetOpusBitrateKbps(channelBitrateBps?: number): number {
+  if (!channelBitrateBps || !Number.isFinite(channelBitrateBps) || channelBitrateBps <= 0) {
+    return DEFAULT_OPUS_BITRATE_KBPS;
+  }
+  const kbps = Math.round(channelBitrateBps / 1000);
+  return Math.max(MIN_OPUS_BITRATE_KBPS, Math.min(MAX_OPUS_BITRATE_KBPS, kbps));
 }
 
 function sanitizeHeaderValue(value: string): string {
@@ -27,7 +39,13 @@ export function spawnFfmpegOggOpusStream(
   url: string,
   headers: Readonly<Record<string, string>>,
   ffmpegPath = 'ffmpeg',
+  bitrateKbps = DEFAULT_OPUS_BITRATE_KBPS,
 ): SpawnedAudioStream {
+  const clampedBitrate = Math.max(
+    MIN_OPUS_BITRATE_KBPS,
+    Math.min(MAX_OPUS_BITRATE_KBPS, Math.round(bitrateKbps)),
+  );
+
   const args: string[] = [
     '-hide_banner',
     '-loglevel',
@@ -56,9 +74,15 @@ export function spawnFfmpegOggOpusStream(
     '-c:a',
     'libopus',
     '-b:a',
-    '128k',
+    `${clampedBitrate}k`,
     '-vbr',
     'on',
+    '-compression_level',
+    '10',
+    '-application',
+    'audio',
+    '-frame_duration',
+    '20',
     '-f',
     'ogg',
     'pipe:1',

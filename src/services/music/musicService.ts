@@ -10,7 +10,11 @@ import {
   type DiscordGatewayAdapterCreator,
 } from '@discordjs/voice';
 import { BiliMusicClient, BiliMusicError } from './biliMusicClient.js';
-import { spawnFfmpegOggOpusStream, type SpawnedAudioStream } from './musicStream.js';
+import {
+  resolveTargetOpusBitrateKbps,
+  spawnFfmpegOggOpusStream,
+  type SpawnedAudioStream,
+} from './musicStream.js';
 import type {
   BiliAudioStream,
   BiliSearchCandidate,
@@ -41,7 +45,7 @@ export interface VoiceSessionCallbacks {
 }
 
 export interface VoiceSessionHandle {
-  playStream(url: string, headers: Readonly<Record<string, string>>): void;
+  playStream(url: string, headers: Readonly<Record<string, string>>, bitrateKbps?: number): void;
   pause(): boolean;
   unpause(): boolean;
   stop(): void;
@@ -74,18 +78,6 @@ export class DiscordVoiceBridge implements VoiceBridge {
       adapterCreator: params.adapterCreator,
       selfDeaf: false,
       selfMute: false,
-      debug: true,
-    });
-
-    const redactVoiceDebug = (msg: string): string =>
-      msg
-        .replace(/"token":"[^"]*"/g, '"token":"[REDACTED]"')
-        .replace(/"secret_key":\[[^\]]*\]/g, '"secret_key":[REDACTED]');
-
-    connection.on('debug', (msg) => {
-      // Log voice handshake, DAVE MLS transitions, speaking op5, and state changes (skip noisy heartbeat ticks)
-      if (msg.includes('"op":3') || msg.includes('"op":6') || msg.includes('Heartbeat')) return;
-      console.info(`[voice:debug:${params.guildId}] ${redactVoiceDebug(msg).slice(0, 400)}`);
     });
 
     connection.on('error', (err) => {
@@ -169,9 +161,9 @@ export class DiscordVoiceBridge implements VoiceBridge {
     const ffmpegPath = this.ffmpegPath;
 
     return {
-      playStream(url: string, headers: Readonly<Record<string, string>>) {
+      playStream(url: string, headers: Readonly<Record<string, string>>, bitrateKbps?: number) {
         cleanupStream();
-        const spawned = spawnFfmpegOggOpusStream(url, headers, ffmpegPath);
+        const spawned = spawnFfmpegOggOpusStream(url, headers, ffmpegPath, bitrateKbps);
         activeStream = spawned;
         const resource = createAudioResource(spawned.stream, {
           inputType: StreamType.OggOpus,
@@ -241,10 +233,12 @@ export type MusicControlResult =
 interface GuildMusicSession {
   guildId: string;
   voiceChannelId: string;
+  voiceChannelBitrateBps?: number;
   textChannelId: string | null;
   voice: VoiceSessionHandle;
   status: MusicPlaybackStatus;
   loopMode: LoopMode;
+  opusBitrateKbps: number;
   current: MusicTrack | null;
   queue: MusicTrack[];
   startedAt: number | null;
@@ -303,6 +297,7 @@ export class MusicService {
   async enqueueByQuery(params: {
     guildId: string;
     voiceChannelId: string;
+    voiceChannelBitrate?: number;
     textChannelId: string | null;
     adapterCreator: DiscordGatewayAdapterCreator;
     query: string;
@@ -329,6 +324,7 @@ export class MusicService {
   async enqueueByBvid(params: {
     guildId: string;
     voiceChannelId: string;
+    voiceChannelBitrate?: number;
     textChannelId: string | null;
     adapterCreator: DiscordGatewayAdapterCreator;
     bvid: string;
@@ -356,6 +352,7 @@ export class MusicService {
   private async enqueueResolvedMeta(params: {
     guildId: string;
     voiceChannelId: string;
+    voiceChannelBitrate?: number;
     textChannelId: string | null;
     adapterCreator: DiscordGatewayAdapterCreator;
     meta: BiliVideoMeta;
@@ -388,6 +385,7 @@ export class MusicService {
         session = await this.createSession(
           params.guildId,
           params.voiceChannelId,
+          params.voiceChannelBitrate,
           params.textChannelId,
           params.adapterCreator,
         );
@@ -398,8 +396,14 @@ export class MusicService {
           errorMessage: err instanceof Error ? err.message : '无法加入语音频道，请检查机器人连接/说话权限。',
         };
       }
-    } else if (params.textChannelId) {
-      session.textChannelId = params.textChannelId;
+    } else {
+      if (params.textChannelId) {
+        session.textChannelId = params.textChannelId;
+      }
+      if (params.voiceChannelBitrate) {
+        session.voiceChannelBitrateBps = params.voiceChannelBitrate;
+        session.opusBitrateKbps = resolveTargetOpusBitrateKbps(params.voiceChannelBitrate);
+      }
     }
 
     this.clearIdleTimer(session);
@@ -451,6 +455,7 @@ export class MusicService {
   private async createSession(
     guildId: string,
     voiceChannelId: string,
+    voiceChannelBitrateBps: number | undefined,
     textChannelId: string | null,
     adapterCreator: DiscordGatewayAdapterCreator,
   ): Promise<GuildMusicSession> {
@@ -493,10 +498,12 @@ export class MusicService {
     const session: GuildMusicSession = {
       guildId,
       voiceChannelId,
+      ...(voiceChannelBitrateBps ? { voiceChannelBitrateBps } : {}),
       textChannelId,
       voice,
       status: 'idle',
       loopMode: 'off',
+      opusBitrateKbps: resolveTargetOpusBitrateKbps(voiceChannelBitrateBps),
       current: null,
       queue: [],
       startedAt: null,
@@ -552,7 +559,7 @@ export class MusicService {
 
     session.pendingBackupUrls = [...stream.backupUrls];
     session.pendingHeaders = { ...stream.headers };
-    session.voice.playStream(stream.url, stream.headers);
+    session.voice.playStream(stream.url, stream.headers, session.opusBitrateKbps);
     return { ok: true };
   }
 
@@ -563,7 +570,7 @@ export class MusicService {
     if (!session.hadPlayingState && session.pendingBackupUrls.length > 0) {
       const nextUrl = session.pendingBackupUrls.shift();
       if (nextUrl) {
-        session.voice.playStream(nextUrl, session.pendingHeaders);
+        session.voice.playStream(nextUrl, session.pendingHeaders, session.opusBitrateKbps);
         return;
       }
     }
@@ -756,6 +763,7 @@ export class MusicService {
       textChannelId: session.textChannelId,
       status: session.status,
       loopMode: session.loopMode,
+      opusBitrateKbps: session.opusBitrateKbps,
       current: session.current ? { ...session.current } : null,
       queue: session.queue.map((t) => ({ ...t })),
       startedAt: session.startedAt,

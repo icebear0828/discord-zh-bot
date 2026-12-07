@@ -57,6 +57,7 @@ export interface MusicGuildSnapshot {
   textChannelId: string | null;
   status: MusicPlaybackStatus;
   loopMode: LoopMode;
+  opusBitrateKbps: number;
   current: MusicTrack | null;
   queue: MusicTrack[];
   startedAt: number | null;

@@ -182,6 +182,7 @@ export const musicCommand: CommandDefinition = {
       const res = await musicSvc.enqueueByQuery({
         guildId: guildCtx.guildId,
         voiceChannelId: voiceCheck.voiceChannel.id,
+        voiceChannelBitrate: voiceCheck.voiceChannel.bitrate,
         textChannelId: interaction.channelId,
         adapterCreator: voiceCheck.adapterCreator,
         query,

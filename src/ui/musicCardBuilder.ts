@@ -74,7 +74,7 @@ export function buildMusicNowPlayingCard(
     const metaParts = [
       `UP主：**${truncateText(track.artist, 40)}**`,
       `时长：**${formatTrackDuration(track.durationSec)}**`,
-      ...(track.qualityLabel ? [`音质：**${track.qualityLabel}**`] : []),
+      `音质：**${track.qualityLabel ? `${track.qualityLabel} → ` : ''}Opus ${snapshot.opusBitrateKbps}K**`,
     ];
     lines.push(metaParts.join(' ｜ '));
     lines.push(

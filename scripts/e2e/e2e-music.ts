@@ -14,7 +14,7 @@ async function verifyOpusStreamDecodes(
   ffmpegPath: string,
 ): Promise<number> {
   return new Promise<number>((resolve, reject) => {
-    const spawned = spawnFfmpegOggOpusStream(url, headers, ffmpegPath);
+    const spawned = spawnFfmpegOggOpusStream(url, headers, ffmpegPath, 384);
     const resource = createAudioResource(spawned.stream, {
       inputType: StreamType.OggOpus,
     });

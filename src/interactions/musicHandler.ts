@@ -235,6 +235,7 @@ export async function handleMusicStringSelect(
   const res = await musicSvc.enqueueByBvid({
     guildId,
     voiceChannelId: voiceCheck.voiceChannel.id,
+    voiceChannelBitrate: voiceCheck.voiceChannel.bitrate,
     textChannelId: interaction.channelId,
     adapterCreator: voiceCheck.adapterCreator,
     bvid,

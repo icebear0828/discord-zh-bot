@@ -6,6 +6,7 @@ import {
   type VoiceSessionHandle,
   type VoiceSessionCallbacks,
 } from '../../src/services/music/musicService.js';
+import { resolveTargetOpusBitrateKbps } from '../../src/services/music/musicStream.js';
 import type { BiliAudioStream, BiliVideoMeta } from '../../src/services/music/types.js';
 
 interface FakeVoiceSession {
@@ -13,6 +14,7 @@ interface FakeVoiceSession {
   voiceChannelId: string;
   callbacks: VoiceSessionCallbacks;
   playedUrls: string[];
+  playedBitrates: Array<number | undefined>;
   paused: boolean;
   destroyed: boolean;
   stopCount: number;
@@ -36,12 +38,14 @@ function createFakeVoiceBridge(): {
         voiceChannelId: params.voiceChannelId,
         callbacks,
         playedUrls: [],
+        playedBitrates: [],
         paused: false,
         destroyed: false,
         stopCount: 0,
         handle: {
-          playStream(url) {
+          playStream(url, _headers, bitrateKbps) {
             state.playedUrls.push(url);
+            state.playedBitrates.push(bitrateKbps);
             state.paused = false;
           },
           pause() {
@@ -322,5 +326,34 @@ describe('MusicService', () => {
     vi.advanceTimersByTime(10);
     expect(vs.destroyed).toBe(true);
     expect(service.getSnapshot('g1')).toBeNull();
+  });
+
+  it('scales Opus bitrate cleanly to match high-bitrate voice channels up to 384k', async () => {
+    expect(resolveTargetOpusBitrateKbps(undefined)).toBe(256);
+    expect(resolveTargetOpusBitrateKbps(64_000)).toBe(128);
+    expect(resolveTargetOpusBitrateKbps(256_000)).toBe(256);
+    expect(resolveTargetOpusBitrateKbps(384_000)).toBe(384);
+    expect(resolveTargetOpusBitrateKbps(512_000)).toBe(384);
+
+    const { bridge, sessions } = createFakeVoiceBridge();
+    const resolver = createFakeResolver({ song1: makeMeta(1) });
+    const service = new MusicService(resolver, { voiceBridge: bridge });
+
+    const res = await service.enqueueByQuery({
+      guildId: 'g1',
+      voiceChannelId: 'vc1',
+      voiceChannelBitrate: 384_000,
+      textChannelId: 'tc1',
+      adapterCreator: dummyAdapter,
+      query: 'song1',
+      requestedById: 'u1',
+      requestedByName: 'Alice',
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.snapshot.opusBitrateKbps).toBe(384);
+    }
+    expect(sessions.get('g1')?.playedBitrates).toEqual([384]);
+    service.dispose();
   });
 });

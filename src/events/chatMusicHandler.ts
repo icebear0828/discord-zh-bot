@@ -54,6 +54,7 @@ export async function handleChatMusicMessage(
     const res = await musicSvc.enqueueByQuery({
       guildId: message.guild.id,
       voiceChannelId: voiceCheck.voiceChannel.id,
+      voiceChannelBitrate: voiceCheck.voiceChannel.bitrate,
       textChannelId: message.channelId,
       adapterCreator: voiceCheck.adapterCreator,
       query: intent.query,

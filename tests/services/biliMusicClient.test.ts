@@ -91,7 +91,7 @@ describe('bili helpers', () => {
 });
 
 describe('BiliMusicClient', () => {
-  it('bootstraps guest spi/nav WBI keys, searches videos, fetches view, and resolves best non-FLAC DASH audio stream', async () => {
+  it('bootstraps guest spi/nav WBI keys, searches videos, fetches view, and resolves highest-fidelity DASH audio stream with lower-tier fallbacks', async () => {
     const seenUrls: string[] = [];
     const seenCookies: string[] = [];
 
@@ -207,10 +207,13 @@ describe('BiliMusicClient', () => {
     });
 
     const stream = await client.resolveAudioStream('BV1xx411c7mD', 2002);
-    expect(stream.qualityId).toBe(30280);
-    expect(stream.qualityLabel).toBe('192K');
-    expect(stream.url).toBe('https://cdn.example/192k.m4s');
-    expect(stream.backupUrls).toEqual(['https://bak.example/192k.m4s']);
+    expect(stream.qualityId).toBe(30251);
+    expect(stream.qualityLabel).toBe('Hi-Res');
+    expect(stream.url).toBe('https://cdn.example/hires.flac');
+    expect(stream.backupUrls).toEqual([
+      'https://cdn.example/192k.m4s',
+      'https://cdn.example/64k.m4s',
+    ]);
     expect(stream.headers.Referer).toBe('https://www.bilibili.com/');
 
     // Ensure guest buvid3 cookie was attached on search/playurl requests

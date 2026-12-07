@@ -602,24 +602,30 @@ export class BiliMusicClient {
       };
     }
 
-    // Prefer non-FLAC 192K/132K AAC streams for Discord voice (128k Opus ceiling, fast start & low VPS bandwidth)
-    const nonFlac = candidates.filter((c) => !c.isFlac);
-    const pool = nonFlac.length > 0 ? nonFlac : candidates;
-    pool.sort((a, b) => {
-      const rank = (id: number): number => {
-        if (id === 30280) return 4;
-        if (id === 30232) return 3;
-        if (id === 30216) return 2;
-        return 1;
-      };
-      const diff = rank(b.qualityId) - rank(a.qualityId);
+    // Prefer highest-fidelity available audio stream (Hi-Res FLAC -> 192K -> 132K -> 64K)
+    // and append lower-tier fallback URLs in backupUrls so stream errors degrade gracefully.
+    const rankQuality = (id: number): number => {
+      if (id === 30251) return 5;
+      if (id === 30280) return 4;
+      if (id === 30232) return 3;
+      if (id === 30216) return 2;
+      return 1;
+    };
+    candidates.sort((a, b) => {
+      const diff = rankQuality(b.qualityId) - rankQuality(a.qualityId);
       return diff !== 0 ? diff : b.bandwidth - a.bandwidth;
     });
 
-    const chosen = pool[0]!;
+    const chosen = candidates[0]!;
+    const fallbackUrls = candidates
+      .slice(1)
+      .map((c) => c.url)
+      .filter((u) => u && u !== chosen.url);
+    const mergedBackups = [...new Set([...chosen.backupUrls, ...fallbackUrls])];
+
     return {
       url: chosen.url,
-      backupUrls: chosen.backupUrls,
+      backupUrls: mergedBackups,
       headers: this.buildPlaybackHeaders(),
       qualityId: chosen.qualityId,
       qualityLabel: qualityLabelFromId(chosen.qualityId, chosen.bandwidth),
