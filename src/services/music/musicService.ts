@@ -58,6 +58,33 @@ export interface VoiceConnectParams {
   adapterCreator: DiscordGatewayAdapterCreator;
 }
 
+export class VoiceChannelConflictError extends Error {
+  readonly code = 'different_voice_channel' as const;
+  readonly activeChannelId: string;
+  readonly requestedChannelId: string;
+
+  constructor(activeChannelId: string, requestedChannelId: string, message?: string) {
+    super(
+      message ??
+        `我已经在 <#${activeChannelId}> 语音频道里啦，请加入同一频道或先退出当前语音频道再试~`,
+    );
+    this.name = 'VoiceChannelConflictError';
+    this.activeChannelId = activeChannelId;
+    this.requestedChannelId = requestedChannelId;
+  }
+}
+
+export function isVoiceChannelConflictError(err: unknown): err is VoiceChannelConflictError {
+  if (err instanceof VoiceChannelConflictError) {
+    return true;
+  }
+  return (
+    err instanceof Error &&
+    'code' in err &&
+    (err as { code?: unknown }).code === 'different_voice_channel'
+  );
+}
+
 export interface VoiceBridge {
   connect(
     params: VoiceConnectParams,
@@ -281,11 +308,13 @@ export class MusicService {
   static createDefault(options: {
     biliCookie?: string;
     ffmpegPath?: string;
+    voiceBridge?: VoiceBridge;
     onTrackNotice?: (guildId: string, textChannelId: string | null, message: string) => void;
   }): MusicService {
     const biliClient = new BiliMusicClient({ cookie: options.biliCookie });
     return new MusicService(biliClient, {
       ffmpegPath: options.ffmpegPath,
+      voiceBridge: options.voiceBridge,
       onTrackNotice: options.onTrackNotice,
     });
   }
@@ -390,6 +419,13 @@ export class MusicService {
           params.adapterCreator,
         );
       } catch (err) {
+        if (isVoiceChannelConflictError(err)) {
+          return {
+            ok: false,
+            errorCode: 'different_voice_channel',
+            errorMessage: err.message,
+          };
+        }
         return {
           ok: false,
           errorCode: 'connect_failed',
