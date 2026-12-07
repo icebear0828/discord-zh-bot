@@ -1,0 +1,21 @@
+[Unit]
+Description=Local SenseVoiceSmall int8 STT Sidecar for zh-discord-bot
+After=network.target
+
+[Service]
+Type=simple
+User=c
+Group=c
+WorkingDirectory=/opt/zh-discord-bot/stt-service
+ExecStart=/home/c/.local/bin/uv run --frozen python server.py
+Restart=always
+RestartSec=3
+MemoryMax=1536M
+Environment=STT_HOST=127.0.0.1
+Environment=STT_PORT=18765
+Environment=STT_MODEL_DIR=/opt/zh-stt/models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17
+Environment=STT_NUM_THREADS=4
+SyslogIdentifier=zh-stt
+
+[Install]
+WantedBy=multi-user.target

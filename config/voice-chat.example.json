@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "stt": {
+    "baseUrl": "http://127.0.0.1:18765",
+    "timeoutMs": 8000,
+    "language": "auto",
+    "useItn": true,
+    "ignoredNonSpeechEvents": ["BGM", "Applause", "Laughter", "Cough", "Sneeze", "Breath"]
+  },
+  "vad": {
+    "silenceDurationMs": 550,
+    "minSpeechDurationMs": 280,
+    "maxUtteranceDurationMs": 25000,
+    "rmsSilenceThreshold": 180,
+    "minActiveFrameRatio": 0.2
+  },
+  "bargeIn": {
+    "enabled": true,
+    "soloContinuousSpeechMs": 500,
+    "multiActiveSpeakerSpeechMs": 600,
+    "bargeInRmsThreshold": 350,
+    "maxGapMs": 160
+  },
+  "conversation": {
+    "wakeWords": ["小助手"],
+    "stopPhrases": ["闭嘴", "别说了", "停一下", "停下", "打住", "先别说"],
+    "leavePhrases": ["退出语音", "退语音", "离开语音", "下麦"],
+    "allowNonAdminVoiceLeave": false,
+    "hotWindowSec": 25,
+    "multiUserHotWindowScope": "active_speaker",
+    "rollingContextMaxTurns": 15,
+    "rollingContextMaxAgeSec": 300,
+    "emptyChannelAutoLeaveSec": 60,
+    "idleAutoLeaveSec": 600,
+    "voiceReplyStyleHint": "[语音通话模式提示：当前群友正在语音频道实时与你说话。保持你的人设与 *动作神态* /（心理活动）描写，把真正说出口的台词放在「」引号内；口语台词自然简练（1~3句为宜），适合现场语音演绎。]"
+  },
+  "hotwords": {
+    "exactReplacements": {
+      "小住手": "小助手"
+    },
+    "regexReplacements": [
+      {
+        "pattern": "却魂|雀混|缺魂",
+        "flags": "g",
+        "replacement": "雀魂"
+      }
+    ]
+  },
+  "tts": {
+    "baseUrl": "https://api.fish.audio",
+    "endpointPath": "/v1/tts",
+    "model": "s2.1-pro-free",
+    "referenceId": "replace-with-fish-reference-id",
+    "format": "mp3",
+    "latency": "balanced",
+    "normalize": true,
+    "speed": 1.0,
+    "timeoutMs": 15000,
+    "maxRetries": 1,
+    "sentencePrefetchConcurrency": 2,
+    "opusBitrateKbps": 128,
+    "dailyCharSoftLimit": 20000,
+    "maxCharsPerTurn": 500
+  },
+  "dialogueExtractor": {
+    "quotePairs": [
+      ["「", "」"],
+      ["『", "』"],
+      ["“", "”"],
+      ["\"", "\""]
+    ],
+    "narrationPatterns": [
+      "\\*[^*]+\\*",
+      "（[^）]*）",
+      "\\([^)]*\\)"
+    ],
+    "minSentenceChars": 6,
+    "firstChunkMaxChars": 36
+  }
+}

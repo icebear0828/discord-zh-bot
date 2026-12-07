@@ -1,0 +1,17 @@
+[project]
+name = "zh-bot-stt-service"
+version = "0.1.0"
+description = "Local CPU SenseVoiceSmall int8 STT HTTP sidecar for zh-discord-bot"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=2.0.0",
+  "sherpa-onnx>=1.10.30",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
