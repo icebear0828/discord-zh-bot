@@ -39,14 +39,21 @@ export {
 } from './aiVisionLoader.js';
 
 const SELFIE_FALLBACK_FOOTNOTE_RE = /(?:\r?\n)?\*（📷 [^\r\n]*）\*\s*$/u;
+const BOT_SYSTEM_NOTICE_PREFIX_RE = /^(?:⚠️?|🔇|💤|ℹ️?|👋|🎵|⏭️?|⏸️?|▶️?|⏹️?|🎙️?)/u;
 const REAL_EPOCH_MS_FLOOR = 1_000_000_000_000;
 const ACTIVE_PROFILE_WINDOW_MAX_AGE_MS = 60 * 60_000;
 const STALE_CHANNEL_WINDOW_MAX_AGE_MS = 6 * 60 * 60_000;
 
-function sanitizeBotContextContent(rawText: string): string | null {
+export function isBotSystemNoticeContent(rawText: string): boolean {
+  const trimmed = rawText.trim();
+  if (!trimmed) return false;
+  return BOT_SYSTEM_NOTICE_PREFIX_RE.test(trimmed);
+}
+
+export function sanitizeBotContextContent(rawText: string): string | null {
   const withoutFootnote = rawText.replace(SELFIE_FALLBACK_FOOTNOTE_RE, '').trim();
   if (!withoutFootnote) return null;
-  if (withoutFootnote.startsWith('⚠️')) return null;
+  if (isBotSystemNoticeContent(withoutFootnote)) return null;
   if (isSafetyRefusalReply(withoutFootnote)) return null;
   return withoutFootnote;
 }

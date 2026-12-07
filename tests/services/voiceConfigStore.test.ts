@@ -129,7 +129,47 @@ describe('VoiceChatConfigStore', () => {
     expect(store.getLastError()).toBeNull();
     expect(cfg?.tts.referenceId).toBe('replace-with-fish-reference-id');
     expect(cfg?.conversation.wakeWords).toEqual(['小助手']);
+    expect(cfg?.conversation.echoUserTranscriptToTextChat).toBe(true);
+    expect(cfg?.conversation.rollingContextMaxAgeSec).toBe(1800);
     expect(cfg?.llm.modelOverride).toBeNull();
+  });
+
+  it('parses conversation.echoUserTranscriptToTextChat as boolean with backward-compatible true default and rejects invalid types', () => {
+    // 1. Omitted -> defaults cleanly to true
+    const omitted = createValidConfigObject();
+    delete (omitted['conversation'] as Record<string, unknown>)['echoUserTranscriptToTextChat'];
+    const omittedRes = parseVoiceChatRuntimeConfig(omitted);
+    expect(omittedRes.ok).toBe(true);
+    if (omittedRes.ok) {
+      expect(omittedRes.config.conversation.echoUserTranscriptToTextChat).toBe(true);
+    }
+
+    // 2. Explicit true -> true
+    const explicitTrue = createValidConfigObject();
+    (explicitTrue['conversation'] as Record<string, unknown>)['echoUserTranscriptToTextChat'] = true;
+    const trueRes = parseVoiceChatRuntimeConfig(explicitTrue);
+    expect(trueRes.ok).toBe(true);
+    if (trueRes.ok) {
+      expect(trueRes.config.conversation.echoUserTranscriptToTextChat).toBe(true);
+    }
+
+    // 3. Explicit false -> false
+    const explicitFalse = createValidConfigObject();
+    (explicitFalse['conversation'] as Record<string, unknown>)['echoUserTranscriptToTextChat'] = false;
+    const falseRes = parseVoiceChatRuntimeConfig(explicitFalse);
+    expect(falseRes.ok).toBe(true);
+    if (falseRes.ok) {
+      expect(falseRes.config.conversation.echoUserTranscriptToTextChat).toBe(false);
+    }
+
+    // 4. Invalid non-boolean values -> rejected
+    const invalidValues: unknown[] = [null, 'true', 'false', 1, 0, {}, []];
+    for (const badVal of invalidValues) {
+      const candidate = createValidConfigObject();
+      (candidate['conversation'] as Record<string, unknown>)['echoUserTranscriptToTextChat'] = badVal;
+      const res = parseVoiceChatRuntimeConfig(candidate);
+      expect(res.ok, `expected invalid echoUserTranscriptToTextChat=${JSON.stringify(badVal)}`).toBe(false);
+    }
   });
 
   it('parses llm.modelOverride as trimmed string, null, omitted backward-compatible default, and rejects invalid values', () => {

@@ -40,6 +40,7 @@ export interface ConversationRuntimeConfig {
   readonly rollingContextMaxAgeSec: number;
   readonly emptyChannelAutoLeaveSec: number;
   readonly idleAutoLeaveSec: number;
+  readonly echoUserTranscriptToTextChat: boolean;
   readonly voiceReplyStyleHint: string;
 }
 
@@ -299,6 +300,12 @@ export function parseVoiceChatRuntimeConfig(raw: unknown): VoiceConfigParseResul
   if (isErrObj(emptyChannelAutoLeaveSec)) return fail(emptyChannelAutoLeaveSec.err);
   const idleAutoLeaveSec = readNumber(convObj, 'idleAutoLeaveSec', 'conversation.', { min: 0 });
   if (isErrObj(idleAutoLeaveSec)) return fail(idleAutoLeaveSec.err);
+  let echoUserTranscriptToTextChat = true;
+  if (convObj['echoUserTranscriptToTextChat'] !== undefined) {
+    const parsedEcho = readBoolean(convObj, 'echoUserTranscriptToTextChat', 'conversation.');
+    if (isErrObj(parsedEcho)) return fail(parsedEcho.err);
+    echoUserTranscriptToTextChat = parsedEcho;
+  }
   const voiceReplyStyleHint = readString(convObj, 'voiceReplyStyleHint', 'conversation.');
   if (isErrObj(voiceReplyStyleHint)) return fail(voiceReplyStyleHint.err);
 
@@ -470,6 +477,7 @@ export function parseVoiceChatRuntimeConfig(raw: unknown): VoiceConfigParseResul
         rollingContextMaxAgeSec,
         emptyChannelAutoLeaveSec,
         idleAutoLeaveSec,
+        echoUserTranscriptToTextChat,
         voiceReplyStyleHint,
       },
       hotwords: {

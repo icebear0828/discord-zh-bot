@@ -39,6 +39,7 @@ import {
   type VoiceChannelLike,
   type VoiceGuildLike,
   type VoiceMemberLike,
+  type VoiceTextMessageLike,
 } from '../../src/services/voice/voiceChatService.js';
 
 function createSampleConfig(overrides?: {
@@ -47,6 +48,7 @@ function createSampleConfig(overrides?: {
   idleAutoLeaveSec?: number;
   hotWindowSec?: number;
   allowNonAdminVoiceLeave?: boolean;
+  echoUserTranscriptToTextChat?: boolean;
   llmModelOverride?: string | null;
 }): VoiceChatRuntimeConfig {
   return {
@@ -86,6 +88,7 @@ function createSampleConfig(overrides?: {
       rollingContextMaxAgeSec: 300,
       emptyChannelAutoLeaveSec: overrides?.emptyChannelAutoLeaveSec ?? 60,
       idleAutoLeaveSec: overrides?.idleAutoLeaveSec ?? 600,
+      echoUserTranscriptToTextChat: overrides?.echoUserTranscriptToTextChat ?? true,
       voiceReplyStyleHint: '[语音通话提示：请将台词写在「」内]',
     },
     hotwords: {
@@ -152,6 +155,8 @@ interface HarnessOptions {
   ) => Promise<GenerateAiReplyResult>;
   generateOcSelfie?: ImageService['generateOcSelfie'];
   withMusic?: boolean;
+  fetchedMessages?: VoiceTextMessageLike[];
+  onBeforeSend?: (payload: string | MessageCreateOptions) => Promise<void>;
 }
 
 function makeMember(
@@ -526,6 +531,7 @@ function createHarness(opts: HarnessOptions = {}) {
   });
 
   const sentMessages: Array<string | MessageCreateOptions> = [];
+  let fetchedMessagesList: VoiceTextMessageLike[] = [...(opts.fetchedMessages ?? [])];
   const membersMap = new Map<string, VoiceMemberLike>();
   const initialHumans = opts.humanMembers ?? [makeMember('u1', '用户甲', { isAdmin: true })];
   for (const m of initialHumans) {
@@ -540,11 +546,14 @@ function createHarness(opts: HarnessOptions = {}) {
     members: membersMap,
     isSendable: () => true,
     send: vi.fn(async (payload: string | MessageCreateOptions) => {
+      if (opts.onBeforeSend) {
+        await opts.onBeforeSend(payload);
+      }
       sentMessages.push(payload);
       return { id: `sent-${sentMessages.length}` };
     }),
     messages: {
-      fetch: vi.fn(async () => new Map()),
+      fetch: vi.fn(async () => new Map(fetchedMessagesList.map((m) => [m.id, m]))),
     },
   };
 
@@ -612,6 +621,9 @@ function createHarness(opts: HarnessOptions = {}) {
     guild,
     membersMap,
     sentMessages,
+    setFetchedMessages: (msgs: VoiceTextMessageLike[]) => {
+      fetchedMessagesList = [...msgs];
+    },
     joinDefault,
     triggerUtterance,
     triggerSpeechProgress,
@@ -661,10 +673,13 @@ describe('VoiceChatService orchestrator', () => {
     expect(h.aiCalls[0]?.voiceMode?.enabled).toBe(true);
     expect(h.aiCalls[0]?.voiceMode?.styleHint).toContain('「」');
 
-    // Full Galgame prose posted to VC built-in text chat
-    expect(h.sentMessages.length).toBeGreaterThanOrEqual(1);
-    const firstPost = h.sentMessages[0];
-    expect(typeof firstPost === 'object' ? firstPost.content : firstPost).toContain('*微微挑眉*');
+    // Silent user voice transcript echo posted first, followed by full Galgame prose
+    expect(h.sentMessages).toHaveLength(2);
+    const echoPost = h.sentMessages[0] as MessageCreateOptions;
+    expect(echoPost.content).toBe('🎙️ <@u1>：今晚去打雀魂吗？');
+    expect(echoPost.allowedMentions).toEqual({ parse: [] });
+    const replyPost = h.sentMessages[1];
+    expect(typeof replyPost === 'object' ? replyPost.content : replyPost).toContain('*微微挑眉*');
 
     // Fish TTS spoke ONLY dialogue inside 「」 (narration excluded!) and played after firstAudioReady
     expect(h.ttsTurns).toHaveLength(1);
@@ -959,8 +974,9 @@ describe('VoiceChatService orchestrator', () => {
 
     await h.triggerUtterance(makeUtterance('u1'));
 
-    // Galgame text & TTS already dispatched BEFORE selfie finishes!
-    expect(h.sentMessages).toHaveLength(1);
+    // Silent user echo & Galgame text & TTS already dispatched BEFORE selfie finishes!
+    expect(h.sentMessages).toHaveLength(2);
+    expect((h.sentMessages[0] as MessageCreateOptions).content).toBe('🎙️ <@u1>：拍张照看看');
     expect(h.playTtsSpy).toHaveBeenCalledOnce();
     expect(h.imageService.generateOcSelfie).toHaveBeenCalledOnce();
 
@@ -990,8 +1006,8 @@ describe('VoiceChatService orchestrator', () => {
     });
     await new Promise((r) => setTimeout(r, 15));
 
-    expect(h.sentMessages).toHaveLength(2);
-    const selfieMsg = h.sentMessages[1] as MessageCreateOptions;
+    expect(h.sentMessages).toHaveLength(3);
+    const selfieMsg = h.sentMessages[2] as MessageCreateOptions;
     expect(selfieMsg.embeds).toBeUndefined();
     const files = selfieMsg.files as AttachmentBuilder[];
     expect(files).toHaveLength(1);
@@ -1234,5 +1250,355 @@ describe('VoiceChatService orchestrator', () => {
     await withoutOverride.triggerUtterance(makeUtterance('u1'));
     expect(withoutOverride.aiCalls).toHaveLength(1);
     expect(withoutOverride.aiCalls[0]?.voiceMode?.modelOverride).toBeUndefined();
+  });
+
+  it('echoes engaged voice turns silently BEFORE bot replies with zero current-turn duplication, and skips echo when disabled or on silent multi-user chatter', async () => {
+    const events: string[] = [];
+    const uid1 = '100000000000000001';
+    const uid2 = '100000000000000002';
+
+    const h = createHarness({
+      withMusic: true,
+      humanMembers: [
+        makeMember(uid1, '用户甲', { isAdmin: true }),
+        makeMember(uid2, '用户乙', { isAdmin: false }),
+      ],
+      onBeforeSend: async (payload) => {
+        const content = typeof payload === 'string' ? payload : payload.content ?? '';
+        if (content.startsWith('🎙️')) {
+          events.push('echo:start');
+          // Simulate Discord REST latency on echo send to prove reply waits for echo completion
+          await new Promise((r) => setTimeout(r, 25));
+          events.push('echo:done');
+        } else if (content) {
+          events.push(`bot_post:${content.slice(0, 8)}`);
+        } else {
+          events.push('bot_post:embed');
+        }
+      },
+      aiGenerateReply: async (input) => {
+        events.push('ai:start');
+        const reply = '*歪了歪头*「嗯，收到啦！」';
+        input.voiceMode?.onCleanTextDelta?.(reply);
+        return {
+          ok: true,
+          replyText: reply,
+          spokenReplySourceText: reply,
+          chunks: [reply],
+          allowedMentionUserIds: [],
+          storedMemoryCount: 0,
+          model: 'paid/gemini-4-argon',
+          attempts: 1,
+          usage: {
+            promptTokens: 30,
+            completionTokens: 15,
+            totalTokens: 45,
+            estimated: false,
+            costUsd: 0,
+            latencyMs: 50,
+          },
+        };
+      },
+    });
+    await h.joinDefault();
+
+    // 1. Multi-user silent background chatter (!inHotWindow) -> MUST NOT echo to VC text chat
+    h.setSttQueue([
+      {
+        ok: true,
+        text: '旁边的路人甲闲聊一句',
+        language: 'zh',
+        emotion: 'NEUTRAL',
+        event: 'Speech',
+        durationSec: 1.0,
+        inferenceMs: 25,
+      },
+    ]);
+    await h.triggerUtterance(makeUtterance(uid2, { endedAtMs: 1_700_000_000_000 }));
+    expect(h.aiCalls).toHaveLength(0);
+    expect(h.sentMessages).toHaveLength(0);
+
+    // 2. Engaged wake turn -> fetch runs BEFORE echo, echo starts in parallel with AI, reply waits for echo
+    h.advanceNow(2000);
+    h.setSttQueue([
+      {
+        ok: true,
+        text: '小助手，今天打却魂吗？',
+        language: 'zh',
+        emotion: 'NEUTRAL',
+        event: 'Speech',
+        durationSec: 1.2,
+        inferenceMs: 30,
+      },
+    ]);
+    await h.triggerUtterance(makeUtterance(uid1, { endedAtMs: 1_700_000_002_000 }));
+    await new Promise((r) => setTimeout(r, 35));
+
+    expect(h.aiCalls).toHaveLength(1);
+    // Current turn MUST NOT be duplicated inside channelWindow
+    expect(
+      h.aiCalls[0]?.channelWindow?.some((m) => m.content.includes('今天打雀魂吗')),
+    ).toBe(false);
+    // Silent background chatter from uid2 IS still preserved in channelWindow
+    expect(
+      h.aiCalls[0]?.channelWindow?.some((m) => m.authorId === uid2 && m.content === '旁边的路人甲闲聊一句'),
+    ).toBe(true);
+    // Strict ordering: ai:start kicked off BEFORE echo finishes, and bot reply sent STRICTLY AFTER echo:done
+    expect(events.indexOf('ai:start')).toBeLessThan(events.indexOf('echo:done'));
+    expect(events.indexOf('echo:done')).toBeLessThan(events.indexOf('bot_post:*歪了歪头*「嗯'));
+
+    expect(h.sentMessages).toHaveLength(2);
+    expect(h.sentMessages[0]).toEqual({
+      content: `🎙️ <@${uid1}>：小助手，今天打雀魂吗？`,
+      allowedMentions: { parse: [] },
+    });
+    expect((h.sentMessages[1] as MessageCreateOptions).content).toBe('*歪了歪头*「嗯，收到啦！」');
+
+    // 3. Spoken music intent ALSO echoes silently BEFORE the music card
+    h.advanceNow(2000);
+    h.setSttQueue([
+      {
+        ok: true,
+        text: '小助手，放首晴天。',
+        language: 'zh',
+        emotion: 'NEUTRAL',
+        event: 'Speech',
+        durationSec: 1.1,
+        inferenceMs: 25,
+      },
+    ]);
+    await h.triggerUtterance(makeUtterance(uid1, { endedAtMs: 1_700_000_004_000 }));
+    await new Promise((r) => setTimeout(r, 35));
+
+    expect(h.sentMessages).toHaveLength(4);
+    expect(h.sentMessages[2]).toEqual({
+      content: `🎙️ <@${uid1}>：小助手，放首晴天。`,
+      allowedMentions: { parse: [] },
+    });
+    const musicCardMsg = h.sentMessages[3] as MessageCreateOptions;
+    expect(musicCardMsg.embeds).toHaveLength(1);
+    expect(events.lastIndexOf('echo:done')).toBeLessThan(events.lastIndexOf('bot_post:embed'));
+
+    // 4. echoUserTranscriptToTextChat: false disables user echo completely
+    const disabledEcho = createHarness({
+      configOverrides: { echoUserTranscriptToTextChat: false },
+    });
+    await disabledEcho.joinDefault();
+    disabledEcho.setSttQueue([
+      {
+        ok: true,
+        text: '关闭回显测试',
+        language: 'zh',
+        emotion: 'NEUTRAL',
+        event: 'Speech',
+        durationSec: 1.0,
+        inferenceMs: 25,
+      },
+    ]);
+    await disabledEcho.triggerUtterance(makeUtterance('u1'));
+    expect(disabledEcho.sentMessages).toHaveLength(1);
+    expect((disabledEcho.sentMessages[0] as MessageCreateOptions).content).toContain('*微微挑眉*');
+  });
+
+  it('reconstructs echoed user transcripts on leave/rejoin, drops leading orphan bot replies & system notices, and deduplicates against rollingTranscripts', async () => {
+    const uid1 = '100000000000000001';
+    const uid2 = '100000000000000002';
+    const member1 = makeMember(uid1, '用户甲', { isAdmin: true });
+    const member2 = makeMember(uid2, '用户乙', { isAdmin: false });
+
+    const fetchedOnRejoin: VoiceTextMessageLike[] = [
+      {
+        id: 'old-orphan-bot',
+        content: '*轻哼一声*「这是修复前遗留的孤立机器人回复」',
+        createdTimestamp: 1_700_000_001_000,
+        author: { id: 'bot1', bot: true, username: 'bot', displayName: '白虎姬' },
+      },
+      {
+        id: 'sys-leave-msg',
+        content: '🔇 语音频道里已经没人啦，我先退房休息咯~',
+        createdTimestamp: 1_700_000_002_000,
+        author: { id: 'bot1', bot: true, username: 'bot', displayName: '白虎姬' },
+      },
+      {
+        id: 'echo-prev-1',
+        content: `🎙️ <@${uid1}>：上一句提到 <@${uid2}> 了吗`,
+        createdTimestamp: 1_700_000_003_000,
+        author: { id: 'bot1', bot: true, username: 'bot', displayName: '白虎姬' },
+        mentions: {
+          members: new Map([
+            [uid1, { displayName: '用户甲' }],
+            [uid2, { displayName: '用户乙' }],
+          ]),
+        },
+      },
+      {
+        id: 'bot-reply-1',
+        content: '*微微挑眉*「提到了呀！」',
+        createdTimestamp: 1_700_000_004_000,
+        author: { id: 'bot1', bot: true, username: 'bot', displayName: '白虎姬' },
+      },
+      {
+        id: 'sys-idle-msg',
+        content: '💤 语音频道好久没动静啦，我先退房休息，想聊随时再叫我哦~',
+        createdTimestamp: 1_700_000_005_000,
+        author: { id: 'bot1', bot: true, username: 'bot', displayName: '白虎姬' },
+      },
+    ];
+
+    const h = createHarness({
+      humanMembers: [member1],
+      fetchedMessages: fetchedOnRejoin,
+    });
+    // Ensure guild cache has member2 even though only member1 is currently in VC
+    h.membersMap.set(uid2, member2);
+    // Simulate solo VC with only uid1 (keep member2 in guild cache separately)
+    const soloMembers = new Map<string, VoiceMemberLike>([
+      [uid1, member1],
+      ['bot1', makeMember('bot1', 'Bot', { bot: true })],
+    ]);
+    Object.defineProperty(h.voiceChannel, 'members', { value: soloMembers });
+
+    await h.joinDefault();
+
+    // Fresh session after leave/rejoin has empty rollingTranscripts
+    expect(h.service.getSessionSnapshot('g1')?.rollingTranscriptCount).toBe(0);
+
+    // Turn 1 after rejoin
+    h.advanceNow(10_000);
+    h.setSttQueue([
+      {
+        ok: true,
+        text: '那我们继续聊吧',
+        language: 'zh',
+        emotion: 'NEUTRAL',
+        event: 'Speech',
+        durationSec: 1.0,
+        inferenceMs: 25,
+      },
+    ]);
+    await h.triggerUtterance(makeUtterance(uid1, { endedAtMs: 1_700_000_010_000 }));
+
+    expect(h.aiCalls).toHaveLength(1);
+    expect(h.aiCalls[0]?.channelWindow).toEqual([
+      {
+        id: 'echo-prev-1',
+        authorId: uid1,
+        authorName: '用户甲',
+        isBot: false,
+        content: '上一句提到 @用户乙 了吗',
+        createdTimestamp: 1_700_000_003_000,
+      },
+      {
+        id: 'bot-reply-1',
+        authorId: 'bot1',
+        authorName: '白虎姬',
+        isBot: true,
+        content: '*微微挑眉*「提到了呀！」',
+        createdTimestamp: 1_700_000_004_000,
+        hasImages: false,
+        hasEmbeds: false,
+      },
+    ]);
+
+    // Turn 2: Discord VC text chat now includes Turn 1's echoed message ('sent-1') and bot reply ('sent-2').
+    // Verify in-memory rollingTranscript for Turn 1 is deduplicated cleanly (exact discordMessageId match)!
+    h.setFetchedMessages([
+      ...fetchedOnRejoin,
+      {
+        id: 'sent-1',
+        content: `🎙️ <@${uid1}>：那我们继续聊吧`,
+        createdTimestamp: 1_700_000_010_100,
+        author: { id: 'bot1', bot: true, username: 'bot', displayName: '白虎姬' },
+      },
+      {
+        id: 'sent-2',
+        content: '*微微挑眉*「哼，听到你说话啦！」',
+        createdTimestamp: 1_700_000_010_500,
+        author: { id: 'bot1', bot: true, username: 'bot', displayName: '白虎姬' },
+      },
+    ]);
+
+    h.advanceNow(5_000);
+    h.setSttQueue([
+      {
+        ok: true,
+        text: '第三句验证去重',
+        language: 'zh',
+        emotion: 'NEUTRAL',
+        event: 'Speech',
+        durationSec: 1.0,
+        inferenceMs: 25,
+      },
+    ]);
+    await h.triggerUtterance(makeUtterance(uid1, { endedAtMs: 1_700_000_015_000 }));
+
+    expect(h.aiCalls).toHaveLength(2);
+    const turn2Window = h.aiCalls[1]?.channelWindow ?? [];
+    const matchingTurn1 = turn2Window.filter((m) => m.content === '那我们继续聊吧');
+    expect(matchingTurn1).toHaveLength(1);
+    expect(matchingTurn1[0]?.authorId).toBe(uid1);
+    expect(matchingTurn1[0]?.isBot).toBe(false);
+
+    // Also verify timestamp+author+content fallback dedup when fetched message ID differs from recorded discordMessageId
+    h.setFetchedMessages([
+      {
+        id: 'external-id-different-from-sent-3',
+        content: `🎙️ <@${uid1}>：第三句验证去重`,
+        createdTimestamp: 1_700_000_015_200,
+        author: { id: 'bot1', bot: true, username: 'bot', displayName: '白虎姬' },
+      },
+    ]);
+    h.advanceNow(4_000);
+    h.setSttQueue([
+      {
+        ok: true,
+        text: '第四句验证时间窗去重',
+        language: 'zh',
+        emotion: 'NEUTRAL',
+        event: 'Speech',
+        durationSec: 1.0,
+        inferenceMs: 25,
+      },
+    ]);
+    await h.triggerUtterance(makeUtterance(uid1, { endedAtMs: 1_700_000_019_000 }));
+    expect(h.aiCalls).toHaveLength(3);
+    const matchingTurn2 = (h.aiCalls[2]?.channelWindow ?? []).filter(
+      (m) => m.content === '第三句验证去重',
+    );
+    expect(matchingTurn2).toHaveLength(1);
+
+    // Edge case: VC text history has ONLY orphan bot replies + system notices (no human messages) -> empty window
+    const hOnlyOrphans = createHarness({
+      humanMembers: [makeMember(uid1, '用户甲', { isAdmin: true })],
+      fetchedMessages: [
+        {
+          id: 'orphan-1',
+          content: '旧孤立回复一',
+          createdTimestamp: 1_700_000_001_000,
+          author: { id: 'bot1', bot: true, username: 'bot', displayName: '白虎姬' },
+        },
+        {
+          id: 'orphan-2',
+          content: '🔇 语音频道里已经没人啦，我先退房休息咯~',
+          createdTimestamp: 1_700_000_002_000,
+          author: { id: 'bot1', bot: true, username: 'bot', displayName: '白虎姬' },
+        },
+      ],
+    });
+    await hOnlyOrphans.joinDefault();
+    hOnlyOrphans.setSttQueue([
+      {
+        ok: true,
+        text: '你好呀',
+        language: 'zh',
+        emotion: 'NEUTRAL',
+        event: 'Speech',
+        durationSec: 1.0,
+        inferenceMs: 25,
+      },
+    ]);
+    await hOnlyOrphans.triggerUtterance(makeUtterance(uid1));
+    expect(hOnlyOrphans.aiCalls).toHaveLength(1);
+    expect(hOnlyOrphans.aiCalls[0]?.channelWindow).toEqual([]);
   });
 });

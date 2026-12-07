@@ -5,6 +5,8 @@ import {
 import type { DiscordGatewayAdapterCreator } from '@discordjs/voice';
 import type { GuildConfigRepo } from '../../db/repositories/guildConfigRepo.js';
 import { buildMusicNowPlayingCard, buildMusicQueueEmbed } from '../../ui/musicCardBuilder.js';
+import { isRecord } from '../../utils/common.js';
+import { isBotSystemNoticeContent } from '../ai/aiHistoryAndVision.js';
 import { resolveDiscordUserMentions } from '../aiRegex.js';
 import type { AiService, RawContextMessage } from '../aiService.js';
 import type { CompiledOcSelfiePrompt } from '../ai/selfie/selfieTypesAndDefaults.js';
@@ -213,7 +215,11 @@ interface RollingTranscriptEntry {
   readonly userName: string;
   readonly text: string;
   readonly timestamp: number;
+  discordMessageId?: string;
 }
+
+const VOICE_ECHO_TRANSCRIPT_RE = /^🎙️?\s*<@!?(\d+)>[：:]\s*([\s\S]+)$/u;
+const VOICE_ECHO_DEDUP_WINDOW_MS = 15_000;
 
 interface GuildVoiceChatSession {
   readonly guildId: string;
@@ -770,7 +776,7 @@ export class VoiceChatService {
       effectivePrompt = match.kind === 'wake' ? match.strippedContent || corrected : corrected;
     }
 
-    this.pushRollingTranscript(
+    const rollingEntry = this.pushRollingTranscript(
       session,
       {
         id: turnMessageId,
@@ -794,6 +800,8 @@ export class VoiceChatService {
           musicIntent,
           event.userId,
           userName,
+          corrected,
+          rollingEntry,
         );
         return;
       }
@@ -817,6 +825,8 @@ export class VoiceChatService {
       isAdmin,
       turnMessageId,
       utteranceTs,
+      rawSpokenText: corrected,
+      rollingEntry,
       effectivePrompt,
       contextWindowMessages: guildCfg.ai.contextWindowMessages,
     });
@@ -828,9 +838,23 @@ export class VoiceChatService {
     intent: NonNullable<ReturnType<typeof parseChatMusicIntent>>,
     userId: string,
     userName: string,
+    rawSpokenText: string,
+    rollingEntry: RollingTranscriptEntry,
   ): Promise<void> {
     const musicSvc = this.musicService;
     if (!musicSvc) return;
+
+    const echoPromise = this.echoUserTranscriptIfEnabled(
+      session,
+      cfg,
+      userId,
+      rawSpokenText,
+      rollingEntry,
+    );
+    const sendAfterEcho = async (payload: string | MessageCreateOptions): Promise<void> => {
+      await echoPromise;
+      await this.sendToVoiceTextChat(session, payload);
+    };
 
     if (intent.action === 'play') {
       const res = await musicSvc.enqueueByQuery({
@@ -845,7 +869,7 @@ export class VoiceChatService {
       });
 
       if (!res.ok) {
-        await this.sendToVoiceTextChat(session, { content: `⚠️ ${res.errorMessage}` });
+        await sendAfterEcho({ content: `⚠️ ${res.errorMessage}` });
         this.speakShortNotification(session, cfg, '哎呀，这首歌没找到或者放不了，换一首试试吧。');
         return;
       }
@@ -853,7 +877,7 @@ export class VoiceChatService {
       const notice = res.startedImmediately
         ? `🎵 语音点播成功，正在播放 **${res.track.title}**~`
         : `🎵 已将 **${res.track.title}** 加入队列第 **#${res.queuePosition}** 位~`;
-      await this.sendToVoiceTextChat(session, buildMusicNowPlayingCard(res.snapshot, notice));
+      await sendAfterEcho(buildMusicNowPlayingCard(res.snapshot, notice));
 
       const spokenAck = res.startedImmediately
         ? `好呀，这就给你放${res.track.title}。`
@@ -864,7 +888,7 @@ export class VoiceChatService {
 
     if (intent.action === 'skip') {
       const res = musicSvc.skip(session.guildId);
-      await this.sendToVoiceTextChat(session, {
+      await sendAfterEcho({
         content: res.ok
           ? `⏭️ 已跳过 **${res.skippedTrack?.title ?? '当前歌曲'}**~`
           : `⚠️ ${res.errorMessage}`,
@@ -880,14 +904,13 @@ export class VoiceChatService {
     if (intent.action === 'pause' || intent.action === 'resume') {
       const res = musicSvc.togglePause(session.guildId, intent.action === 'pause');
       if (!res.ok || !res.snapshot) {
-        await this.sendToVoiceTextChat(session, {
+        await sendAfterEcho({
           content: `⚠️ ${res.ok ? '当前没有正在播放的歌曲。' : res.errorMessage}`,
         });
         this.speakShortNotification(session, cfg, '现在还没在放歌呢。');
         return;
       }
-      await this.sendToVoiceTextChat(
-        session,
+      await sendAfterEcho(
         buildMusicNowPlayingCard(
           res.snapshot,
           res.paused ? '⏸️ 已暂停音乐播放~' : '▶️ 已恢复音乐播放~',
@@ -904,7 +927,7 @@ export class VoiceChatService {
     if (intent.action === 'stop') {
       // Stop music ONLY; keep VoiceChatService lease active!
       const res = musicSvc.stop(session.guildId);
-      await this.sendToVoiceTextChat(session, {
+      await sendAfterEcho({
         content: res.ok
           ? '⏹️ 已停止音乐播放，我还在语音频道里陪你聊天哦~'
           : `⚠️ ${res.errorMessage}`,
@@ -920,11 +943,11 @@ export class VoiceChatService {
     if (intent.action === 'queue') {
       const snap = musicSvc.getSnapshot(session.guildId);
       if (!snap) {
-        await this.sendToVoiceTextChat(session, { content: '🎵 当前没有正在播放的歌曲哦~' });
+        await sendAfterEcho({ content: '🎵 当前没有正在播放的歌曲哦~' });
         this.speakShortNotification(session, cfg, '当前歌单是空的哦。');
         return;
       }
-      await this.sendToVoiceTextChat(session, { embeds: [buildMusicQueueEmbed(snap)] });
+      await sendAfterEcho({ embeds: [buildMusicQueueEmbed(snap)] });
       const spokenAck = snap.current
         ? `现在正在放${snap.current.title}，后面还有${snap.queue.length}首。`
         : '当前歌单是空的哦。';
@@ -976,6 +999,8 @@ export class VoiceChatService {
     readonly isAdmin: boolean;
     readonly turnMessageId: string;
     readonly utteranceTs: number;
+    readonly rawSpokenText: string;
+    readonly rollingEntry: RollingTranscriptEntry;
     readonly effectivePrompt: string;
     readonly contextWindowMessages: number;
   }): Promise<void> {
@@ -989,6 +1014,8 @@ export class VoiceChatService {
       isAdmin,
       turnMessageId,
       utteranceTs,
+      rawSpokenText,
+      rollingEntry,
       effectivePrompt,
       contextWindowMessages,
     } = params;
@@ -1060,6 +1087,7 @@ export class VoiceChatService {
     );
 
     try {
+      // Fetch VC history BEFORE echoing the current turn so messages.fetch never pulls it back as a duplicate
       const channelWindow = await this.buildUnifiedChannelWindow(
         session,
         cfg,
@@ -1070,7 +1098,8 @@ export class VoiceChatService {
         return;
       }
 
-      const res = await this.aiService.generateReply(
+      // Kick off LLM generation FIRST (0 ms TTFB overhead), then fire silent user transcript echo in parallel
+      const replyPromise = this.aiService.generateReply(
         {
           guildId: session.guildId,
           channelId: session.voiceChannelId,
@@ -1114,6 +1143,16 @@ export class VoiceChatService {
         session.botUserId,
       );
 
+      const echoPromise = this.echoUserTranscriptIfEnabled(
+        session,
+        cfg,
+        userId,
+        rawSpokenText,
+        rollingEntry,
+      );
+
+      const res = await replyPromise;
+
       if (session.disposed || turnAbort.signal.aborted || session.turnToken !== turnToken) {
         turnState.stream?.abort();
         return;
@@ -1130,6 +1169,7 @@ export class VoiceChatService {
         this.logger.warn(
           `[voice:ai_error] code=${res.errorCode} guild=${session.guildId} user=${userHandle}(${userId}) msg=${res.errorMessage}`,
         );
+        await echoPromise;
         await this.sendToVoiceTextChat(session, {
           content: `⚠️ ${res.errorMessage}`,
         });
@@ -1142,6 +1182,12 @@ export class VoiceChatService {
 
       session.hotWindowUntilMs = this.nowFn() + cfg.conversation.hotWindowSec * 1000;
       this.refreshIdleTimer(session, cfg);
+
+      // Ensure user transcript echo lands ABOVE the bot reply in strict chronological order
+      await echoPromise;
+      if (session.disposed || turnAbort.signal.aborted || session.turnToken !== turnToken) {
+        return;
+      }
 
       // Immediately post full Galgame prose to VC built-in text chat
       for (const chunk of res.chunks) {
@@ -1270,6 +1316,18 @@ export class VoiceChatService {
     excludeMessageId: string,
   ): Promise<RawContextMessage[]> {
     const byId = new Map<string, RawContextMessage>();
+    const fetchedNonBotMessages: RawContextMessage[] = [];
+
+    const resolveUserDisplayName = (msg: VoiceTextMessageLike, uid: string): string | null => {
+      const fromMention = msg.mentions?.members?.get(uid)?.displayName;
+      if (fromMention?.trim()) return fromMention.trim();
+      const fromCache = session.guild.members.cache.get(uid)?.displayName;
+      if (fromCache?.trim()) return fromCache.trim();
+      const fromVc = session.voiceChannel.members.get(uid)?.displayName;
+      if (fromVc?.trim()) return fromVc.trim();
+      const fromUser = msg.mentions?.users?.get(uid);
+      return (fromUser?.displayName ?? fromUser?.username)?.trim() || null;
+    };
 
     // 1. Fetch recent VC built-in text chat history
     if (contextWindowMessages > 0 && session.voiceChannel.messages?.fetch) {
@@ -1278,35 +1336,76 @@ export class VoiceChatService {
           limit: Math.min(50, contextWindowMessages + 10),
         });
         for (const msg of fetched.values()) {
-          const content = resolveDiscordUserMentions(msg.content, session.botUserId, (uid) => {
-            const fromMention = msg.mentions?.members?.get(uid)?.displayName;
-            if (fromMention?.trim()) return fromMention.trim();
-            const fromCache = session.guild.members.cache.get(uid)?.displayName;
-            if (fromCache?.trim()) return fromCache.trim();
-            const fromUser = msg.mentions?.users?.get(uid);
-            return (fromUser?.displayName ?? fromUser?.username)?.trim() || null;
-          });
-          byId.set(msg.id, {
+          if (msg.id === excludeMessageId) continue;
+
+          // Match echoed user voice transcripts on RAW msg.content BEFORE resolveDiscordUserMentions
+          if (msg.author.id === session.botUserId) {
+            const echoMatch = VOICE_ECHO_TRANSCRIPT_RE.exec(msg.content.trim());
+            if (echoMatch) {
+              const uid = echoMatch[1]!;
+              const rawBody = echoMatch[2]!.trim();
+              if (!rawBody) continue;
+              const transcriptBody = resolveDiscordUserMentions(rawBody, session.botUserId, (mentionId) =>
+                resolveUserDisplayName(msg, mentionId),
+              ).trim();
+              if (!transcriptBody) continue;
+              const reconstructed: RawContextMessage = {
+                id: msg.id,
+                authorId: uid,
+                authorName: resolveUserDisplayName(msg, uid) ?? uid,
+                isBot: false,
+                content: transcriptBody,
+                createdTimestamp: msg.createdTimestamp,
+              };
+              byId.set(msg.id, reconstructed);
+              fetchedNonBotMessages.push(reconstructed);
+              continue;
+            }
+          }
+
+          const isBotMsg = msg.author.bot || msg.author.id === session.botUserId;
+          const hasEmbeds = Array.isArray(msg.embeds) && msg.embeds.length > 0;
+          if (isBotMsg && (hasEmbeds || isBotSystemNoticeContent(msg.content))) {
+            continue;
+          }
+
+          const content = resolveDiscordUserMentions(msg.content, session.botUserId, (uid) =>
+            resolveUserDisplayName(msg, uid),
+          );
+          const rawEntry: RawContextMessage = {
             id: msg.id,
             authorId: msg.author.id,
             authorName:
               msg.member?.displayName ?? msg.author.displayName ?? msg.author.username,
-            isBot: msg.author.bot,
+            isBot: isBotMsg,
             content,
             createdTimestamp: msg.createdTimestamp,
             hasImages: Boolean(msg.attachments && msg.attachments.size > 0),
-            hasEmbeds: Array.isArray(msg.embeds) && msg.embeds.length > 0,
-          });
+            hasEmbeds,
+          };
+          byId.set(msg.id, rawEntry);
+          if (!isBotMsg) {
+            fetchedNonBotMessages.push(rawEntry);
+          }
         }
       } catch {
         // Missing ReadMessageHistory permission in VC text chat — fall back to rolling transcripts only
       }
     }
 
-    // 2. Merge rolling spoken transcripts chronologically
+    // 2. Merge rolling spoken transcripts chronologically with dedup against fetched echo messages
     this.pruneRollingTranscripts(session, cfg, this.nowFn());
     for (const entry of session.rollingTranscripts) {
       if (entry.id === excludeMessageId || byId.has(entry.id)) continue;
+      if (entry.discordMessageId && byId.has(entry.discordMessageId)) continue;
+      const trimmedText = entry.text.trim();
+      const duplicateInFetched = fetchedNonBotMessages.some(
+        (m) =>
+          m.authorId === entry.userId &&
+          m.content.trim() === trimmedText &&
+          Math.abs(m.createdTimestamp - entry.timestamp) <= VOICE_ECHO_DEDUP_WINDOW_MS,
+      );
+      if (duplicateInFetched) continue;
       byId.set(entry.id, {
         id: entry.id,
         authorId: entry.userId,
@@ -1317,7 +1416,15 @@ export class VoiceChatService {
       });
     }
 
-    return [...byId.values()].sort((a, b) => a.createdTimestamp - b.createdTimestamp);
+    // 3. Sort chronologically and drop leading orphan bot replies before the first human turn
+    const sorted = [...byId.values()].sort((a, b) => a.createdTimestamp - b.createdTimestamp);
+    const firstHumanIdx = sorted.findIndex(
+      (m) => !m.isBot && m.authorId !== session.botUserId,
+    );
+    if (firstHumanIdx < 0) {
+      return [];
+    }
+    return firstHumanIdx > 0 ? sorted.slice(firstHumanIdx) : sorted;
   }
 
   private pushRollingTranscript(
@@ -1325,11 +1432,14 @@ export class VoiceChatService {
     entry: RollingTranscriptEntry,
     cfg: VoiceChatRuntimeConfig,
     nowMs: number,
-  ): void {
-    if (!session.rollingTranscripts.some((t) => t.id === entry.id)) {
-      session.rollingTranscripts.push(entry);
+  ): RollingTranscriptEntry {
+    let stored = session.rollingTranscripts.find((t) => t.id === entry.id);
+    if (!stored) {
+      stored = entry;
+      session.rollingTranscripts.push(stored);
     }
     this.pruneRollingTranscripts(session, cfg, nowMs);
+    return stored;
   }
 
   private pruneRollingTranscripts(
@@ -1501,10 +1611,34 @@ export class VoiceChatService {
     return null;
   }
 
+  private async echoUserTranscriptIfEnabled(
+    session: GuildVoiceChatSession,
+    cfg: VoiceChatRuntimeConfig,
+    userId: string,
+    transcriptText: string,
+    rollingEntry: RollingTranscriptEntry,
+  ): Promise<string | null> {
+    if (!cfg.conversation.echoUserTranscriptToTextChat) {
+      return null;
+    }
+    const cleanText = transcriptText.trim();
+    if (!cleanText || session.disposed) {
+      return null;
+    }
+    const sentId = await this.sendToVoiceTextChat(session, {
+      content: `🎙️ <@${userId}>：${cleanText}`,
+      allowedMentions: { parse: [] },
+    });
+    if (sentId) {
+      rollingEntry.discordMessageId = sentId;
+    }
+    return sentId;
+  }
+
   private async sendToVoiceTextChat(
     session: GuildVoiceChatSession,
     payload: string | MessageCreateOptions,
-  ): Promise<void> {
+  ): Promise<string | null> {
     const targets: VoiceTextChannelLike[] = [];
     if (session.voiceChannel.send && session.voiceChannel.isSendable?.() !== false) {
       targets.push(session.voiceChannel);
@@ -1520,14 +1654,18 @@ export class VoiceChatService {
 
     for (const target of targets) {
       try {
-        await target.send?.(payload);
-        return;
+        const sent = await target.send?.(payload);
+        if (isRecord(sent) && typeof sent['id'] === 'string' && sent['id'].trim()) {
+          return sent['id'];
+        }
+        return null;
       } catch (err) {
         this.logger.warn(
           `[voice:text_send_failed] guild=${session.guildId} channel=${target.id} err=${err instanceof Error ? err.message : String(err)}`,
         );
       }
     }
+    return null;
   }
 
   private buildSessionSnapshot(

@@ -4,6 +4,11 @@ import { createDatabase } from '../../src/db/database.js';
 import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import {
+  isBotSystemNoticeContent,
+  mergeConversationHistory,
+  sanitizeBotContextContent,
+} from '../../src/services/ai/aiHistoryAndVision.js';
+import {
   isLikelyLeadingRefusalPrefix,
   isSafetyRefusalReply,
 } from '../../src/services/ai/aiSafetyAndTokens.js';
@@ -1344,5 +1349,135 @@ describe('AiService voice streaming, thought stripping, refusal safety guard, an
     expect(diffFbModels).toContain('paid/gemini-voice-fast');
     expect(diffFbModels[diffFbModels.length - 1]).toBe('paid/gemini-4-carbon');
     hDiffFb.db.close();
+  });
+
+  it('filters voice and music bot system notices from sanitizeBotContextContent and mergeConversationHistory while preserving normal replies and replyChain', () => {
+    const notices = [
+      '⚠️ 网络开小差了，请稍后再试',
+      '🔇 语音频道里已经没人啦，我先退房休息咯~',
+      '💤 语音频道好久没动静啦，我先退房休息，想聊随时再叫我哦~',
+      'ℹ️ 今日语音合成字符已达软上限（20000 字），本服今日后续回复将仅以文字形式发送。',
+      '👋 收到，我先退出语音频道啦，想聊随时再叫我~',
+      '🎵 语音点播成功，正在播放 **晴天**~',
+      '⏭️ 已跳过 **晴天**~',
+      '⏸️ 已暂停音乐播放~',
+      '▶️ 已恢复音乐播放~',
+      '⏹️ 已停止音乐播放，我还在语音频道里陪你聊天哦~',
+      '🎙️ <@100000000000000001>：未经解析的语音回显',
+      '🎙 <@100000000000000001>：无FE0F的语音回显',
+    ];
+
+    for (const notice of notices) {
+      expect(isBotSystemNoticeContent(notice), `expected system notice: ${notice}`).toBe(true);
+      expect(sanitizeBotContextContent(notice), `expected null for: ${notice}`).toBeNull();
+    }
+
+    const normalReplies = [
+      '*微微挑眉*「哼，听到你说话啦！」',
+      '早安呀，今天也要打雀魂吗？',
+      '好呀，这就给你放晴天！',
+    ];
+    for (const reply of normalReplies) {
+      expect(isBotSystemNoticeContent(reply), `expected normal reply: ${reply}`).toBe(false);
+      expect(sanitizeBotContextContent(reply), `expected preserved: ${reply}`).toBe(reply);
+    }
+
+    const merged = mergeConversationHistory({
+      botId: 'bot1',
+      currentMessageId: 'm_cur',
+      resetAt: 0,
+      maxMessages: 20,
+      replyChain: [
+        {
+          id: 'm_rc_user',
+          authorId: 'u1',
+          authorName: 'Alice',
+          isBot: false,
+          content: '上一条被回复的消息',
+          createdTimestamp: 1000,
+        },
+        {
+          id: 'm_rc_bot',
+          authorId: 'bot1',
+          authorName: '白虎姬',
+          isBot: true,
+          content: '「嗯，我记得哦！」',
+          createdTimestamp: 1100,
+        },
+      ],
+      channelWindow: [
+        {
+          id: 'm_n1',
+          authorId: 'bot1',
+          authorName: '白虎姬',
+          isBot: true,
+          content: '🔇 语音频道里已经没人啦，我先退房休息咯~',
+          createdTimestamp: 1200,
+        },
+        {
+          id: 'm_n2',
+          authorId: 'bot1',
+          authorName: '白虎姬',
+          isBot: true,
+          content: '💤 语音频道好久没动静啦，我先退房休息，想聊随时再叫我哦~',
+          createdTimestamp: 1300,
+        },
+        {
+          id: 'm_n3',
+          authorId: 'bot1',
+          authorName: '白虎姬',
+          isBot: true,
+          content: 'ℹ️ 今日语音合成字符已达软上限（20000 字）',
+          createdTimestamp: 1400,
+        },
+        {
+          id: 'm_n4',
+          authorId: 'bot1',
+          authorName: '白虎姬',
+          isBot: true,
+          content: '👋 收到，我先退出语音频道啦',
+          createdTimestamp: 1500,
+        },
+        {
+          id: 'm_n5',
+          authorId: 'bot1',
+          authorName: '白虎姬',
+          isBot: true,
+          content: '🎵 当前没有正在播放的歌曲哦~',
+          createdTimestamp: 1600,
+        },
+        {
+          id: 'm_n6',
+          authorId: 'bot1',
+          authorName: '白虎姬',
+          isBot: true,
+          content: '🎙️ <@100000000000000001>：你好呀',
+          createdTimestamp: 1700,
+        },
+        {
+          id: 'm_u2',
+          authorId: 'u1',
+          authorName: 'Alice',
+          isBot: false,
+          content: '继续聊刚才那个话题',
+          createdTimestamp: 1800,
+        },
+        {
+          id: 'm_b2',
+          authorId: 'bot1',
+          authorName: '白虎姬',
+          isBot: true,
+          content: '*托着下巴*「好呀，继续说吧~」',
+          createdTimestamp: 1900,
+        },
+      ],
+    });
+
+    expect(merged).toEqual([
+      { role: 'user', content: '[1970-01-01 08:00] [Alice]: 上一条被回复的消息' },
+      { role: 'assistant', content: '「嗯，我记得哦！」' },
+      { role: 'user', content: '[1970-01-01 08:00] [Alice]: 继续聊刚才那个话题' },
+      { role: 'assistant', content: '*托着下巴*「好呀，继续说吧~」' },
+    ]);
   });
 });

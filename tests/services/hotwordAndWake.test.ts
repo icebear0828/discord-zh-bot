@@ -45,6 +45,7 @@ const CONVO_CFG: ConversationRuntimeConfig = {
   rollingContextMaxAgeSec: 300,
   emptyChannelAutoLeaveSec: 60,
   idleAutoLeaveSec: 600,
+  echoUserTranscriptToTextChat: true,
   voiceReplyStyleHint: '',
 };
 

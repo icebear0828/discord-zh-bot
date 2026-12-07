@@ -29,9 +29,10 @@
     "hotWindowSec": 25,
     "multiUserHotWindowScope": "active_speaker",
     "rollingContextMaxTurns": 15,
-    "rollingContextMaxAgeSec": 300,
+    "rollingContextMaxAgeSec": 1800,
     "emptyChannelAutoLeaveSec": 60,
     "idleAutoLeaveSec": 600,
+    "echoUserTranscriptToTextChat": true,
     "voiceReplyStyleHint": "[语音通话模式提示：当前群友正在语音频道实时与你说话。保持你的人设与 *动作神态* /（心理活动）描写，把真正说出口的台词放在「」引号内；口语台词自然简练（1~3句为宜），适合现场语音演绎。]"
   },
   "hotwords": {
