@@ -144,6 +144,10 @@ export interface NaiCharCaption {
 
 const NAI_STYLE_PRESET_IDS = [
   'none',
+  'style_13',
+  'style_14',
+  'style_15',
+  'style_12',
   'style_04a',
   'style_04b',
   'style_01',

@@ -82,6 +82,7 @@ interface SingleImageExecutionSpec {
   steps: number;
   scale: number;
   cfgRescale: number;
+  sampler?: string;
   qualityToggle?: boolean;
   ucPreset?: number;
   seed: number | null;
@@ -176,6 +177,7 @@ async function executeSingleImageGeneration(
       steps: spec.steps,
       scale: spec.scale,
       cfgRescale: spec.cfgRescale,
+      ...(spec.sampler ? { sampler: spec.sampler } : {}),
       ...(spec.qualityToggle !== undefined ? { qualityToggle: spec.qualityToggle } : {}),
       ...(spec.ucPreset !== undefined ? { ucPreset: spec.ucPreset } : {}),
       ...(spec.includeSeedField ? { seed: spec.seed ?? undefined } : {}),
@@ -314,7 +316,7 @@ export async function runGenerateBatch(
     1,
     Math.min(MAX_IMAGE_STEPS, Math.round(input.steps ?? userPrefs.steps ?? imageCfg.defaultSteps)),
   );
-  const scale = clampFixed(input.scale ?? userPrefs.scale, 1.0, 10.0, imageCfg.defaultScale, 1);
+  let effectiveScale = clampFixed(input.scale ?? userPrefs.scale, 1.0, 10.0, imageCfg.defaultScale, 1);
   const effectiveStylePreset = input.stylePreset !== undefined ? input.stylePreset : userPrefs.stylePreset;
   let effectiveCfgRescale = clampFixed(input.cfgRescale, 0, 1.0, imageCfg.defaultCfgRescale, 2);
   const userNeg = (input.negativePrompt !== undefined ? input.negativePrompt : userPrefs.negativePrompt)
@@ -347,6 +349,7 @@ export async function runGenerateBatch(
     let finalNegativePrompt = userNeg;
     let finalCharCaptions: NaiCharCaption[] = input.charCaptions ? [...input.charCaptions] : [];
     let finalUseCoords = Boolean(input.useCoords);
+    let effectiveSampler: string | undefined;
     let effectiveQualityToggle: boolean | undefined;
     let effectiveUcPreset: number | undefined;
     const rawCharPrompt = input.rawCharacterPrompt?.trim().slice(0, MAX_CHAR_PROMPT_LENGTH);
@@ -379,6 +382,10 @@ export async function runGenerateBatch(
         if (input.cfgRescale === undefined && effectiveCfgRescale === 0 && styled.cfgRescale !== undefined) {
           effectiveCfgRescale = styled.cfgRescale;
         }
+        if (input.scale === undefined && userPrefs.scale == null && styled.scale !== undefined) {
+          effectiveScale = clampFixed(styled.scale, 1.0, 10.0, effectiveScale, 1);
+        }
+        if (styled.sampler) effectiveSampler = styled.sampler;
         if (styled.qualityToggle !== undefined) effectiveQualityToggle = styled.qualityToggle;
         if (styled.ucPreset !== undefined) effectiveUcPreset = styled.ucPreset;
       }
@@ -405,8 +412,9 @@ export async function runGenerateBatch(
         useCoords: finalUseCoords,
         aspectRatio,
         steps,
-        scale,
+        scale: effectiveScale,
         cfgRescale: effectiveCfgRescale,
+        sampler: effectiveSampler,
         qualityToggle: effectiveQualityToggle,
         ucPreset: effectiveUcPreset,
         seed: baseSeed !== null ? (baseSeed + i) % MAX_SEED_VALUE : null,

@@ -27,6 +27,9 @@ interface NaiStylePresetChoice {
   readonly stripBaseUcTerms?: readonly string[];
   readonly artistFirst?: boolean;
   readonly lineHeadTags?: string;
+  readonly promptSuffix?: string;
+  readonly sampler?: string;
+  readonly scale?: number;
   readonly qualityToggle?: boolean;
   readonly ucPreset?: number;
 }
@@ -47,6 +50,97 @@ export const NAI_STYLE_PRESET_CHOICES: readonly NaiStylePresetChoice[] = [
     tailGuardWarm: '',
     tailGuardBright: '',
     extraUcTerms: '',
+  },
+  {
+    id: 'style_13',
+    shortLabel: '13号 画集自然光',
+    selectLabel: '☀️ 13号 V5 清朗画集跨页风（Nobusawa×Tedain×Asou×Nixeu×Rella · 旗舰）',
+    slashName: '☀️ 13号 V5清朗画集跨页风 (Nobusawa×Tedain×Asou×Nixeu×Rella)',
+    description: '清朗明快自然光画集跨页与细彩线质感，推荐晴日海滨/图书馆/雪景/宽屏',
+    scope: 'SFW',
+    artistString:
+      'masterpiece, best quality, year 2025, anime style, official art style, 1.55::artist:nobusawa osamu::, 1.35::artist:tedain::, 0.95::artist:asou (asabu202)::, 1.05::artist:nixeu::, 0.75::artist:rella::, delicate details, ambient occlusion, no text',
+    promptSuffix: 'best quality, amazing quality, very aesthetic, absurdres',
+    artistFirst: true,
+    cfgRescaleWarm: 0.18,
+    cfgRescaleBright: 0.2,
+    ucPrefixWarm: '',
+    ucPrefixBright: '',
+    tailGuardWarm: '',
+    tailGuardBright: '',
+    extraUcTerms:
+      'photorealistic, 3D render, realistic, screencap, sketches, monochrome, grayscale, mammal, anthro, furry',
+    qualityToggle: false,
+    ucPreset: 0,
+  },
+  {
+    id: 'style_14',
+    shortLabel: '14号 水晶通透',
+    selectLabel: '💎 14号 V5 水晶清亮通透风（Nobusawa×小鹿×方星×As109×千代×Rella×Void）',
+    slashName: '💎 14号 V5水晶清亮通透风 (Nobusawa×Xiaolu×Houkisei×Rella)',
+    description: '水晶感细线清透水光与反油光轻UC，适配雨夜/日景/花丛/咖啡馆（避赛博）',
+    scope: 'SFW',
+    artistString:
+      'masterpiece, best quality, official art, year 2024, 1.07::artist:nobusawa osamu::, 0.58::artist:bilibili xiaolu::, 0.96::artist:houkisei::, 0.41::artist:as109, ::, 0.41::artist:qiandaiyiyu::, 0.69::artist:rella::, 0.47::artist:void 0, ::, perspective, no text',
+    promptSuffix: 'best quality, amazing quality, very aesthetic, absurdres',
+    artistFirst: true,
+    cfgRescaleWarm: 0,
+    cfgRescaleBright: 0,
+    ucPrefixWarm: '',
+    ucPrefixBright: '',
+    tailGuardWarm: '',
+    tailGuardBright: '',
+    extraUcTerms: 'photorealistic, 3d render, realistic, plastic, glossy skin, shiny skin',
+    qualityToggle: false,
+    ucPreset: 0,
+  },
+  {
+    id: 'style_15',
+    shortLabel: '15号 赛璐珞主视觉',
+    selectLabel: '🎞️ 15号 V5 剧场赛璐珞主视觉（Dino×Ask×Ikeuchi · k_euler 零噪点）',
+    slashName: '🎞️ 15号 V5剧场赛璐珞主视觉 (Dino×Ask×Ikeuchi · k_euler)',
+    description: '确定性 k_euler 零噪点细线硬影剧场主视觉，黄昏逆光/海边/雪山/神社绝佳',
+    scope: 'SFW',
+    artistString:
+      '0.75::artist:dino (dinoartforame)::, 0.70::artist:ask (askzy)::, 0.65::artist:ikeuchi tanuma::, year 2024, anime key visual, cel shading, clean lineart, fine lines, bold shadow, sharp shadows, backlit rim light, no text',
+    promptSuffix: 'masterpiece, best quality, very aesthetic',
+    artistFirst: true,
+    sampler: 'k_euler',
+    scale: 5.5,
+    cfgRescaleWarm: 0.1,
+    cfgRescaleBright: 0.1,
+    ucPrefixWarm: '',
+    ucPrefixBright: '',
+    tailGuardWarm: '',
+    tailGuardBright: '',
+    extraUcTerms:
+      '3d, photorealistic, realistic, photo, realism, screencap, sketches, monochrome, grayscale, film grain, noise, grain',
+    stripBaseUcTerms: ['painterly', 'oil painting', 'impasto', 'thick paint', 'airbrushed'],
+    qualityToggle: false,
+    ucPreset: 0,
+  },
+  {
+    id: 'style_12',
+    shortLabel: '12号 哑光去塑料',
+    selectLabel: '🎨 12号 V5 哑光平涂去塑料风（Min×Ciloranko×Asky×若甘照×Urotsuki）',
+    slashName: '🎨 12号 V5哑光平涂去塑料风 (Min×Ciloranko×Asky×若甘照)',
+    description: '清淡哑光平涂、少渐变人物融景，去除塑料油光，适合雨夜/教室/街景',
+    scope: 'SFW',
+    artistString:
+      'artist:min (120716), artist:ciloranko, artist:asky, artist:ruoganzhao, artist:urotsuki (ku9625), year 2024',
+    scale: 4.5,
+    cfgRescaleWarm: 0,
+    cfgRescaleBright: 0,
+    ucPrefixWarm:
+      '1.2::plastic, shiny skin, glossy skin, glossy hair, airbrushed, smooth gradient shading, 3d render::',
+    ucPrefixBright:
+      '1.2::plastic, shiny skin, glossy skin, glossy hair, airbrushed, smooth gradient shading, 3d render::',
+    tailGuardWarm: '-1.4::white background, chubby cheeks::',
+    tailGuardBright: '-1.4::white background, chubby cheeks::',
+    extraUcTerms: '',
+    stripBaseUcTerms: ['flat color', 'simple shading', 'anime screencap', 'dim lighting', 'dull colors'],
+    qualityToggle: false,
+    ucPreset: 0,
   },
   {
     id: 'style_04a',
@@ -361,6 +455,8 @@ export function applyNaiStylePresetToPrompt(params: {
   prompt: string;
   negativePrompt: string;
   cfgRescale?: number;
+  sampler?: string;
+  scale?: number;
   qualityToggle?: boolean;
   ucPreset?: number;
 } {
@@ -404,6 +500,13 @@ export function applyNaiStylePresetToPrompt(params: {
       nextPrompt = `${trimmed},\n\n${chosenArtist}`;
     }
   }
+  if (
+    preset.promptSuffix &&
+    !nextPrompt.toLowerCase().includes(preset.promptSuffix.toLowerCase())
+  ) {
+    const trimmed = nextPrompt.replace(/,+\s*$/, '');
+    nextPrompt = `${trimmed},\n\n${preset.promptSuffix}`;
+  }
 
   const baseNegForMerge = preset.stripBaseUcTerms?.length
     ? stripTermsFromNegative(params.finalNegativePrompt, new Set(preset.stripBaseUcTerms))
@@ -427,6 +530,8 @@ export function applyNaiStylePresetToPrompt(params: {
     prompt: nextPrompt,
     negativePrompt: nextNeg,
     ...(cfgRescale > 0 ? { cfgRescale } : {}),
+    ...(preset.sampler ? { sampler: preset.sampler } : {}),
+    ...(preset.scale !== undefined ? { scale: preset.scale } : {}),
     ...(preset.qualityToggle !== undefined ? { qualityToggle: preset.qualityToggle } : {}),
     ...(preset.ucPreset !== undefined ? { ucPreset: preset.ucPreset } : {}),
   };

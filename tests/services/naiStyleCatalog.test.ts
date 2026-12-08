@@ -28,11 +28,15 @@ import { buildUserImageMenuView } from '../../src/ui/imageMenuBuilder.js';
 import { createTestHarness } from '../helpers/testContext.js';
 
 describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
-  it('exposes none + all 8 verified style presets (including Style 08 V5 R18) with Discord-safe option lengths', () => {
-    expect(NAI_STYLE_PRESET_CHOICES).toHaveLength(9);
+  it('exposes none + all 12 verified style presets (including V5 flagships style_12..15 & Style 08 R18) with Discord-safe option lengths', () => {
+    expect(NAI_STYLE_PRESET_CHOICES).toHaveLength(13);
     const ids = NAI_STYLE_PRESET_CHOICES.map((c) => c.id);
     expect(ids).toEqual([
       'none',
+      'style_13',
+      'style_14',
+      'style_15',
+      'style_12',
       'style_04a',
       'style_04b',
       'style_01',
@@ -202,6 +206,59 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
       finalNegativePrompt: 'lowres',
     });
     expect(style08Night.prompt).not.toContain('dark room, night');
+
+    // Verified V5 flagships style_12..15 match presets/ SSOT (artist order, qualityToggle=false, scale/sampler, UC guards)
+    const style12 = applyNaiStylePresetToPrompt({
+      styleId: 'style_12',
+      finalPrompt: '1girl, solo, quiet rainy street at night,',
+      finalNegativePrompt: 'flat color, simple shading, anime screencap, lowres',
+    });
+    expect(style12.prompt).toContain('artist:min (120716)');
+    expect(style12.prompt).toContain('artist:urotsuki (ku9625)');
+    expect(style12.prompt).toContain('-1.4::white background, chubby cheeks::');
+    expect(style12.qualityToggle).toBe(false);
+    expect(style12.scale).toBeCloseTo(4.5, 2);
+    expect(style12.negativePrompt).toContain('1.2::plastic, shiny skin, glossy skin');
+    expect(style12.negativePrompt).not.toMatch(/\bflat color\b/i);
+    expect(style12.negativePrompt).not.toMatch(/\bsimple shading\b/i);
+
+    const style13Bright = applyNaiStylePresetToPrompt({
+      styleId: 'style_13',
+      finalPrompt: '1girl, solo, sunlit seaside train platform, clear blue sky,',
+      finalNegativePrompt: 'lowres, bad anatomy',
+    });
+    expect(style13Bright.prompt).toContain('1.55::artist:nobusawa osamu::');
+    expect(style13Bright.prompt).toContain('1.35::artist:tedain::');
+    expect(style13Bright.prompt).toContain('ambient occlusion, no text');
+    expect(style13Bright.prompt).toContain('best quality, amazing quality, very aesthetic, absurdres');
+    expect(style13Bright.qualityToggle).toBe(false);
+    expect(style13Bright.cfgRescale).toBeCloseTo(0.2, 2);
+
+    const style14 = applyNaiStylePresetToPrompt({
+      styleId: 'style_14',
+      finalPrompt: '1girl, solo, upper body, close-up, rainy night street holding clear umbrella,',
+      finalNegativePrompt: 'lowres, bad anatomy',
+    });
+    expect(style14.prompt).toContain('1.07::artist:nobusawa osamu::');
+    expect(style14.prompt).toContain('0.41::artist:as109, ::');
+    expect(style14.prompt).toContain('0.47::artist:void 0, ::');
+    expect(style14.qualityToggle).toBe(false);
+    expect(style14.negativePrompt).toContain('glossy skin');
+
+    const style15 = applyNaiStylePresetToPrompt({
+      styleId: 'style_15',
+      finalPrompt: '1girl, solo, sunset school rooftop, backlit,',
+      finalNegativePrompt: 'painterly, impasto, airbrushed, lowres',
+    });
+    expect(style15.prompt).toContain('0.75::artist:dino (dinoartforame)::');
+    expect(style15.prompt).toContain('0.65::artist:ikeuchi tanuma::');
+    expect(style15.prompt).toContain('anime key visual, cel shading');
+    expect(style15.qualityToggle).toBe(false);
+    expect(style15.sampler).toBe('k_euler');
+    expect(style15.scale).toBeCloseTo(5.5, 2);
+    expect(style15.cfgRescale).toBeCloseTo(0.1, 2);
+    expect(style15.negativePrompt).not.toMatch(/\bpainterly\b/i);
+    expect(style15.negativePrompt).not.toMatch(/\bimpasto\b/i);
   });
 
   it('detects NAI scene lighting, environment, night vs bright daylight, and hardcore traits via detectNaiSceneTraits', () => {
@@ -372,6 +429,24 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
     );
     const lastCall = generateSpy.mock.calls.at(-1)?.[0];
     expect(lastCall?.prompt).not.toContain('yoneyama mai');
+
+    // Explicit style_15 forwards deterministic k_euler sampler, scale=5.5, cfgRescale=0.1, qualityToggle=false
+    await imageService.generateImage({
+      guildId: 'g1',
+      channelId: 'c1',
+      userId: 'u1',
+      prompt: '1girl, solo, sunset school rooftop',
+      stylePreset: 'style_15',
+    });
+    expect(generateSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        prompt: expect.stringContaining('artist:ikeuchi tanuma'),
+        sampler: 'k_euler',
+        scale: 5.5,
+        cfgRescale: 0.1,
+        qualityToggle: false,
+      }),
+    );
 
     close();
   });
