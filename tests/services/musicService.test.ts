@@ -328,18 +328,32 @@ describe('MusicService', () => {
     expect(service.getSnapshot('g1')).toBeNull();
   });
 
-  it('scales Opus bitrate cleanly to match high-bitrate voice channels up to 384k', async () => {
-    expect(resolveTargetOpusBitrateKbps(undefined)).toBe(256);
-    expect(resolveTargetOpusBitrateKbps(64_000)).toBe(128);
-    expect(resolveTargetOpusBitrateKbps(256_000)).toBe(256);
-    expect(resolveTargetOpusBitrateKbps(384_000)).toBe(384);
-    expect(resolveTargetOpusBitrateKbps(512_000)).toBe(384);
+  it('caps Opus bitrate by both source fidelity (192k lossy / 256k Hi-Res) and channel bitrate', async () => {
+    expect(resolveTargetOpusBitrateKbps(undefined)).toBe(192);
+    expect(resolveTargetOpusBitrateKbps(64_000, { qualityId: 30280 })).toBe(64);
+    expect(resolveTargetOpusBitrateKbps(384_000, { qualityId: 30280 })).toBe(192);
+    expect(resolveTargetOpusBitrateKbps(384_000, { qualityId: 30251 })).toBe(256);
+    expect(resolveTargetOpusBitrateKbps(128_000, { qualityId: 30251 })).toBe(128);
 
     const { bridge, sessions } = createFakeVoiceBridge();
-    const resolver = createFakeResolver({ song1: makeMeta(1) });
+    const resolver = createFakeResolver({ song1: makeMeta(1), song2: makeMeta(2) });
+    const origResolveStream = resolver.resolveAudioStream.bind(resolver);
+    resolver.resolveAudioStream = async (bvid, cid) => {
+      const base = await origResolveStream(bvid, cid);
+      if (bvid === 'BV1TEST00002') {
+        return {
+          ...base,
+          qualityId: 30251,
+          qualityLabel: 'Hi-Res',
+          bandwidth: 1_200_000,
+        };
+      }
+      return base;
+    };
     const service = new MusicService(resolver, { voiceBridge: bridge });
 
-    const res = await service.enqueueByQuery({
+    // Standard 192K source in 384k channel -> 192k CVBR (never overshoots to 384k)
+    const res1 = await service.enqueueByQuery({
       guildId: 'g1',
       voiceChannelId: 'vc1',
       voiceChannelBitrate: 384_000,
@@ -349,11 +363,47 @@ describe('MusicService', () => {
       requestedById: 'u1',
       requestedByName: 'Alice',
     });
-    expect(res.ok).toBe(true);
-    if (res.ok) {
-      expect(res.snapshot.opusBitrateKbps).toBe(384);
+    expect(res1.ok).toBe(true);
+    if (res1.ok) {
+      expect(res1.snapshot.opusBitrateKbps).toBe(192);
     }
-    expect(sessions.get('g1')?.playedBitrates).toEqual([384]);
+
+    // Queue Hi-Res FLAC source in the same 384k channel -> scales up to 256k CVBR
+    await service.enqueueByQuery({
+      guildId: 'g1',
+      voiceChannelId: 'vc1',
+      voiceChannelBitrate: 384_000,
+      textChannelId: 'tc1',
+      adapterCreator: dummyAdapter,
+      query: 'song2',
+      requestedById: 'u1',
+      requestedByName: 'Alice',
+    });
+    service.skip('g1');
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(sessions.get('g1')?.playedBitrates).toEqual([192, 256]);
+    expect(service.getSnapshot('g1')?.opusBitrateKbps).toBe(256);
+
+    // Low-bitrate 64k channel (e.g. General) -> strictly capped at 64k
+    const service64 = new MusicService(resolver, { voiceBridge: bridge });
+    const res64 = await service64.enqueueByQuery({
+      guildId: 'g2',
+      voiceChannelId: 'vc64',
+      voiceChannelBitrate: 64_000,
+      textChannelId: 'tc1',
+      adapterCreator: dummyAdapter,
+      query: 'song1',
+      requestedById: 'u1',
+      requestedByName: 'Alice',
+    });
+    expect(res64.ok).toBe(true);
+    if (res64.ok) {
+      expect(res64.snapshot.opusBitrateKbps).toBe(64);
+    }
+    expect(sessions.get('g2')?.playedBitrates).toEqual([64]);
+
     service.dispose();
+    service64.dispose();
   });
 });

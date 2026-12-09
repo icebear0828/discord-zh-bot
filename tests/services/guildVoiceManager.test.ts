@@ -279,6 +279,7 @@ describe('GuildVoiceManager', () => {
     });
     expect(players).toHaveLength(2);
     expect(players[0]?.options?.behaviors?.noSubscriber).toBe(NoSubscriberBehavior.Pause);
+    expect(players[0]?.options?.behaviors?.maxMissedFrames).toBe(50);
     expect(players[1]?.options?.behaviors?.noSubscriber).toBe(NoSubscriberBehavior.Stop);
     expect(voiceLease.receiver).toBe(connections[0]?.receiver);
     expect(manager.getActiveChannelId('g1')).toBe('vc1');

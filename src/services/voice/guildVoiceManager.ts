@@ -22,6 +22,7 @@ import {
   type VoiceSessionHandle,
 } from '../music/musicService.js';
 import {
+  MUSIC_PLAYER_MAX_MISSED_FRAMES,
   spawnFfmpegOggOpusStream,
   type SpawnedAudioStream,
 } from '../music/musicStream.js';
@@ -427,6 +428,7 @@ export class GuildVoiceManager {
     const musicPlayer = this.deps.createAudioPlayer({
       behaviors: {
         noSubscriber: NoSubscriberBehavior.Pause,
+        maxMissedFrames: MUSIC_PLAYER_MAX_MISSED_FRAMES,
       },
     });
     const ttsPlayer = this.deps.createAudioPlayer({

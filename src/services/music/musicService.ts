@@ -11,6 +11,7 @@ import {
 } from '@discordjs/voice';
 import { BiliMusicClient, BiliMusicError } from './biliMusicClient.js';
 import {
+  MUSIC_PLAYER_MAX_MISSED_FRAMES,
   resolveTargetOpusBitrateKbps,
   spawnFfmpegOggOpusStream,
   type SpawnedAudioStream,
@@ -122,6 +123,7 @@ export class DiscordVoiceBridge implements VoiceBridge {
     const player = createAudioPlayer({
       behaviors: {
         noSubscriber: NoSubscriberBehavior.Pause,
+        maxMissedFrames: MUSIC_PLAYER_MAX_MISSED_FRAMES,
       },
     });
     player.on('stateChange', (oldState, newState) => {
@@ -278,6 +280,14 @@ interface GuildMusicSession {
   pendingHeaders: Record<string, string>;
   idleTimer: NodeJS.Timeout | null;
   emptyChannelTimer: NodeJS.Timeout | null;
+}
+
+function safeUrlHost(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return 'unknown';
+  }
 }
 
 export class MusicService {
@@ -438,7 +448,9 @@ export class MusicService {
       }
       if (params.voiceChannelBitrate) {
         session.voiceChannelBitrateBps = params.voiceChannelBitrate;
-        session.opusBitrateKbps = resolveTargetOpusBitrateKbps(params.voiceChannelBitrate);
+        if (session.current === null && session.status === 'idle') {
+          session.opusBitrateKbps = resolveTargetOpusBitrateKbps(params.voiceChannelBitrate);
+        }
       }
     }
 
@@ -593,9 +605,22 @@ export class MusicService {
       track.durationSec = stream.durationSec;
     }
 
+    const targetBitrateKbps = resolveTargetOpusBitrateKbps(session.voiceChannelBitrateBps, {
+      qualityId: stream.qualityId,
+      bandwidthBps: stream.bandwidth,
+    });
+    session.opusBitrateKbps = targetBitrateKbps;
+
+    const chLabel = session.voiceChannelBitrateBps
+      ? `${Math.round(session.voiceChannelBitrateBps / 1000)}k`
+      : 'default';
+    console.info(
+      `[music:play] guild=${session.guildId} bvid=${track.bvid} src=${stream.qualityLabel}(${Math.round(stream.bandwidth / 1000)}k) -> opus=${targetBitrateKbps}k(CVBR) ch=${chLabel} host=${safeUrlHost(stream.url)}`,
+    );
+
     session.pendingBackupUrls = [...stream.backupUrls];
     session.pendingHeaders = { ...stream.headers };
-    session.voice.playStream(stream.url, stream.headers, session.opusBitrateKbps);
+    session.voice.playStream(stream.url, stream.headers, targetBitrateKbps);
     return { ok: true };
   }
 
@@ -606,6 +631,9 @@ export class MusicService {
     if (!session.hadPlayingState && session.pendingBackupUrls.length > 0) {
       const nextUrl = session.pendingBackupUrls.shift();
       if (nextUrl) {
+        console.info(
+          `[music:cdn_fallback] guild=${session.guildId} track=${session.current?.bvid ?? '-'} nextHost=${safeUrlHost(nextUrl)} remaining=${session.pendingBackupUrls.length}`,
+        );
         session.voice.playStream(nextUrl, session.pendingHeaders, session.opusBitrateKbps);
         return;
       }

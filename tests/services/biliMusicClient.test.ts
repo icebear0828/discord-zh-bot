@@ -501,4 +501,207 @@ describe('BiliMusicClient', () => {
     const livePick = await client.resolveInput('Taylor swift fearless 现场');
     expect(livePick.bvid).toBe('BV1LIVE00010');
   });
+
+  it('reuses short-lived 30s playurl cache after resolveInput probe and refreshes after TTL expiry', async () => {
+    let nowMs = 1_700_000_000_000;
+    let playurlCalls = 0;
+
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/x/frontend/finger/spi')) {
+        return jsonResponse({ code: 0, data: { b_3: 'b3', b_4: 'b4' } });
+      }
+      if (url.includes('/x/web-interface/nav')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            wbi_img: {
+              img_url: 'https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png',
+              sub_url: 'https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png',
+            },
+          },
+        });
+      }
+      if (url.includes('/x/web-interface/wbi/search/type')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            result: [
+              {
+                aid: 101,
+                bvid: 'BV1CACH00101',
+                title: '晴天 周杰伦 原版无损',
+                author: 'StudioUP',
+                pic: '//i0.hdslb.com/c.jpg',
+                duration: '4:29',
+                play: 50000,
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes('/x/web-interface/view')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            aid: 101,
+            bvid: 'BV1CACH00101',
+            title: '晴天 周杰伦 原版无损',
+            pic: 'https://i0.hdslb.com/c.jpg',
+            duration: 269,
+            owner: { name: 'StudioUP' },
+            pages: [{ cid: 8888, page: 1, part: 'P1', duration: 269 }],
+          },
+        });
+      }
+      if (url.includes('/x/player/wbi/playurl')) {
+        playurlCalls++;
+        return jsonResponse({
+          code: 0,
+          data: {
+            timelength: 269000,
+            dash: {
+              audio: [
+                {
+                  id: 30280,
+                  bandwidth: 192000,
+                  baseUrl: `https://cdn.example/audio-v${playurlCalls}.m4s`,
+                  backupUrl: [`https://bak.example/audio-v${playurlCalls}.m4s`],
+                },
+              ],
+            },
+          },
+        });
+      }
+      return jsonResponse({ code: -404 }, 404);
+    });
+
+    const client = new BiliMusicClient({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      nowFn: () => nowMs,
+    });
+
+    const meta = await client.resolveInput('晴天');
+    expect(playurlCalls).toBe(1);
+
+    // Immediate resolveAudioStream reuses the cached stream (0 extra playurl calls)
+    const s1 = await client.resolveAudioStream(meta.bvid, meta.cid);
+    expect(playurlCalls).toBe(1);
+    expect(s1.url).toBe('https://cdn.example/audio-v1.m4s');
+    // Mutating returned backupUrls must not corrupt cache
+    s1.backupUrls.pop();
+
+    nowMs += 10_000;
+    const s2 = await client.resolveAudioStream(meta.bvid, meta.cid);
+    expect(playurlCalls).toBe(1);
+    expect(s2.backupUrls).toEqual(['https://bak.example/audio-v1.m4s']);
+
+    // After 30s TTL expires, fetches a fresh CDN URL
+    nowMs += 25_000;
+    const s3 = await client.resolveAudioStream(meta.bvid, meta.cid);
+    expect(playurlCalls).toBe(2);
+    expect(s3.url).toBe('https://cdn.example/audio-v2.m4s');
+  });
+
+  it('demotes studio-listening/speaker-playback videos below genuine studio tracks unless requested', async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/x/frontend/finger/spi')) {
+        return jsonResponse({ code: 0, data: { b_3: 'b3', b_4: 'b4' } });
+      }
+      if (url.includes('/x/web-interface/nav')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            wbi_img: {
+              img_url: 'https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png',
+              sub_url: 'https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png',
+            },
+          },
+        });
+      }
+      if (url.includes('/x/web-interface/wbi/search/type')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            result: [
+              {
+                aid: 301,
+                bvid: 'BV1DEMO00301',
+                title: '在百万豪装录音棚大声听DAOKO&米津玄师《打上花火》【Hi-res】',
+                author: '录音棚博主',
+                pic: '//i0.hdslb.com/demo.jpg',
+                duration: '4:46',
+                play: 900000,
+              },
+              {
+                aid: 302,
+                bvid: 'BV1ORIG00302',
+                title: 'DAOKO×米津玄师《打上花火》高音质完整版歌词',
+                author: '音乐站',
+                pic: '//i0.hdslb.com/orig.jpg',
+                duration: '4:49',
+                play: 300000,
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes('/x/web-interface/view') && url.includes('BV1ORIG00302')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            aid: 302,
+            bvid: 'BV1ORIG00302',
+            title: 'DAOKO×米津玄师《打上花火》高音质完整版歌词',
+            pic: 'https://i0.hdslb.com/orig.jpg',
+            duration: 289,
+            owner: { name: '音乐站' },
+            pages: [{ cid: 30201, page: 1, part: 'P1', duration: 289 }],
+          },
+        });
+      }
+      if (url.includes('/x/web-interface/view') && url.includes('BV1DEMO00301')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            aid: 301,
+            bvid: 'BV1DEMO00301',
+            title: '在百万豪装录音棚大声听DAOKO&米津玄师《打上花火》【Hi-res】',
+            pic: 'https://i0.hdslb.com/demo.jpg',
+            duration: 286,
+            owner: { name: '录音棚博主' },
+            pages: [{ cid: 30101, page: 1, part: 'P1', duration: 286 }],
+          },
+        });
+      }
+      if (url.includes('/x/player/wbi/playurl')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            timelength: 289000,
+            dash: {
+              audio: [
+                {
+                  id: 30280,
+                  bandwidth: 192000,
+                  baseUrl: 'https://cdn.example/orig.m4s',
+                  backupUrl: [],
+                },
+              ],
+            },
+          },
+        });
+      }
+      return jsonResponse({ code: -404 }, 404);
+    });
+
+    const client = new BiliMusicClient({ fetchImpl: fetchMock as unknown as typeof fetch });
+    const picked = await client.resolveInput('打上花火');
+    expect(picked.bvid).toBe('BV1ORIG00302');
+
+    // Explicit request for 录音棚试听 still allows it
+    const explicitDemo = await client.resolveInput('打上花火 录音棚大声听');
+    expect(explicitDemo.bvid).toBe('BV1DEMO00301');
+  });
 });

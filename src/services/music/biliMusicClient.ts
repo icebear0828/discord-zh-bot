@@ -9,6 +9,8 @@ const BILI_USER_AGENT =
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const WBI_KEY_TTL_MS = 30 * 60_000;
+const AUDIO_STREAM_CACHE_TTL_MS = 30_000;
+const MAX_AUDIO_STREAM_CACHE_ENTRIES = 32;
 
 const BV_RE = /\b(BV[0-9A-Za-z]{10})\b/;
 const AV_RE = /\bav(\d{1,12})\b/i;
@@ -34,6 +36,12 @@ export interface BiliMusicClientOptions {
   cookie?: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  nowFn?: () => number;
+}
+
+interface CachedAudioStreamEntry {
+  readonly stream: BiliAudioStream;
+  readonly fetchedAt: number;
 }
 
 interface WbiKeyState {
@@ -203,13 +211,16 @@ function serializeCookiePairs(map: ReadonlyMap<string, string>): string {
 export class BiliMusicClient {
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
+  private readonly nowFn: () => number;
   private readonly cookiePairs: Map<string, string>;
+  private readonly audioStreamCache = new Map<string, CachedAudioStreamEntry>();
   private wbiState: WbiKeyState | null = null;
   private guestCookieWarmed = false;
 
   constructor(options: BiliMusicClientOptions = {}) {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.nowFn = options.nowFn ?? (() => Date.now());
     this.cookiePairs = parseCookiePairs(normalizeBiliCookieInput(options.cookie));
   }
 
@@ -305,8 +316,45 @@ export class BiliMusicClient {
     this.guestCookieWarmed = true;
   }
 
+  private cloneAudioStream(stream: BiliAudioStream): BiliAudioStream {
+    return {
+      ...stream,
+      backupUrls: [...stream.backupUrls],
+      headers: { ...stream.headers },
+    };
+  }
+
+  private getCachedAudioStream(cacheKey: string): BiliAudioStream | null {
+    const entry = this.audioStreamCache.get(cacheKey);
+    if (!entry) return null;
+    if (this.nowFn() - entry.fetchedAt >= AUDIO_STREAM_CACHE_TTL_MS) {
+      this.audioStreamCache.delete(cacheKey);
+      return null;
+    }
+    return this.cloneAudioStream(entry.stream);
+  }
+
+  private setCachedAudioStream(cacheKey: string, stream: BiliAudioStream): void {
+    const now = this.nowFn();
+    for (const [key, entry] of this.audioStreamCache.entries()) {
+      if (now - entry.fetchedAt >= AUDIO_STREAM_CACHE_TTL_MS) {
+        this.audioStreamCache.delete(key);
+      }
+    }
+    if (this.audioStreamCache.size >= MAX_AUDIO_STREAM_CACHE_ENTRIES) {
+      const oldestKey = this.audioStreamCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.audioStreamCache.delete(oldestKey);
+      }
+    }
+    this.audioStreamCache.set(cacheKey, {
+      stream: this.cloneAudioStream(stream),
+      fetchedAt: now,
+    });
+  }
+
   private async ensureWbiKeys(forceRefresh = false): Promise<WbiKeyState> {
-    const now = Date.now();
+    const now = this.nowFn();
     if (!forceRefresh && this.wbiState && now - this.wbiState.fetchedAt < WBI_KEY_TTL_MS) {
       return this.wbiState;
     }
@@ -524,11 +572,12 @@ export class BiliMusicClient {
     const wantsLongForm = /(专辑|合集|演唱会|纪录片|全集|循环|串烧|小时|album|concert|full)/i.test(
       keyword,
     );
-    const wantsLiveOrVariant = /(现场|live|演唱会|翻唱|cover|伴奏|弹唱|钢琴版|吉他版|remix|dj|教学|跟唱)/i.test(
-      keyword,
-    );
+    const wantsLiveOrVariant =
+      /(现场|live|演唱会|翻唱|cover|伴奏|弹唱|钢琴版|吉他版|remix|dj|教学|跟唱|录音棚.*(?:试听|大声听|沉浸|体验)|(?:百万|豪装).*录音棚|(?:音箱|音响|耳机|黑胶|车载|环绕|全景声).*(?:试听|实录|外放)|外放实录)/i.test(
+        keyword,
+      );
     const liveOrVariantRe =
-      /(现场|live|演唱会|翻唱|cover|伴奏|弹唱|钢琴版|吉他版|教学|教唱|跟唱|reaction|盘点|有氧|拉伸|健身|纪录片|剪辑|remix|dj版)/i;
+      /(现场|live|演唱会|翻唱|cover|伴奏|弹唱|钢琴版|吉他版|教学|教唱|跟唱|reaction|盘点|有氧|拉伸|健身|纪录片|剪辑|remix|dj版|录音棚.*(?:试听|大声听|沉浸|体验)|(?:百万|豪装).*录音棚|(?:音箱|音响|耳机|黑胶|车载|环绕|全景声).*(?:试听|实录|外放)|外放实录)/i;
     const studioPositiveRe = /(无损|hi-?res|flac|原版|完整版|纯享|音频|歌词|官方|mv)/i;
 
     const scored = candidates.map((candidate, index) => {
@@ -584,9 +633,10 @@ export class BiliMusicClient {
       throw new BiliMusicError(`在 B站没有搜到「${parsed.keyword}」相关歌曲，换个关键词或直接贴 BV 号试试吧。`);
     }
 
-    const wantsLiveOrVariant = /(现场|live|演唱会|翻唱|cover|伴奏|弹唱|钢琴版|吉他版|remix|dj|教学|跟唱|专辑|合集|纪录片)/i.test(
-      parsed.keyword,
-    );
+    const wantsLiveOrVariant =
+      /(现场|live|演唱会|翻唱|cover|伴奏|弹唱|钢琴版|吉他版|remix|dj|教学|跟唱|专辑|合集|纪录片|录音棚.*(?:试听|大声听|沉浸|体验)|(?:百万|豪装).*录音棚|(?:音箱|音响|耳机|黑胶|车载|环绕|全景声).*(?:试听|实录|外放)|外放实录)/i.test(
+        parsed.keyword,
+      );
     const ranked = this.rankSearchCandidates(candidates, parsed.keyword);
     const probedBvids = new Set<string>();
     let fallbackMeta: BiliVideoMeta | null = null;
@@ -648,6 +698,12 @@ export class BiliMusicClient {
   }
 
   async resolveAudioStream(bvid: string, cid: number): Promise<BiliAudioStream> {
+    const cacheKey = `${bvid}:${cid}`;
+    const cached = this.getCachedAudioStream(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
     const json = await this.getApiJson(
       '/x/player/wbi/playurl',
       {
@@ -712,7 +768,7 @@ export class BiliMusicClient {
       }
       const backupsRaw = Array.isArray(firstDurl?.backup_url) ? firstDurl.backup_url : [];
       const backupUrls = backupsRaw.filter((u): u is string => typeof u === 'string' && u.length > 0);
-      return {
+      const result: BiliAudioStream = {
         url: durl,
         backupUrls,
         headers: this.buildPlaybackHeaders(),
@@ -721,6 +777,8 @@ export class BiliMusicClient {
         bandwidth: 0,
         durationSec: Math.floor(asNumber(data?.timelength) / 1000),
       };
+      this.setCachedAudioStream(cacheKey, result);
+      return this.cloneAudioStream(result);
     }
 
     // Prefer highest-fidelity available audio stream (Hi-Res FLAC -> 192K -> 132K -> 64K)
@@ -744,7 +802,7 @@ export class BiliMusicClient {
       .filter((u) => u && u !== chosen.url);
     const mergedBackups = [...new Set([...chosen.backupUrls, ...fallbackUrls])];
 
-    return {
+    const result: BiliAudioStream = {
       url: chosen.url,
       backupUrls: mergedBackups,
       headers: this.buildPlaybackHeaders(),
@@ -753,6 +811,8 @@ export class BiliMusicClient {
       bandwidth: chosen.bandwidth,
       durationSec: Math.floor(asNumber(data?.timelength) / 1000),
     };
+    this.setCachedAudioStream(cacheKey, result);
+    return this.cloneAudioStream(result);
   }
 
   private buildPlaybackHeaders(): Record<string, string> {

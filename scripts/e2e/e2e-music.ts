@@ -1,7 +1,10 @@
 import dotenv from 'dotenv';
 import { createAudioResource, StreamType } from '@discordjs/voice';
 import { BiliMusicClient } from '../../src/services/music/biliMusicClient.js';
-import { spawnFfmpegOggOpusStream } from '../../src/services/music/musicStream.js';
+import {
+  resolveTargetOpusBitrateKbps,
+  spawnFfmpegOggOpusStream,
+} from '../../src/services/music/musicStream.js';
 
 dotenv.config();
 
@@ -12,14 +15,16 @@ async function verifyOpusStreamDecodes(
   url: string,
   headers: Record<string, string>,
   ffmpegPath: string,
-): Promise<number> {
-  return new Promise<number>((resolve, reject) => {
-    const spawned = spawnFfmpegOggOpusStream(url, headers, ffmpegPath, 384);
+  bitrateKbps: number,
+): Promise<{ frames: number; maxFrameBytes: number }> {
+  return new Promise<{ frames: number; maxFrameBytes: number }>((resolve, reject) => {
+    const spawned = spawnFfmpegOggOpusStream(url, headers, ffmpegPath, bitrateKbps);
     const resource = createAudioResource(spawned.stream, {
       inputType: StreamType.OggOpus,
     });
 
     let frames = 0;
+    let maxFrameBytes = 0;
     let settled = false;
 
     const finish = (err: Error | null): void => {
@@ -30,7 +35,7 @@ async function verifyOpusStreamDecodes(
       if (err) {
         reject(err);
       } else {
-        resolve(frames);
+        resolve({ frames, maxFrameBytes });
       }
     };
 
@@ -43,8 +48,11 @@ async function verifyOpusStreamDecodes(
       );
     }, STREAM_TIMEOUT_MS);
 
-    resource.playStream.on('data', () => {
+    resource.playStream.on('data', (chunk: Buffer) => {
       frames++;
+      if (chunk.length > maxFrameBytes) {
+        maxFrameBytes = chunk.length;
+      }
       if (frames >= TARGET_OPUS_FRAMES) {
         finish(null);
       }
@@ -93,11 +101,24 @@ async function main(): Promise<void> {
     const stream = await client.resolveAudioStream(meta.bvid, meta.cid);
     const urls = [stream.url, ...stream.backupUrls];
 
+    const targetBitrateKbps = resolveTargetOpusBitrateKbps(384_000, {
+      qualityId: stream.qualityId,
+      bandwidthBps: stream.bandwidth,
+    });
+
     let frames = 0;
+    let maxFrameBytes = 0;
     let lastErr: Error | null = null;
     for (const candidateUrl of urls) {
       try {
-        frames = await verifyOpusStreamDecodes(candidateUrl, stream.headers, ffmpegPath);
+        const stats = await verifyOpusStreamDecodes(
+          candidateUrl,
+          stream.headers,
+          ffmpegPath,
+          targetBitrateKbps,
+        );
+        frames = stats.frames;
+        maxFrameBytes = stats.maxFrameBytes;
         lastErr = null;
         break;
       } catch (err) {
@@ -108,10 +129,15 @@ async function main(): Promise<void> {
     if (lastErr) {
       throw new Error(`[Case ${i + 1} ${testCase.label}] 音频拉流/转码失败: ${lastErr.message}`);
     }
+    if (maxFrameBytes > 1100) {
+      throw new Error(
+        `[Case ${i + 1} ${testCase.label}] Opus 单帧过大 (${maxFrameBytes}B > 1100B @ ${targetBitrateKbps}k CVBR)`,
+      );
+    }
 
     const elapsedMs = Date.now() - startMs;
     console.log(
-      `  ✅ [${i + 1}/${cases.length}] ${testCase.label} -> ${meta.bvid} 「${meta.title}」 (${meta.artist}, ${stream.qualityLabel}) | 解码 ${frames} Opus 帧 | ${elapsedMs}ms`,
+      `  ✅ [${i + 1}/${cases.length}] ${testCase.label} -> ${meta.bvid} 「${meta.title}」 (${meta.artist}, ${stream.qualityLabel} -> Opus ${targetBitrateKbps}K CVBR) | 解码 ${frames} Opus 帧 (max=${maxFrameBytes}B) | ${elapsedMs}ms`,
     );
   }
 
