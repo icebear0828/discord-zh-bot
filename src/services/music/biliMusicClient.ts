@@ -188,6 +188,27 @@ function qualityLabelFromId(qualityId: number, bandwidth: number): string {
   }
 }
 
+function scoreCdnUrlPriority(rawUrl: string): number {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    // Akamai overseas mirror frequently rejects datacenter/FFmpeg requests with HTTP 403;
+    // prefer Bilibili's own bilivideo.com mirrors first and keep akamaized.net as fallback.
+    if (host.endsWith('.akamaized.net') || host.includes('mirrorakam')) return 2;
+    if (host.endsWith('.bilivideo.com') || host.endsWith('.bilivideo.cn')) return 0;
+    return 1;
+  } catch {
+    return 1;
+  }
+}
+
+function prioritizeCdnUrls(urls: readonly string[]): string[] {
+  const unique = [...new Set(urls.filter((u) => u.length > 0))];
+  return unique
+    .map((url, idx) => ({ url, idx, prio: scoreCdnUrlPriority(url) }))
+    .sort((a, b) => (a.prio !== b.prio ? a.prio - b.prio : a.idx - b.idx))
+    .map((item) => item.url);
+}
+
 function parseCookiePairs(cookieHeader: string): Map<string, string> {
   const map = new Map<string, string>();
   for (const part of cookieHeader.split(';')) {
@@ -796,14 +817,18 @@ export class BiliMusicClient {
     });
 
     const chosen = candidates[0]!;
-    const fallbackUrls = candidates
+    const chosenOrderedUrls = prioritizeCdnUrls([chosen.url, ...chosen.backupUrls]);
+    const primaryUrl = chosenOrderedUrls[0] ?? chosen.url;
+    const lowerTierUrls = candidates
       .slice(1)
-      .map((c) => c.url)
-      .filter((u) => u && u !== chosen.url);
-    const mergedBackups = [...new Set([...chosen.backupUrls, ...fallbackUrls])];
+      .map((c) => prioritizeCdnUrls([c.url, ...c.backupUrls])[0] ?? c.url)
+      .filter((u) => u && u !== primaryUrl);
+    const mergedBackups = [...new Set([...chosenOrderedUrls.slice(1), ...lowerTierUrls])].filter(
+      (u) => u !== primaryUrl,
+    );
 
     const result: BiliAudioStream = {
-      url: chosen.url,
+      url: primaryUrl,
       backupUrls: mergedBackups,
       headers: this.buildPlaybackHeaders(),
       qualityId: chosen.qualityId,

@@ -704,4 +704,61 @@ describe('BiliMusicClient', () => {
     const explicitDemo = await client.resolveInput('打上花火 录音棚大声听');
     expect(explicitDemo.bvid).toBe('BV1DEMO00301');
   });
+
+  it('prefers bilivideo.com CDN over akamaized.net within the same quality tier while preserving fallback', async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/x/frontend/finger/spi')) {
+        return jsonResponse({ code: 0, data: { b_3: 'b3', b_4: 'b4' } });
+      }
+      if (url.includes('/x/web-interface/nav')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            wbi_img: {
+              img_url: 'https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png',
+              sub_url: 'https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png',
+            },
+          },
+        });
+      }
+      if (url.includes('/x/player/wbi/playurl')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            timelength: 200000,
+            dash: {
+              audio: [
+                {
+                  id: 30280,
+                  bandwidth: 192000,
+                  baseUrl: 'https://upos-hz-mirrorakam.akamaized.net/192k.m4s',
+                  backupUrl: [
+                    'https://upos-sz-mirrorcosov.bilivideo.com/192k.m4s',
+                    'https://upos-sz-mirrorhw.bilivideo.com/192k.m4s',
+                  ],
+                },
+                {
+                  id: 30232,
+                  bandwidth: 132000,
+                  baseUrl: 'https://upos-sz-mirrorcosov.bilivideo.com/132k.m4s',
+                  backupUrl: [],
+                },
+              ],
+            },
+          },
+        });
+      }
+      return jsonResponse({ code: -404 }, 404);
+    });
+
+    const client = new BiliMusicClient({ fetchImpl: fetchMock as unknown as typeof fetch });
+    const stream = await client.resolveAudioStream('BV1AKAM00001', 12345);
+    expect(stream.url).toBe('https://upos-sz-mirrorcosov.bilivideo.com/192k.m4s');
+    expect(stream.backupUrls).toEqual([
+      'https://upos-sz-mirrorhw.bilivideo.com/192k.m4s',
+      'https://upos-hz-mirrorakam.akamaized.net/192k.m4s',
+      'https://upos-sz-mirrorcosov.bilivideo.com/132k.m4s',
+    ]);
+  });
 });
