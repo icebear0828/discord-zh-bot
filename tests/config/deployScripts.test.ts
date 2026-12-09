@@ -43,7 +43,7 @@ describe('deployment automation & git hook guardrails', () => {
     expect(shipContent).toContain('TRACKED_FORBIDDEN');
     expect(shipContent).toContain('data/ai-packs/oc-poses.json');
     expect(shipContent).toContain(
-      'for pack_file in oc-presets.json oc-poses.json input-sanitizer.json presets/qwen-rp-chat.json presets/starlight-v1.json; do',
+      'for pack_file in oc-presets.json oc-poses.json input-sanitizer.json presets/qwen-rp-chat.json presets/starlight-v1.json cards/baimaoji-sister.json; do',
     );
     expect(shipContent).toContain('LOCAL_POSES_HASH');
     expect(shipContent).toContain('REMOTE_POSES_HASH');

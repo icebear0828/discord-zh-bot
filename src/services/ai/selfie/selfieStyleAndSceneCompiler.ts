@@ -160,15 +160,43 @@ export function resolveNudityActionPrefix(
   return 'topless, bare breasts, nipples';
 }
 
+const STYLE08_HAIR_TONE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\b(?:silver|white|platinum)\b/, 'periwinkle-silver'],
+  [/\b(?:blonde|golden|flaxen|yellow)\b/, 'pale-gold'],
+  [/\b(?:pink|rose)\b/, 'soft-rose'],
+  [/\b(?:brown|chestnut|auburn|brunette)\b/, 'chestnut-brown'],
+  [/\b(?:red|crimson|scarlet)\b/, 'crimson-rose'],
+  [/\b(?:black|dark|navy|violet|purple|blue)\b/, 'cool-indigo'],
+];
+
+function matchStyle08HairTone(text: string): string | undefined {
+  for (const [pattern, tone] of STYLE08_HAIR_TONE_RULES) {
+    if (pattern.test(text)) return tone;
+  }
+  return undefined;
+}
+
 function inferStyle08HairLineTone(appearance: string): string {
-  const lower = appearance.toLowerCase();
-  if (/\b(?:silver|white|platinum)\b/.test(lower)) return 'periwinkle-silver';
-  if (/\b(?:blonde|golden|flaxen|yellow)\b/.test(lower)) return 'pale-gold';
-  if (/\b(?:pink|rose)\b/.test(lower)) return 'soft-rose';
-  if (/\b(?:brown|chestnut|auburn|brunette)\b/.test(lower)) return 'chestnut-brown';
-  if (/\b(?:red|crimson|scarlet)\b/.test(lower)) return 'crimson-rose';
-  if (/\b(?:black|dark|navy|violet|purple|blue)\b/.test(lower)) return 'cool-indigo';
-  return 'silky';
+  const clauses = appearance
+    .toLowerCase()
+    .split(/[,;]+/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+  const hairClauses = clauses
+    .filter(
+      (c) =>
+        /\b(?:hair|twintails|ponytail|braids?|waves?|tendrils?|locks?|bangs|sidelocks)\b/.test(c) &&
+        !/\b(?:hairpin|hairclip|hair\s*ornament|hairband|headband|skin|eyes?|eyelashes)\b/.test(c),
+    )
+    .join(', ');
+  if (hairClauses) {
+    const matched = matchStyle08HairTone(hairClauses);
+    if (matched) return matched;
+  }
+  const nonSkinEyeClauses = clauses
+    .filter((c) => !/\b(?:skin|eyes?|eyelashes|earrings?|hairpin|hairclip|glasses)\b/.test(c))
+    .join(', ');
+  return matchStyle08HairTone(nonSkinEyeClauses) ?? 'silky';
 }
 
 function lowercaseSentenceLead(sentence: string): string {

@@ -16,6 +16,7 @@ export interface InputSanitizerRule {
 // Community-specific proper nouns and everyday Chinese compounds protected from false-positive replacement
 export const BUILTIN_PROTECTED_TERMS: readonly string[] = [
   '白毛姬',
+  '白离卿',
   '\u725b\u903c', // niubi
   '\u61f5\u903c', // mengbi
   '\u88c5\u903c', // zhuangbi

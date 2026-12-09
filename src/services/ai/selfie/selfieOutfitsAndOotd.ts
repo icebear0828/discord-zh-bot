@@ -31,7 +31,7 @@ export function inferCardPreferredOcId(card?: {
   if (!card) return undefined;
   const id = card.id?.trim() ?? '';
   const persona = card.personaName?.trim() ?? '';
-  if (id === 'baimaoji-sister' || persona === '白毛姬') {
+  if (id === 'baimaoji-sister' || persona === '白毛姬' || persona === '白离卿') {
     return 'baimaoji_sister';
   }
   return undefined;

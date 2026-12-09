@@ -16,6 +16,7 @@ import {
 } from '../../src/services/ai/selfie/selfieTypesAndDefaults.js';
 import {
   getOutfitOotdPool,
+  inferCardPreferredOcId,
   listOcOutfits,
   resolveActiveOcOutfit,
   resolveActiveOcProfile,
@@ -291,8 +292,11 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     }
   });
 
-  it('protects 白毛姬 in input sanitizer and strips 白毛姬 filler in shot planner', () => {
+  it('protects 白毛姬 and 白离卿 in input sanitizer, maps persona 白离卿 to baimaoji_sister, and strips both fillers in shot planner', () => {
     expect(BUILTIN_PROTECTED_TERMS).toContain('白毛姬');
+    expect(BUILTIN_PROTECTED_TERMS).toContain('白离卿');
+    expect(inferCardPreferredOcId({ personaName: '白毛姬' })).toBe('baimaoji_sister');
+    expect(inferCardPreferredOcId({ personaName: '白离卿' })).toBe('baimaoji_sister');
     expect(
       shouldRunSidecarShotPlanner({
         baseSpec: { framing: 'upper', aspect: '2:3', style: 'anime', nsfw: false },
@@ -300,16 +304,55 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
         assistantReply: '拿去看吧。',
       }),
     ).toBe(false);
+    expect(
+      shouldRunSidecarShotPlanner({
+        baseSpec: { framing: 'upper', aspect: '2:3', style: 'anime', nsfw: false },
+        userContent: '白离卿给我发张自拍看看',
+        assistantReply: '拿去看吧。',
+      }),
+    ).toBe(false);
   });
 
-  it('loads baimaoji_sister 14-outfit mature wardrobe from private oc-presets.json when present', () => {
+  it('infers cool-indigo Style 08 hair line tone for jet-black straight hair even when eyes are golden-amber', () => {
+    const blackHairAmberEyeOc: AiOcProfile = {
+      id: 'baimaoji_sister',
+      name: '🌙 墨发琥珀慵懒御姐 · 白离卿',
+      description: '白离卿黑长直御姐自设',
+      visualSummaryZh: '及腰乌黑长直发、半阖鎏金琥珀眼眸',
+      baseAppearance:
+        'girl, mature female, tall, very long straight jet-black hair, silky straight black hair, half-lidded golden-amber eyes, tiny mole under mouth on right side, fair porcelain skin,',
+      appearance:
+        'girl, mature female, tall, very long straight jet-black hair, silky straight black hair, half-lidded golden-amber eyes, tiny mole under mouth on right side, fair porcelain skin,',
+      costumePortrait: 'black velvet halter cheongsam,',
+      costumeUpper: 'black velvet halter cheongsam, high slit,',
+      costumeFull: 'black velvet halter cheongsam, high slit, stiletto heels,',
+      costumeNsfw: 'completely nude, topless, bare breasts, bottomless, pussy, pink pussy, hairless,',
+      silhouetteGuard: '-1.2::crimson eyes, silver hair, wavy hair::,',
+      defaultThemeHint: 'luxury penthouse lounge',
+    };
+    const compiledNsfw = compileOcSelfiePrompt({
+      oc: blackHairAmberEyeOc,
+      spec: { framing: 'full', style: 'anime', nsfw: true },
+      userContent: '白离卿来张涩图',
+      allowNsfw: true,
+    });
+    expect(compiledNsfw.prompt).toContain('thin cool-indigo lines');
+    expect(compiledNsfw.prompt).not.toContain('thin pale-gold lines');
+  });
+
+  it('loads baimaoji_sister 14-outfit black-straight-hair mature wardrobe from private oc-presets.json when present', () => {
     const ocPackPath = path.resolve('./data/ai-packs/oc-presets.json');
     if (!fs.existsSync(ocPackPath)) return;
 
     const store = new AiOcPresetStore(ocPackPath);
     const sister = store.getProfile('baimaoji_sister');
     expect(sister).toBeDefined();
+    expect(sister!.name).toContain('白离卿');
     expect(sister!.baseAppearance).toContain('mature female');
+    expect(sister!.baseAppearance).toContain('black hair');
+    expect(sister!.baseAppearance).toContain('straight');
+    expect(sister!.baseAppearance).not.toContain('silver-white');
+    expect(sister!.baseAppearance).not.toContain('wavy');
     expect(sister!.baseAppearance).toContain('amber');
     expect(sister!.baseAppearance).not.toContain('crimson-red eyes');
     expect(sister!.baseAppearance).not.toContain('mole under left eye');
@@ -319,6 +362,9 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     expect(outfits.filter((o) => getOutfitOotdPool(o) === 'sfw')).toHaveLength(6);
     const nsfwOutfits = outfits.filter((o) => getOutfitOotdPool(o) === 'nsfw');
     expect(nsfwOutfits).toHaveLength(8);
+    for (const o of outfits) {
+      expect(o.hairAccessory ?? '').not.toMatch(/silver-white|wavy|waves/i);
+    }
     for (const o of nsfwOutfits) {
       expect(o.costumeNsfw).toBeTruthy();
     }
@@ -331,11 +377,22 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
       oc: sister!,
       activeOutfit,
       spec: { framing: 'full', style: 'anime', nsfw: false },
-      userContent: '白毛姬发张全身照看看',
+      userContent: '白离卿发张全身照看看',
       allowNsfw: true,
     });
     expect(compiledSfw.charCaptions[0]?.char_caption).toContain('mature female');
+    expect(compiledSfw.charCaptions[0]?.char_caption).toContain('black hair');
     expect(compiledSfw.charCaptions[0]?.char_caption).not.toContain('crimson-red eyes');
     expect(compiledSfw.prompt).toContain('-1.2::');
+
+    const compiledNsfw = compileOcSelfiePrompt({
+      oc: sister!,
+      activeOutfit,
+      spec: { framing: 'full', style: 'anime', nsfw: true },
+      userContent: '白离卿来张涩图',
+      allowNsfw: true,
+    });
+    expect(compiledNsfw.prompt).toContain('thin cool-indigo lines');
+    expect(compiledNsfw.prompt).not.toContain('thin pale-gold lines');
   });
 });
