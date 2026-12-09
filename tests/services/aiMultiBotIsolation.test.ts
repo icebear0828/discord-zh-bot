@@ -391,6 +391,11 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     expect(compiledSfw.charCaptions[0]?.char_caption).toContain('black hair');
     expect(compiledSfw.charCaptions[0]?.char_caption).toContain('no bangs');
     expect(compiledSfw.charCaptions[0]?.char_caption).not.toContain('mole under left eye');
+    expect(compiledSfw.prompt.startsWith('0.66::artist:toosaka asagi::')).toBe(true);
+    expect(compiledSfw.prompt).toContain('colored lineart, thin lineart, clean lineart');
+    expect(compiledSfw.prompt).toContain('thin cool-indigo lines');
+    expect(compiledSfw.prompt).not.toContain('bare breasts');
+    expect(compiledSfw.prompt).not.toContain('sweat');
     expect(compiledSfw.prompt).toContain('-1.2::');
 
     for (const outfit of outfits) {

@@ -345,7 +345,7 @@ describe('OC selfie Slice 2: Sidecar Shot Planner, anti-crop guardrails, selecti
         expect(res.selfiePrompt?.prompt).toContain('eating strawberry shortcake');
         expect(res.selfiePrompt?.prompt).toContain('sunlit cafe window seat');
         expect(res.selfiePrompt?.prompt).toContain(
-          'Sitting by a sunlit window, the girl happily takes a bite of strawberry shortcake with a small fork,',
+          'sitting by a sunlit window, the girl happily takes a bite of strawberry shortcake with a small fork,',
         );
         expect(res.selfiePrompt?.prompt).not.toContain('"Sitting by a sunlit window');
         expect(res.usage.promptTokens).toBe(1500);
@@ -741,7 +741,8 @@ describe('OC selfie Slice 3: full-body default framing & deterministic hairless 
       expect(compiled.framing).toBe('upper');
       expect(compiled.aspectRatio).toBe('2:3');
       expect(compiled.prompt).toContain('cowboy shot');
-      expect(compiled.prompt).toContain('artist:ashima (roro046)');
+      expect(compiled.prompt.startsWith('0.66::artist:toosaka asagi::')).toBe(true);
+      expect(compiled.prompt).not.toContain('artist:ashima');
       if (compiled.poseId) casualPoseIds.add(compiled.poseId);
     }
     expect(casualPoseIds.size).toBeGreaterThanOrEqual(4);

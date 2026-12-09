@@ -362,17 +362,21 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     expect(portrait.aspectRatio).toBe('1:1');
     expect(portrait.steps).toBe(28);
     expect(portrait.scale).toBe(5.0);
-    expect(portrait.cfgRescale).toBeCloseTo(0.16, 2);
+    expect(portrait.cfgRescale).toBeCloseTo(0.12, 2);
+    expect(portrait.qualityToggle).toBe(true);
+    expect(portrait.ucPreset).toBe(0);
     expect(portrait.spoiler).toBe(false);
-    expect(portrait.prompt.startsWith('1girl, solo,')).toBe(true);
+    expect(portrait.prompt.startsWith('0.66::artist:toosaka asagi::')).toBe(true);
+    expect(portrait.prompt).toContain('colored lineart, thin lineart, clean lineart, detailed, sharp focus, 1girl, solo,');
     expect(portrait.prompt).not.toContain('nsfw');
+    expect(portrait.prompt).not.toContain('bare breasts');
     expect(portrait.prompt).toContain('portrait, close-up, upper body');
     expect(portrait.prompt).toContain('-1.2::hoodie, baseball cap::');
-    expect(portrait.prompt).toContain('artist:ashima (roro046)');
     expect(portrait.charCaptions).toHaveLength(1);
     expect(portrait.charCaptions[0]?.char_caption).toBe(`${oc.appearance}\n${oc.costumePortrait}`);
     expect(portrait.negativePrompt).toContain('extra characters');
-    expect(portrait.negativePrompt).toContain('watercolor (medium)');
+    expect(portrait.negativePrompt).toContain('greasy skin, shiny plastic skin');
+    expect(portrait.negativePrompt).not.toContain('0.85::closed mouth');
 
     // 2. Full body with animal -> OC_COSTUME_FULL + omit solo + animal ear/tail guard + cropped feet guard
     const catFull = compileOcSelfiePrompt({
@@ -388,7 +392,7 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
       allowNsfw: true,
     });
     expect(catFull.aspectRatio).toBe('2:3');
-    expect(catFull.prompt.startsWith('1girl, fluffy calico cat,')).toBe(true);
+    expect(catFull.prompt).toContain('colored lineart, thin lineart, clean lineart, detailed, sharp focus, 1girl, fluffy calico cat,');
     expect(catFull.prompt).not.toMatch(/\bsolo\b/);
     expect(catFull.prompt).toContain('cat ears on girl');
     expect(catFull.prompt).toContain('animal ears on girl');
@@ -794,7 +798,7 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     });
     expect(blockedDuoOnSolo.nsfw).toBe(false);
     expect(blockedDuoOnSolo.charCaptions).toHaveLength(1);
-    expect(blockedDuoOnSolo.prompt.startsWith('1girl, solo,')).toBe(true);
+    expect(blockedDuoOnSolo.prompt).toContain('colored lineart, thin lineart, clean lineart, detailed, sharp focus, 1girl, solo,');
     expect(blockedDuoOnSolo.negativePrompt).toContain('extra characters');
 
     // 1b. Persona refusal gate: user asks for couple hug, but Bot refuses in-character and picks a solo pose -> stays solo!
@@ -809,7 +813,7 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
       allowNsfw: true,
     });
     expect(refusedDuoByPersona.charCaptions).toHaveLength(1);
-    expect(refusedDuoByPersona.prompt.startsWith('1girl, solo,')).toBe(true);
+    expect(refusedDuoByPersona.prompt).toContain('colored lineart, thin lineart, clean lineart, detailed, sharp focus, 1girl, solo,');
     expect(refusedDuoByPersona.negativePrompt).toContain('extra characters');
 
     // 2. Explicit non-R18 couple cuddle request -> unlocks duo_hug, faceless male Character 2, strips extra characters from UC
@@ -829,7 +833,7 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     expect(cuddleDuo.charCaptions).toHaveLength(2);
     expect(cuddleDuo.charCaptions[0]?.char_caption).toContain(SAMPLE_OC_ALPHA.appearance);
     expect(cuddleDuo.charCaptions[1]?.char_caption).toContain('boy, faceless male');
-    expect(cuddleDuo.prompt.startsWith('1girl, 1boy,')).toBe(true);
+    expect(cuddleDuo.prompt).toContain('colored lineart, thin lineart, clean lineart, detailed, sharp focus, 1girl, 1boy,');
     expect(cuddleDuo.prompt).not.toMatch(/\bsolo\b/);
     expect(cuddleDuo.prompt).toContain('Character 1: girl,');
     expect(cuddleDuo.prompt).toContain('Character 2: boy,');
@@ -845,7 +849,7 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
       userContent: '来一张双女主百合贴贴背后抱的合照',
       allowNsfw: true,
     });
-    expect(yuriDuo.prompt.startsWith('2girls,')).toBe(true);
+    expect(yuriDuo.prompt).toContain('colored lineart, thin lineart, clean lineart, detailed, sharp focus, 2girls,');
     expect(yuriDuo.charCaptions).toHaveLength(2);
     expect(yuriDuo.charCaptions[1]?.char_caption.startsWith('girl,')).toBe(true);
 
@@ -1153,7 +1157,7 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
       'holding warm porcelain teacup, blowing gently over steam, soft smile',
     );
     expect(soloCustom.prompt).toContain(
-      'The girl cradles a warm porcelain teacup by the window,',
+      'the girl cradles a warm porcelain teacup by the window,',
     );
 
     // 2. Duo shot with custom action, sentence, partnerOutfit, and partnerAction -> overrides hardcoded defaults
@@ -1166,7 +1170,7 @@ describe('OC Selfie Library & NovelAI V5 Pipeline SOP Compiler', () => {
     expect(duoCustom.charCaptions).toHaveLength(2);
     expect(duoCustom.charCaptions[1]?.char_caption).toContain('charcoal wool coat, knitted scarf,');
     expect(duoCustom.prompt).toContain(
-      'The girl leans her head peacefully against her companion shoulder under warm lantern light,',
+      'the girl leans her head peacefully against her companion shoulder under warm lantern light,',
     );
     expect(duoCustom.prompt).toContain(
       'Character 1: girl, sitting side by side on wooden bench, leaning head on shoulder, mutual#shoulder_rest,',

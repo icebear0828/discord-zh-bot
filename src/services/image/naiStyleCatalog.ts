@@ -377,7 +377,7 @@ export function formatNaiStyleShortLabel(raw: string | null | undefined): string
 }
 
 export interface SelfieAutoStyleSpec {
-  presetId: 'style_04a' | 'style_08';
+  presetId: 'style_08';
   artistString: string;
   cfgRescale: number;
   ucPrefix: string;
@@ -394,9 +394,10 @@ const STYLE08_FACE_EXPRESSION_UC_RE =
   /0\.85::closed mouth, angry, serious, sad, ugly face, distorted face, cross-eyed, crazy eyes::,\s*/i;
 
 /**
- * Resolve verified artist string & exposure gear for OC selfies:
- * - SFW -> Style 4A (Ashima x Dino x Ask cold-porcelain silky luster)
- * - R18 -> Stock Style 08 V5 (Toosaka x Tiv x Mignon x Kairu [+0.22 Hews], cfg=0.12, quality_toggle=true, uc_preset=0)
+ * Resolve verified Style 08 V5 fine-colored-lineart artist string & exposure gear for OC selfies:
+ * - SFW & Solo Boudoir -> Stock Style 08 V5 4-artist (Toosaka x Tiv x Mignon x Kairu, cfg=0.12, quality_toggle=true, uc_preset=0)
+ * - Duo / Hardcore R18 -> Style 08 V5 5-artist (+0.22 Hews)
+ * SFW & lower-body close-ups omit the `0.85::closed mouth...` face-expression UC block.
  */
 export function resolveSelfieAutoStyleSpec(params: {
   nsfw: boolean;
@@ -406,40 +407,27 @@ export function resolveSelfieAutoStyleSpec(params: {
   nightScene?: boolean;
   omitFaceExpressionUc?: boolean;
 }): SelfieAutoStyleSpec {
-  if (params.nsfw) {
-    const preset = STYLE_MAP.get('style_08')!;
-    const useHardcore = Boolean(params.isDuo || params.hasHardcoreExplicit);
-    const artistString =
-      useHardcore && preset.hardcoreArtistString ? preset.hardcoreArtistString : preset.artistString;
-    const tailGuard = params.nightScene ? '-1.5::backlighting::' : preset.tailGuardWarm;
-    const ucPrefix = params.omitFaceExpressionUc
-      ? preset.ucPrefixWarm.replace(STYLE08_FACE_EXPRESSION_UC_RE, '')
-      : preset.ucPrefixWarm;
-    return {
-      presetId: 'style_08',
-      artistString,
-      cfgRescale: preset.cfgRescaleWarm,
-      ucPrefix,
-      tailGuard,
-      extraUcTerms: preset.extraUcTerms,
-      ...(preset.stripBaseUcTerms ? { stripBaseUcTerms: preset.stripBaseUcTerms } : {}),
-      ...(preset.artistFirst ? { artistFirst: true } : {}),
-      ...(preset.lineHeadTags ? { lineHeadTags: preset.lineHeadTags } : {}),
-      ...(preset.qualityToggle !== undefined ? { qualityToggle: preset.qualityToggle } : {}),
-      ...(preset.ucPreset !== undefined ? { ucPreset: preset.ucPreset } : {}),
-    };
-  }
-
-  const preset = STYLE_MAP.get('style_04a')!;
-  const isBright = params.brightDaylightScene;
+  const preset = STYLE_MAP.get('style_08')!;
+  const useHardcore = Boolean(params.nsfw && (params.isDuo || params.hasHardcoreExplicit));
+  const artistString =
+    useHardcore && preset.hardcoreArtistString ? preset.hardcoreArtistString : preset.artistString;
+  const tailGuard = params.nightScene ? '-1.5::backlighting::' : preset.tailGuardWarm;
+  const omitFaceUc = !params.nsfw || Boolean(params.omitFaceExpressionUc);
+  const ucPrefix = omitFaceUc
+    ? preset.ucPrefixWarm.replace(STYLE08_FACE_EXPRESSION_UC_RE, '')
+    : preset.ucPrefixWarm;
   return {
-    presetId: 'style_04a',
-    artistString: preset.artistString,
-    cfgRescale: isBright ? preset.cfgRescaleBright : preset.cfgRescaleWarm,
-    ucPrefix: isBright ? preset.ucPrefixBright : preset.ucPrefixWarm,
-    tailGuard: isBright ? preset.tailGuardBright : preset.tailGuardWarm,
+    presetId: 'style_08',
+    artistString,
+    cfgRescale: preset.cfgRescaleWarm,
+    ucPrefix,
+    tailGuard,
     extraUcTerms: preset.extraUcTerms,
     ...(preset.stripBaseUcTerms ? { stripBaseUcTerms: preset.stripBaseUcTerms } : {}),
+    ...(preset.artistFirst ? { artistFirst: true } : {}),
+    ...(preset.lineHeadTags ? { lineHeadTags: preset.lineHeadTags } : {}),
+    ...(preset.qualityToggle !== undefined ? { qualityToggle: preset.qualityToggle } : {}),
+    ...(preset.ucPreset !== undefined ? { ucPreset: preset.ucPreset } : {}),
   };
 }
 

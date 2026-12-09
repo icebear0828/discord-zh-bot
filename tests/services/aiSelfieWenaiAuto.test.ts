@@ -312,12 +312,13 @@ describe('NAI V5 anti-thigh-crop guardrails & #文爱区 auto-selfie channel mod
         )[0];
       };
 
-      // Turn 1 (t=0s): Casual greeting in #文爱区 -> SFW cowboy-shot 2:3 + Style 4A + locked V5 Full (no SPOILER_)
+      // Turn 1 (t=0s): Casual greeting in #文爱区 -> SFW cowboy-shot 2:3 + Style 08 V5 SFW 4-artist + locked V5 Full (no SPOILER_)
       const r1 = await sendWenaiMsg('m-w-1', '小姬晚上好呀，今天累不累', 0);
       expect(r1.files).toHaveLength(1);
       expect(r1.files?.[0]?.name).toMatch(/^oc-selfie-\d+\.png$/);
       expect(getImageCalls()[0]?.['model']).toBe('nai/nai-diffusion-5-full');
-      expect(String(getImageCalls()[0]?.['prompt'] ?? '')).toContain('artist:ashima (roro046)');
+      expect(String(getImageCalls()[0]?.['prompt'] ?? '')).toMatch(/^0\.66::artist:toosaka asagi::/);
+      expect(String(getImageCalls()[0]?.['prompt'] ?? '')).not.toContain('artist:ashima');
 
       // Turn 2 (t=2s, within 60s cooldown!): Solo erotic RP -> R18 SPOILER image + full Style 08 V5 engine (+Hews, cfg=0.12, quality_toggle=true, uc_preset=0) + locked V5 Full!
       const r2 = await sendWenaiMsg('m-w-2', '好涩啊 我又硬了', 2000);

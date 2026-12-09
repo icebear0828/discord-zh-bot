@@ -58,19 +58,26 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
     expect(isValidNaiStylePresetId('invalid_style')).toBe(false);
   });
 
-  it('routes OC selfie SFW to 4A (Ashima x Dino x Ask) and R18 to Style 08 V5 (Boudoir 4-artist vs Hardcore 5-artist +Hews)', () => {
+  it('routes OC selfie SFW & R18 to Style 08 V5 (SFW & Boudoir 4-artist vs Hardcore 5-artist +Hews)', () => {
     const sfwWarm = resolveSelfieAutoStyleSpec({
       nsfw: false,
       isDuo: false,
       hasHardcoreExplicit: false,
       brightDaylightScene: false,
     });
-    expect(sfwWarm.presetId).toBe('style_04a');
-    expect(sfwWarm.artistString).toContain('artist:ashima (roro046)');
-    expect(sfwWarm.artistString).toContain('artist:dino (dinoartforame)');
-    expect(sfwWarm.artistString).toContain('artist:ask (askzy)');
-    expect(sfwWarm.cfgRescale).toBeCloseTo(0.1, 2);
-    expect(sfwWarm.ucPrefix).toContain('overexposed');
+    expect(sfwWarm.presetId).toBe('style_08');
+    expect(sfwWarm.artistFirst).toBe(true);
+    expect(sfwWarm.artistString).toBe(
+      '0.66::artist:toosaka asagi::, 0.26::artist:tiv::, 0.44::artist:mignon::, 0.24::artist:kairunoburogu::, year 2024',
+    );
+    expect(sfwWarm.artistString).not.toContain('artist:hews');
+    expect(sfwWarm.artistString).not.toContain('artist:ashima');
+    expect(sfwWarm.cfgRescale).toBeCloseTo(0.12, 2);
+    expect(sfwWarm.qualityToggle).toBe(true);
+    expect(sfwWarm.ucPreset).toBe(0);
+    expect(sfwWarm.ucPrefix).not.toContain('0.85::closed mouth');
+    expect(sfwWarm.ucPrefix).toContain('0.80::impasto, thick painting, oil painting (medium)');
+    expect(sfwWarm.ucPrefix).toContain('0.65::tan, tanlines, orange skin');
 
     const sfwBright = resolveSelfieAutoStyleSpec({
       nsfw: false,
@@ -78,8 +85,9 @@ describe('NAI V5 verified artist style catalog (SFW vs R18 split)', () => {
       hasHardcoreExplicit: false,
       brightDaylightScene: true,
     });
-    expect(sfwBright.presetId).toBe('style_04a');
-    expect(sfwBright.cfgRescale).toBeCloseTo(0.16, 2);
+    expect(sfwBright.presetId).toBe('style_08');
+    expect(sfwBright.cfgRescale).toBeCloseTo(0.12, 2);
+    expect(sfwBright.ucPrefix).not.toContain('0.85::closed mouth');
 
     const r18Boudoir = resolveSelfieAutoStyleSpec({
       nsfw: true,

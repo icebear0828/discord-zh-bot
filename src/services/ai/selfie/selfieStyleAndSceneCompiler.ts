@@ -86,8 +86,8 @@ export const SELFIE_STYLE_CONFIG: Record<OcSelfieStyleId, SelfieStyleRule> = {
           ? 'very pale rosy-white skin, subtle dewy sheen, sweat, shiny wet skin, crisp morning side sunlight, soft airy daylight, detailed, sharp focus'
           : 'sparkling eyes, detailed eyes, long eyelashes, fine hair strands, very pale rosy-white skin, subtle dewy sheen, sweat, shiny wet skin, crisp morning side sunlight, soft airy daylight, detailed, sharp focus'
         : isLowerCloseUp
-          ? 'warm directional lighting, soft golden rim lighting, luminous dewy skin luster, sharp focus'
-          : 'warm directional lighting, soft golden rim lighting, detailed eyes, luminous skin luster, sharp focus',
+          ? 'very pale rosy-white skin, crisp natural side sunlight, soft airy daylight, clean anime coloring, detailed, sharp focus'
+          : 'sparkling eyes, detailed eyes, long eyelashes, fine hair strands, very pale rosy-white skin, crisp natural side sunlight, soft airy daylight, clean anime coloring, detailed, sharp focus',
   },
   watercolor: {
     id: 'watercolor',
@@ -292,10 +292,13 @@ export function buildSentenceBlock(
     sentenceBlock = `${nounPhrase} poses naturally (${sanitizedAction}) in ${sanitizedScene},`;
   }
 
-  if (!ctx.isStyle08Engine) return sentenceBlock;
+  const useStyle08Prose =
+    ctx.style === 'anime' && ctx.framing !== 'chibi' && ctx.framing !== 'sticker_pack';
+  if (!useStyle08Prose) return sentenceBlock;
 
   const bodySentence = lowercaseSentenceLead(sentenceBlock);
   const hasLightOakRoom =
+    ctx.isStyle08Engine &&
     !ctx.isLowerCloseUp &&
     !nightScene &&
     /\b(?:bedroom|headboard|bedsheets)\b/i.test(sanitizedScene) &&
@@ -308,9 +311,13 @@ export function buildSentenceBlock(
   const lightLead = nightScene
     ? 'Soft atmospheric side light casts faint lavender-pink shadows'
     : 'Clear morning sunlight from the right side window casts faint lavender-pink shadows';
-  const lineB = ctx.isLowerCloseUp
-    ? `${lightLead} across her very pale rosy-white skin and a subtle dewy water-light sheen along her hips and wet thighs,`
-    : `${lightLead} across her very pale rosy-white skin, many fine hair strands drawn with thin ${hairLineTone} lines and white highlight streaks, and a subtle dewy water-light sheen along her flushed cheeks, bare breasts, slender waist, and glistening thighs,`;
+  const lineB = ctx.isStyle08Engine
+    ? ctx.isLowerCloseUp
+      ? `${lightLead} across her very pale rosy-white skin and a subtle dewy water-light sheen along her hips and wet thighs,`
+      : `${lightLead} across her very pale rosy-white skin, many fine hair strands drawn with thin ${hairLineTone} lines and white highlight streaks, and a subtle dewy water-light sheen along her flushed cheeks, bare breasts, slender waist, and glistening thighs,`
+    : ctx.isLowerCloseUp
+      ? `${lightLead} across her very pale rosy-white skin with clean translucent cel shading,`
+      : `${lightLead} across her very pale rosy-white skin, with many fine hair strands drawn with thin ${hairLineTone} lines and crisp white highlight streaks,`;
   return `${lineA}\n${lineB}`;
 }
 
