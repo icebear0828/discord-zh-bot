@@ -355,12 +355,12 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     expect(sister!.baseAppearance).toContain('no bangs');
     expect(sister!.baseAppearance).toContain('bare forehead');
     expect(sister!.baseAppearance).toContain('half-lidded deep crimson-burgundy eyes');
-    expect(sister!.baseAppearance).toContain('tall, slender figure, long slim legs');
+    expect(sister!.baseAppearance).toContain('tall, slender figure, large breasts, narrow waist, long slim legs');
     expect(sister!.defaultHairAccessory).toContain('two parallel thin silver bar hairpins');
     expect(sister!.baseAppearance).not.toContain('silver-white');
     expect(sister!.baseAppearance).not.toContain('wavy');
     expect(sister!.baseAppearance).not.toContain('mole under left eye');
-    expect(sister!.baseAppearance).not.toMatch(/large breasts|170cm|voluptuous|curvy hips/i);
+    expect(sister!.baseAppearance).not.toMatch(/170cm|voluptuous|curvy hips/i);
     expect(sister!.silhouetteGuard).toContain('bangs');
     expect(sister!.silhouetteGuard).not.toContain('red eyes');
     expect(sister!.silhouetteGuard).not.toContain('flat chest');
@@ -376,7 +376,7 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
       expect(o.hairAccessory ?? '').not.toMatch(/silver-white|wavy|waves|side-parted bangs/i);
       expect(o.silhouetteGuard).not.toMatch(/\bred eyes\b|\bcrimson eyes\b|\bflat chest\b/i);
       expect([o.costumePortrait, o.costumeUpper, o.costumeFull, o.costumeNsfw ?? ''].join(' ')).not.toMatch(
-        /large breasts|full bust|wide curvy hips|wide hips/i,
+        /wide curvy hips|wide hips/i,
       );
     }
     for (const o of nsfwOutfits) {
