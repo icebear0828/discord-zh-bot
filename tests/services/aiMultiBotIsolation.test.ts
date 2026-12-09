@@ -392,15 +392,18 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     expect(compiledSfw.charCaptions[0]?.char_caption).not.toContain('mole under left eye');
     expect(compiledSfw.prompt).toContain('-1.2::');
 
-    const compiledNsfw = compileOcSelfiePrompt({
-      oc: sister!,
-      activeOutfit,
-      spec: { framing: 'full', style: 'anime', nsfw: true },
-      userContent: '白离卿来张涩图',
-      allowNsfw: true,
-    });
-    expect(compiledNsfw.prompt).toContain('thin cool-indigo lines');
-    expect(compiledNsfw.prompt).not.toContain('thin crimson-rose lines');
-    expect(compiledNsfw.prompt).not.toContain('thin pale-gold lines');
+    for (const outfit of outfits) {
+      const compiledNsfw = compileOcSelfiePrompt({
+        oc: sister!,
+        activeOutfit: outfit,
+        spec: { framing: 'full', style: 'anime', nsfw: true },
+        userContent: '白离卿来张涩图',
+        allowNsfw: true,
+      });
+      expect(compiledNsfw.prompt, `outfit=${outfit.id}`).toContain('thin cool-indigo lines');
+      expect(compiledNsfw.prompt, `outfit=${outfit.id}`).not.toContain('thin periwinkle-silver lines');
+      expect(compiledNsfw.prompt, `outfit=${outfit.id}`).not.toContain('thin crimson-rose lines');
+      expect(compiledNsfw.prompt, `outfit=${outfit.id}`).not.toContain('thin pale-gold lines');
+    }
   });
 });

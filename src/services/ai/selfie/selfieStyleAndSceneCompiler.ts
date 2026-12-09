@@ -186,7 +186,7 @@ function inferStyle08HairLineTone(appearance: string): string {
     .filter(
       (c) =>
         /\b(?:hair|twintails|ponytail|braids?|waves?|tendrils?|locks?|bangs|sidelocks)\b/.test(c) &&
-        !/\b(?:hairpin|hairclip|hair\s*ornament|hairband|headband|skin|eyes?|eyelashes)\b/.test(c),
+        !/\b(?:hairpins?|hairclips?|hair\s*ornaments?|hairbands?|headbands?|skin|eyes?|eyelashes)\b/.test(c),
     )
     .join(', ');
   if (hairClauses) {
@@ -194,7 +194,7 @@ function inferStyle08HairLineTone(appearance: string): string {
     if (matched) return matched;
   }
   const nonSkinEyeClauses = clauses
-    .filter((c) => !/\b(?:skin|eyes?|eyelashes|earrings?|hairpin|hairclip|glasses)\b/.test(c))
+    .filter((c) => !/\b(?:skin|eyes?|eyelashes|earrings?|hairpins?|hairclips?|glasses)\b/.test(c))
     .join(', ');
   return matchStyle08HairTone(nonSkinEyeClauses) ?? 'silky';
 }
