@@ -313,7 +313,7 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     ).toBe(false);
   });
 
-  it('infers cool-indigo Style 08 hair line tone for jet-black straight hair even when eyes are golden-amber', () => {
+  it('infers ink-black Style 08 hair line tone for jet-black straight hair (never cool-indigo or pale-gold) even when eyes are golden-amber', () => {
     const blackHairAmberEyeOc: AiOcProfile = {
       id: 'baimaoji_sister',
       name: '🌙 墨发琥珀慵懒御姐 · 白离卿',
@@ -336,7 +336,8 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
       userContent: '白离卿来张涩图',
       allowNsfw: true,
     });
-    expect(compiledNsfw.prompt).toContain('thin cool-indigo lines');
+    expect(compiledNsfw.prompt).toContain('thin ink-black lines');
+    expect(compiledNsfw.prompt).not.toContain('thin cool-indigo lines');
     expect(compiledNsfw.prompt).not.toContain('thin pale-gold lines');
   });
 
@@ -399,7 +400,9 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     expect(compiledSfw.charCaptions[0]?.char_caption).not.toContain('mole under left eye');
     expect(compiledSfw.prompt.startsWith('0.66::artist:toosaka asagi::')).toBe(true);
     expect(compiledSfw.prompt).toContain('colored lineart, thin lineart, clean lineart');
-    expect(compiledSfw.prompt).toContain('thin cool-indigo lines');
+    expect(compiledSfw.prompt).toContain('thin ink-black lines');
+    expect(compiledSfw.prompt).not.toContain('thin cool-indigo lines');
+    expect(compiledSfw.prompt).toContain('blue hair, indigo hair, purple hair');
     expect(compiledSfw.prompt).not.toContain('bare breasts');
     expect(compiledSfw.prompt).not.toContain('sweat');
     expect(compiledSfw.prompt).toContain('-1.2::');
@@ -412,7 +415,8 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
         userContent: '白离卿来张涩图',
         allowNsfw: true,
       });
-      expect(compiledNsfw.prompt, `outfit=${outfit.id}`).toContain('thin cool-indigo lines');
+      expect(compiledNsfw.prompt, `outfit=${outfit.id}`).toContain('thin ink-black lines');
+      expect(compiledNsfw.prompt, `outfit=${outfit.id}`).not.toContain('thin cool-indigo lines');
       expect(compiledNsfw.prompt, `outfit=${outfit.id}`).not.toContain('thin periwinkle-silver lines');
       expect(compiledNsfw.prompt, `outfit=${outfit.id}`).not.toContain('thin crimson-rose lines');
       expect(compiledNsfw.prompt, `outfit=${outfit.id}`).not.toContain('thin pale-gold lines');

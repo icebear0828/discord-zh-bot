@@ -166,7 +166,8 @@ const STYLE08_HAIR_TONE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:pink|rose)\b/, 'soft-rose'],
   [/\b(?:brown|chestnut|auburn|brunette)\b/, 'chestnut-brown'],
   [/\b(?:red|crimson|scarlet)\b/, 'crimson-rose'],
-  [/\b(?:black|dark|navy|violet|purple|blue)\b/, 'cool-indigo'],
+  [/\b(?:black|obsidian|charcoal)\b/, 'ink-black'],
+  [/\b(?:dark|navy|violet|purple|blue)\b/, 'cool-indigo'],
 ];
 
 function matchStyle08HairTone(text: string): string | undefined {
@@ -308,16 +309,20 @@ export function buildSentenceBlock(
     : '';
   const lineA = `${STYLE08_PROSE_LEAD}, ${roomAnchorPrefix}${bodySentence},`;
   const hairLineTone = inferStyle08HairLineTone(ctx.effectiveAppearance);
+  const hairHighlightPhrase =
+    hairLineTone === 'ink-black'
+      ? 'subtle neutral dark highlights'
+      : 'crisp white highlight streaks';
   const lightLead = nightScene
     ? 'Soft atmospheric side light casts faint lavender-pink shadows'
     : 'Clear morning sunlight from the right side window casts faint lavender-pink shadows';
   const lineB = ctx.isStyle08Engine
     ? ctx.isLowerCloseUp
       ? `${lightLead} across her very pale rosy-white skin and a subtle dewy water-light sheen along her hips and wet thighs,`
-      : `${lightLead} across her very pale rosy-white skin, many fine hair strands drawn with thin ${hairLineTone} lines and white highlight streaks, and a subtle dewy water-light sheen along her flushed cheeks, bare breasts, slender waist, and glistening thighs,`
+      : `${lightLead} across her very pale rosy-white skin, many fine hair strands drawn with thin ${hairLineTone} lines and ${hairHighlightPhrase}, and a subtle dewy water-light sheen along her flushed cheeks, bare breasts, slender waist, and glistening thighs,`
     : ctx.isLowerCloseUp
       ? `${lightLead} across her very pale rosy-white skin with clean translucent cel shading,`
-      : `${lightLead} across her very pale rosy-white skin, with many fine hair strands drawn with thin ${hairLineTone} lines and crisp white highlight streaks,`;
+      : `${lightLead} across her very pale rosy-white skin, with many fine hair strands drawn with thin ${hairLineTone} lines and ${hairHighlightPhrase},`;
   return `${lineA}\n${lineB}`;
 }
 
