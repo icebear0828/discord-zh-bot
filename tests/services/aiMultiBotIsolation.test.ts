@@ -340,7 +340,7 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     expect(compiledNsfw.prompt).not.toContain('thin pale-gold lines');
   });
 
-  it('loads baimaoji_sister 14-outfit black-straight-hair mature wardrobe from private oc-presets.json when present', () => {
+  it('loads baimaoji_sister 14-outfit bare-forehead black-straight-hair ruby-eyed wardrobe from private oc-presets.json when present', () => {
     const ocPackPath = path.resolve('./data/ai-packs/oc-presets.json');
     if (!fs.existsSync(ocPackPath)) return;
 
@@ -351,19 +351,25 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     expect(sister!.baseAppearance).toContain('mature female');
     expect(sister!.baseAppearance).toContain('black hair');
     expect(sister!.baseAppearance).toContain('straight');
+    expect(sister!.baseAppearance).toContain('no bangs');
+    expect(sister!.baseAppearance).toContain('bare forehead');
+    expect(sister!.baseAppearance).toContain('ruby-red eyes');
+    expect(sister!.defaultHairAccessory).toContain('two parallel silver bar hairpins');
     expect(sister!.baseAppearance).not.toContain('silver-white');
     expect(sister!.baseAppearance).not.toContain('wavy');
-    expect(sister!.baseAppearance).toContain('amber');
-    expect(sister!.baseAppearance).not.toContain('crimson-red eyes');
     expect(sister!.baseAppearance).not.toContain('mole under left eye');
+    expect(sister!.silhouetteGuard).toContain('bangs');
+    expect(sister!.silhouetteGuard).not.toContain('red eyes');
 
     const outfits = listOcOutfits(sister!);
     expect(outfits).toHaveLength(14);
     expect(outfits.filter((o) => getOutfitOotdPool(o) === 'sfw')).toHaveLength(6);
     const nsfwOutfits = outfits.filter((o) => getOutfitOotdPool(o) === 'nsfw');
     expect(nsfwOutfits).toHaveLength(8);
+    expect(outfits[0]?.costumeFull).toContain('navy blue tailored school blazer');
     for (const o of outfits) {
-      expect(o.hairAccessory ?? '').not.toMatch(/silver-white|wavy|waves/i);
+      expect(o.hairAccessory ?? '').not.toMatch(/silver-white|wavy|waves|side-parted bangs/i);
+      expect(o.silhouetteGuard).not.toMatch(/\bred eyes\b|\bcrimson eyes\b/i);
     }
     for (const o of nsfwOutfits) {
       expect(o.costumeNsfw).toBeTruthy();
@@ -382,7 +388,8 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     });
     expect(compiledSfw.charCaptions[0]?.char_caption).toContain('mature female');
     expect(compiledSfw.charCaptions[0]?.char_caption).toContain('black hair');
-    expect(compiledSfw.charCaptions[0]?.char_caption).not.toContain('crimson-red eyes');
+    expect(compiledSfw.charCaptions[0]?.char_caption).toContain('no bangs');
+    expect(compiledSfw.charCaptions[0]?.char_caption).not.toContain('mole under left eye');
     expect(compiledSfw.prompt).toContain('-1.2::');
 
     const compiledNsfw = compileOcSelfiePrompt({
@@ -393,6 +400,7 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
       allowNsfw: true,
     });
     expect(compiledNsfw.prompt).toContain('thin cool-indigo lines');
+    expect(compiledNsfw.prompt).not.toContain('thin crimson-rose lines');
     expect(compiledNsfw.prompt).not.toContain('thin pale-gold lines');
   });
 });
