@@ -108,3 +108,14 @@ export function resolveDiscordUserMentions(
     return resolved ? `@${resolved}` : match;
   });
 }
+
+export function resolveDiscordRoleMentions(
+  text: string,
+  resolveName: (roleId: string) => string | null | undefined,
+): string {
+  if (!text || !text.includes('<@&')) return text;
+  return text.replace(/<@&(\d+)>/g, (match, roleId: string) => {
+    const resolved = resolveName(roleId)?.trim();
+    return resolved ? `@${resolved}` : match;
+  });
+}

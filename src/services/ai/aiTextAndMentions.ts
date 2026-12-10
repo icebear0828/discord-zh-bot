@@ -11,8 +11,20 @@ import {
   type ResolveOutgoingMentionsResult,
 } from './aiTypes.js';
 
-export function stripBotMention(text: string, botId: string): string {
-  return text.replace(new RegExp(`<@!?${escapeRegExp(botId)}>`, 'g'), '').trim();
+export function stripBotMention(
+  text: string,
+  botId: string,
+  botRoleIds?: ReadonlyArray<string>,
+): string {
+  let out = text.replace(new RegExp(`<@!?${escapeRegExp(botId)}>`, 'g'), '');
+  if (botRoleIds && botRoleIds.length > 0) {
+    const validIds = botRoleIds.map((id) => id.trim()).filter((id) => id.length > 0);
+    if (validIds.length > 0) {
+      const roleRe = new RegExp(`<@&(?:${validIds.map(escapeRegExp).join('|')})>`, 'g');
+      out = out.replace(roleRe, '');
+    }
+  }
+  return out.trim();
 }
 
 export function createOtherBotTurnFilter(
@@ -22,8 +34,15 @@ export function createOtherBotTurnFilter(
   const otherBotIds = new Set<string>();
   const otherBotNames = new Set<string>();
   const otherBotRepliedHumanMsgIds = new Set<string>();
+  const selfRepliedHumanMsgIds = new Set<string>();
 
   for (const m of allMessages) {
+    if (m.isBot && m.authorId === botId) {
+      if (m.replyToMessageId) {
+        selfRepliedHumanMsgIds.add(m.replyToMessageId);
+      }
+      continue;
+    }
     if (m.isBot && m.authorId !== botId) {
       otherBotIds.add(m.authorId);
       const trimmedName = m.authorName.trim();
@@ -51,7 +70,9 @@ export function createOtherBotTurnFilter(
     }
 
     const targetsSelf =
-      msg.replyToAuthorId === botId || Boolean(selfMentionRe && selfMentionRe.test(msg.content));
+      msg.replyToAuthorId === botId ||
+      selfRepliedHumanMsgIds.has(msg.id) ||
+      Boolean(selfMentionRe && selfMentionRe.test(msg.content));
     if (targetsSelf) {
       return false;
     }

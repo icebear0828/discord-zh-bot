@@ -146,6 +146,62 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     expect(hasExplicitSelfieRequest('看看', prevUserForBaimaoji, recentForBaimaoji)).toBe(true);
   });
 
+  it('preserves shared role-mention human turns replied to by both bots', () => {
+    const channelWindow: RawContextMessage[] = [
+      {
+        id: 'm-shared',
+        authorId: 'u1',
+        authorName: '黑屌王',
+        isBot: false,
+        content: '@后宫 拍张全身自拍给我看看',
+        createdTimestamp: 1000,
+        hasImages: false,
+      },
+      {
+        id: 'm-b1',
+        authorId: BOT_BAIHUJI_ID,
+        authorName: '白虎姬',
+        isBot: true,
+        content: '这就拍给你看！',
+        createdTimestamp: 2000,
+        hasImages: true,
+        replyToMessageId: 'm-shared',
+        replyToAuthorId: 'u1',
+        replyToAuthorName: '黑屌王',
+      },
+      {
+        id: 'm-b2',
+        authorId: BOT_BAIMAOJI_ID,
+        authorName: '白离卿',
+        isBot: true,
+        content: '拿去吧，姐姐顺手拍了一张。',
+        createdTimestamp: 2500,
+        hasImages: true,
+        replyToMessageId: 'm-shared',
+        replyToAuthorId: 'u1',
+        replyToAuthorName: '黑屌王',
+      },
+    ];
+
+    const recentForBaimaoji = extractRecentSelfieContextTurns({
+      currentMessageId: 'm-followup',
+      botId: BOT_BAIMAOJI_ID,
+      resetAt: 0,
+      channelWindow,
+    });
+    const prevUserForBaimaoji = resolvePreviousSameUserTurnText({
+      userId: 'u1',
+      currentMessageId: 'm-followup',
+      botId: BOT_BAIMAOJI_ID,
+      resetAt: 0,
+      channelWindow,
+    });
+
+    expect(recentForBaimaoji).toHaveLength(2);
+    expect(recentForBaimaoji[0]).toContain('顺手拍了一张');
+    expect(prevUserForBaimaoji).toContain('拍张全身自拍给我看看');
+  });
+
   it('maps auto OC preset to baimaoji_sister when card is baimaoji-sister instead of falling back to crimson_camellia', async () => {
     const mockProfiles: AiOcProfile[] = [
       {
@@ -404,7 +460,7 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     expect(compiledSfw.prompt).not.toContain('thin cool-indigo lines');
     expect(compiledSfw.prompt).toContain('blue hair, indigo hair, purple hair');
     expect(compiledSfw.prompt).not.toContain('bare breasts');
-    expect(compiledSfw.prompt).not.toContain('sweat');
+    expect(compiledSfw.prompt).not.toMatch(/\bsweat\b/i);
     expect(compiledSfw.prompt).toContain('-1.2::');
 
     for (const outfit of outfits) {

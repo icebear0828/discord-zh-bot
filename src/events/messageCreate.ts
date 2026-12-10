@@ -6,7 +6,7 @@ import {
 } from 'discord.js';
 import type { GuildConfig } from '../config/defaults.js';
 import { resolveGameChatChannelId, sendToChannel } from '../interactions/menuHelpers.js';
-import { resolveDiscordUserMentions } from '../services/aiRegex.js';
+import { resolveDiscordRoleMentions, resolveDiscordUserMentions } from '../services/aiRegex.js';
 import { isMemberBotAdmin } from '../services/permissionService.js';
 import {
   inferAttachmentImageMime,
@@ -78,6 +78,44 @@ function resolveMessageUserMentionName(msg: Message, userId: string): string | n
   const mentionedUser = msg.mentions?.users?.get(userId);
   const fromUser = mentionedUser?.displayName ?? mentionedUser?.username;
   return fromUser?.trim() ? fromUser.trim() : null;
+}
+
+function resolveMessageRoleMentionName(msg: Message, roleId: string): string | null {
+  const fromMentionRole = msg.mentions?.roles?.get(roleId)?.name;
+  if (fromMentionRole?.trim()) return fromMentionRole.trim();
+  const fromGuildRole = msg.guild?.roles?.cache?.get(roleId)?.name;
+  return fromGuildRole?.trim() ? fromGuildRole.trim() : null;
+}
+
+function getCachedMentionedBotRoleIds(
+  message: Message,
+  botId: string,
+): { matched: string[]; needsFetchMe: boolean } {
+  const mentionedRoles = message.mentions?.roles;
+  if (!mentionedRoles || mentionedRoles.size === 0 || !message.guild) {
+    return { matched: [], needsFetchMe: false };
+  }
+
+  const botMember = message.guild.members?.me ?? message.guild.members?.cache?.get(botId) ?? null;
+  if (!botMember) {
+    return {
+      matched: [],
+      needsFetchMe: typeof message.guild.members?.fetchMe === 'function',
+    };
+  }
+  const botRoles = botMember.roles?.cache;
+  if (!botRoles) {
+    return { matched: [], needsFetchMe: false };
+  }
+
+  const matched: string[] = [];
+  for (const roleId of mentionedRoles.keys()) {
+    if (roleId === message.guild.id) continue;
+    if (botRoles.has(roleId)) {
+      matched.push(roleId);
+    }
+  }
+  return { matched, needsFetchMe: false };
 }
 
 function getMessageAuthorName(msg: Message): string {
@@ -192,8 +230,11 @@ function toRawContextMessage(
   refLookup?: ReadonlyMap<string, Message>,
 ): RawContextMessage {
   const hasImages = toAttachmentLikes(msg).some((att) => inferAttachmentImageMime(att) !== null);
-  const content = resolveDiscordUserMentions(msg.content, botId, (userId) =>
-    resolveMessageUserMentionName(msg, userId),
+  const content = resolveDiscordRoleMentions(
+    resolveDiscordUserMentions(msg.content, botId, (userId) =>
+      resolveMessageUserMentionName(msg, userId),
+    ),
+    (roleId) => resolveMessageRoleMentionName(msg, roleId),
   );
   const replyToMessageId = msg.reference?.messageId;
   const replyTarget = replyToMessageId ? refLookup?.get(replyToMessageId) : undefined;
@@ -474,7 +515,18 @@ async function handleAiMessage(client: Client, message: Message, ctx: AppContext
     return;
   }
 
-  const isMentioned = message.mentions.users.has(botId);
+  const roleMentionCheck = getCachedMentionedBotRoleIds(message, botId);
+  let mentionedBotRoleIds = roleMentionCheck.matched;
+  if (roleMentionCheck.needsFetchMe && message.mentions?.roles) {
+    const fetchedMe = await message.guild.members.fetchMe().catch(() => null);
+    const botRoles = fetchedMe?.roles?.cache;
+    if (botRoles) {
+      mentionedBotRoleIds = [...message.mentions.roles.keys()].filter(
+        (roleId) => roleId !== message.guild!.id && botRoles.has(roleId),
+      );
+    }
+  }
+  const isMentioned = message.mentions.users.has(botId) || mentionedBotRoleIds.length > 0;
   const isFreeChat = cfg.ai.freeChatChannelIds.includes(message.channelId);
 
   // If neither mentioned nor in free-chat channel and not replying to anything, exit with 0 REST calls
@@ -523,9 +575,12 @@ async function handleAiMessage(client: Client, message: Message, ctx: AppContext
       ? [...ownAttachments, ...refAttachments]
       : refAttachments;
 
-  const strippedUserContent = stripBotMention(message.content, botId);
-  const resolvedUserContent = resolveDiscordUserMentions(strippedUserContent, botId, (userId) =>
-    resolveMessageUserMentionName(message, userId),
+  const strippedUserContent = stripBotMention(message.content, botId, mentionedBotRoleIds);
+  const resolvedUserContent = resolveDiscordRoleMentions(
+    resolveDiscordUserMentions(strippedUserContent, botId, (userId) =>
+      resolveMessageUserMentionName(message, userId),
+    ),
+    (roleId) => resolveMessageRoleMentionName(message, roleId),
   );
   if (!resolvedUserContent && attachments.length === 0) {
     // Do not fall back to '你好' on empty messages without attachments
