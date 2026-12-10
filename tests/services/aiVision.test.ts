@@ -658,6 +658,8 @@ describe('AI vision loader & Discord message attachment extraction', () => {
       '还有想让我看直播的666',
       '企图蒙混过关',
       '你刚才说错了',
+      '那我必须试试了（把手指慢慢探进穴口）',
+      '用手指轻轻勾住你的下巴',
     ]) {
       expect(shouldLoadRepliedBotSelfieImage(nonVisual), `nonVisual: ${nonVisual}`).toBe(false);
     }
@@ -902,5 +904,118 @@ describe('AI vision loader & Discord message attachment extraction', () => {
       ? (ownImgCtx.userMessageContent.find((p) => p.type === 'text')?.text ?? '')
       : '';
     expect(ownText).not.toContain('附图来源');
+  });
+
+  it('never feeds replied SPOILER_oc-selfie R18 images back to Vision (own bot or sibling bot, even with visual cues or empty text)', async () => {
+    const cfg = createDefaultGuildConfig('g1');
+    const fetchedUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      fetchedUrls.push(String(input));
+      return new Response(VALID_PNG_HEADER, {
+        status: 200,
+        headers: { 'Content-Type': 'image/png' },
+      });
+    };
+
+    const ownSpoilerSelfie = {
+      url: 'https://cdn.discordapp.com/attachments/g1/c1/SPOILER_oc-selfie-744.png?ex=abc',
+      proxyUrl: 'https://media.discordapp.net/attachments/g1/c1/SPOILER_oc-selfie-744.png?ex=abc',
+      contentType: 'image/png',
+      size: 1_418_109,
+      width: 832,
+      height: 1216,
+      name: 'SPOILER_oc-selfie-744.png',
+      source: 'replied_message' as const,
+      authorId: 'bot-1',
+      authorName: '白虎姬',
+      isBotAuthor: true,
+    };
+
+    // 1. Replying to own SPOILER R18 selfie with action/visual keywords -> 0 vision fetches
+    for (const text of [
+      '那我必须试试了（把手指慢慢探进穴口）',
+      '黑丝好色，这什么姿势',
+      '这张图真好看',
+    ]) {
+      const ctxTurn = await prepareReplyTurnContext({
+        input: {
+          guildId: 'g1',
+          channelId: 'wa-ch',
+          userId: 'u1',
+          userName: '黑屌王',
+          messageId: `m-spoiler-${text.length}`,
+          messageTimestamp: Date.UTC(2026, 11, 10, 19, 21, 0),
+          userContent: text,
+          replyToAuthorId: 'bot-1',
+          replyToAuthorName: '白虎姬',
+          attachments: [ownSpoilerSelfie],
+        },
+        aiCfg: cfg.ai,
+        botId: 'bot-1',
+        resetAt: 0,
+        timezone: 'Asia/Shanghai',
+        effectiveRegexRules: [],
+        fetchFn: mockFetch,
+      });
+      expect(typeof ctxTurn.userMessageContent).toBe('string');
+      expect(String(ctxTurn.userMessageContent)).not.toContain('附图来源');
+    }
+
+    // 2. Empty reply quoting own SPOILER R18 selfie -> 0 fetches and does not fabricate '你好'
+    const emptySpoilerCtx = await prepareReplyTurnContext({
+      input: {
+        guildId: 'g1',
+        channelId: 'wa-ch',
+        userId: 'u1',
+        userName: '黑屌王',
+        messageId: 'm-spoiler-empty',
+        messageTimestamp: Date.UTC(2026, 11, 10, 19, 22, 0),
+        userContent: '',
+        replyToAuthorId: 'bot-1',
+        replyToAuthorName: '白虎姬',
+        attachments: [ownSpoilerSelfie],
+      },
+      aiCfg: cfg.ai,
+      botId: 'bot-1',
+      resetAt: 0,
+      timezone: 'Asia/Shanghai',
+      effectiveRegexRules: [],
+      fetchFn: mockFetch,
+    });
+    expect(emptySpoilerCtx.rawUserText).not.toBe('你好');
+    expect(typeof emptySpoilerCtx.userMessageContent).toBe('string');
+
+    // 3. Replying to sibling bot's SPOILER R18 selfie -> also blocked from Vision feedback
+    const siblingSpoilerCtx = await prepareReplyTurnContext({
+      input: {
+        guildId: 'g1',
+        channelId: 'wa-ch',
+        userId: 'u1',
+        userName: '黑屌王',
+        messageId: 'm-spoiler-sibling',
+        messageTimestamp: Date.UTC(2026, 11, 10, 19, 23, 0),
+        userContent: '你姐姐这张黑丝姿势真会啊',
+        replyToAuthorId: 'bot-2',
+        replyToAuthorName: '白离卿',
+        attachments: [
+          {
+            ...ownSpoilerSelfie,
+            url: 'https://cdn.discordapp.com/attachments/g1/c1/SPOILER_oc-selfie-11.png?ex=def',
+            proxyUrl: 'https://media.discordapp.net/attachments/g1/c1/SPOILER_oc-selfie-11.png?ex=def',
+            name: null,
+            authorId: 'bot-2',
+            authorName: '白离卿',
+          },
+        ],
+      },
+      aiCfg: cfg.ai,
+      botId: 'bot-1',
+      resetAt: 0,
+      timezone: 'Asia/Shanghai',
+      effectiveRegexRules: [],
+      fetchFn: mockFetch,
+    });
+    expect(typeof siblingSpoilerCtx.userMessageContent).toBe('string');
+    expect(fetchedUrls).toHaveLength(0);
   });
 });

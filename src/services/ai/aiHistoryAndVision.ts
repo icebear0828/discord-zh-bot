@@ -27,6 +27,7 @@ import {
   filterVisionAttachments,
   hasImageAttachmentCandidate,
   isBotDrawAttachment,
+  isSpoilerBotSelfieAttachment,
   loadImagePartsWithMeta,
   type LoadedImagePartEntry,
 } from './aiVisionLoader.js';
@@ -34,6 +35,7 @@ import {
 export {
   inferAttachmentImageMime,
   isBotSelfieAttachment,
+  isSpoilerBotSelfieAttachment,
   loadImageParts,
   shouldLoadRepliedBotSelfieImage,
 } from './aiVisionLoader.js';
@@ -403,6 +405,10 @@ export async function prepareReplyTurnContext(params: {
     repliedOnlyCandidates &&
     effectiveAttachments.every((att) => Boolean(botId && att.authorId === botId));
 
+  const suppressedSpoilerSelfie =
+    effectiveAttachments.length === 0 &&
+    Boolean(input.attachments?.some((att) => isSpoilerBotSelfieAttachment(att)));
+
   const rawUserText =
     trimmedUserContent ||
     (imageParts.length > 0
@@ -423,7 +429,9 @@ export async function prepareReplyTurnContext(params: {
             : repliedOnlyCandidates
               ? '（回复了一张图片，当前未开启图片识图）'
               : '（发送了一张图片，当前未开启图片识图）'
-        : '你好');
+        : suppressedSpoilerSelfie
+          ? '（回复了刚才的剧透自拍图）'
+          : '你好');
   const sanitizeSeg = (text: string): string =>
     normalizeChatInputSegment({
       text,

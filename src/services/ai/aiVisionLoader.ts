@@ -18,6 +18,7 @@ export interface LoadedImagePartEntry {
 }
 
 const BOT_SELFIE_FILENAME_RE = /^(?:SPOILER_)?oc-selfie-\d+\.[a-z0-9]+$/i;
+const SPOILER_SELFIE_FILENAME_RE = /^SPOILER_oc-selfie-\d+\.[a-z0-9]+$/i;
 const BOT_DRAW_FILENAME_RE = /^(?:SPOILER_)?nai-(?:draw|img2img)-\d+\.[a-z0-9]+$/i;
 
 const REPLIED_SELFIE_VISUAL_CUE_RE = new RegExp(
@@ -28,7 +29,7 @@ const REPLIED_SELFIE_VISUAL_CUE_RE = new RegExp(
     '那[张幅](?!嘴|票|卡|单|桌子?|床(?!照))',
     '照片|自拍|合照|立绘|表情包|四格',
     '画(?:风|面|质|崩|成|得|错|出来|的)|多画|少画',
-    '姿势|动作|构图|角度|视角|镜头|特写|全身|半身|景别|光影|打光|背景|前景|滤镜|清晰|模糊|糊了|崩了|畸形|穿帮|多指|少指|六指|手指|重拍|补拍|拍到|拍出|拍得|拍成|没拍|打码|马赛克|遮罩',
+    '姿势|动作|构图|角度|视角|镜头|特写|全身|半身|景别|光影|打光|背景|前景|滤镜|清晰|模糊|糊了|崩了|畸形|穿帮|多指|少指|六指|手指(?:画|多|少|崩|歪|怪|畸形|粘连|数)|手画|重拍|补拍|拍到|拍出|拍得|拍成|没拍|打码|马赛克|遮罩',
     '穿搭|衣服|服装|裙子|旗袍|女仆装?|兔女郎|水手服|制服|比基尼|泳装|和服|睡衣|内衣|胖次|内裤|丝袜|黑丝|白丝|肉丝|网袜|吊袜带|高跟|靴子|袜子|光脚|赤脚|兔耳|猫耳|发饰|发箍|项圈|颈环|束腰|蕾丝|蝴蝶结',
     '发型|发色|头发|瞳色|眼睛里|眼神|表情|吐舌|脸红|比心|比耶|剪刀手|翘臀|大腿|脚丫|脚趾|身材|腰力|拱桥|蹲着|跪着|趴着|躺着|翘腿|M字|开腿',
     '锐评|评价一下|点评|放大看|细看|怎么长这样|看起来像|看着像',
@@ -49,6 +50,12 @@ function extractAttachmentBasename(att: DiscordAttachmentLike): string {
     if (base) return base;
   }
   return '';
+}
+
+export function isSpoilerBotSelfieAttachment(att: DiscordAttachmentLike): boolean {
+  if (att.source !== 'replied_message') return false;
+  const baseName = extractAttachmentBasename(att);
+  return Boolean(baseName && SPOILER_SELFIE_FILENAME_RE.test(baseName));
 }
 
 export function isBotSelfieAttachment(att: DiscordAttachmentLike, botId: string): boolean {
@@ -79,6 +86,9 @@ export function filterVisionAttachments(
   if (!attachments || attachments.length === 0) return [];
   const allowRepliedSelfie = shouldLoadRepliedBotSelfieImage(userContent);
   return attachments.filter((att) => {
+    if (isSpoilerBotSelfieAttachment(att)) {
+      return false;
+    }
     if (isBotSelfieAttachment(att, botId) && !allowRepliedSelfie) {
       return false;
     }
