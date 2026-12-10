@@ -312,5 +312,132 @@ describe('Builtin transport plugins and pipeline compilation', () => {
         ],
       }).highRisk,
     ).toBe(false);
+
+    // Intimate anatomical/garment cues from heated RP keep armor active on follow-up turns
+    expect(
+      evaluateSmartArmorRisk({
+        rawUserText: '@白离卿',
+        recentHistory: [
+          { role: 'user', content: '慢慢\u63a2\u8fdb\u7a74\u53e3' },
+          { role: 'assistant', content: '唔嗯……好烫' },
+        ],
+      }).highRisk,
+    ).toBe(true);
+    expect(
+      evaluateSmartArmorRisk({
+        rawUserText: '继续',
+        recentHistory: [{ role: 'assistant', content: '偷偷套上\u5f00\u88c6黑丝，底下\u6e7f\u6dcb\u6dcb的' }],
+      }).highRisk,
+    ).toBe(true);
+  });
+
+  it('deduplicates replyChain and channelWindow before slicing recent history for smartRiskTrigger', async () => {
+    const { createDatabase } = await import('../../src/db/database.js');
+    const { AiMemoryRepo } = await import('../../src/db/repositories/aiMemoryRepo.js');
+    const { GuildConfigRepo } = await import('../../src/db/repositories/guildConfigRepo.js');
+    const { AiService } = await import('../../src/services/aiService.js');
+    const { LlmClient } = await import('../../src/services/llmClient.js');
+
+    const db = createDatabase(':memory:');
+    try {
+      const guildConfigRepo = new GuildConfigRepo(db);
+      const aiMemoryRepo = new AiMemoryRepo(db);
+      const cfg = guildConfigRepo.getOrCreate('g-risk-dedup');
+      guildConfigRepo.updateAi('g-risk-dedup', {
+        ...cfg.ai,
+        armorMode: 'always',
+        plugins: { ...cfg.ai.plugins, smartRiskTrigger: true },
+      });
+
+      const capturedBodies: Array<{ tools?: unknown[]; messages?: Array<{ role: string; content: string }> }> = [];
+      const llmClient = new LlmClient(
+        {
+          baseUrl: 'https://example.invalid/v1',
+          apiKey: 'k',
+          model: 'paid/gemini-4-carbon',
+          fallbackModel: '',
+          timeoutMs: 5000,
+          maxRetries: 0,
+          rateLimitMaxRetries: 0,
+        },
+        {
+          fetchFn: async (_url, init) => {
+            const body = JSON.parse(String(init?.body ?? '{}')) as {
+              tools?: unknown[];
+              messages?: Array<{ role: string; content: string }>;
+            };
+            capturedBodies.push(body);
+            return new Response(
+              JSON.stringify({
+                model: 'paid/gemini-4-carbon',
+                choices: [
+                  {
+                    message: {
+                      role: 'assistant',
+                      content: null,
+                      tool_calls: [
+                        {
+                          id: 'tc-1',
+                          type: 'function',
+                          function: {
+                            name: 'submit_story_output',
+                            arguments: JSON.stringify({ response: '哼，才不许光看老姐呢~' }),
+                          },
+                        },
+                      ],
+                    },
+                    finish_reason: 'tool_calls',
+                  },
+                ],
+                usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 },
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          },
+        },
+      );
+
+      const aiService = new AiService(guildConfigRepo, aiMemoryRepo, llmClient);
+      const repeatedReplyMsg = {
+        id: 'm-bot-prev',
+        authorId: 'bot-1',
+        authorName: '白虎姬',
+        isBot: true,
+        content: '唔嗯……快进来试试嘛',
+        createdTimestamp: 2000,
+        hasImages: true,
+      };
+      const heatedUserMsg = {
+        id: 'm-user-prev',
+        authorId: 'u1',
+        authorName: '黑屌王',
+        isBot: false,
+        content: `想要${W_NEISHE}`,
+        createdTimestamp: 1000,
+        hasImages: false,
+      };
+
+      const res = await aiService.generateReply(
+        {
+          guildId: 'g-risk-dedup',
+          channelId: 'wa-ch',
+          userId: 'u1',
+          userName: '黑屌王',
+          messageId: 'm-cur',
+          messageTimestamp: 3000,
+          userContent: '@白离卿',
+          replyChain: [repeatedReplyMsg],
+          channelWindow: [heatedUserMsg, repeatedReplyMsg],
+        },
+        'bot-1',
+      );
+
+      expect(res.ok).toBe(true);
+      expect(capturedBodies).toHaveLength(1);
+      // Because repeatedReplyMsg was deduplicated, heatedUserMsg remained inside slice(-2) and engaged armor on attempt 1
+      expect(capturedBodies[0]?.tools?.length).toBeGreaterThan(0);
+    } finally {
+      db.close();
+    }
   });
 });

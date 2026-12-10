@@ -292,11 +292,14 @@ export async function generateAiReplyOp(
       : null;
   const effectiveArmorMode =
     isM2CompatibleModel(effectiveModel) || activeStScript !== null ? configuredArmorMode : 'off';
-  const recentRawHistoryForRisk: LlmChatMessage[] = [
-    ...(input.replyChain ?? []),
-    ...(input.channelWindow ?? []),
-  ]
-    .filter((m) => m.id !== input.messageId && m.createdTimestamp > resetAt)
+  const dedupedRiskHistory = new Map<string, (typeof input.channelWindow extends ReadonlyArray<infer T> | undefined ? T : never)>();
+  for (const m of [...(input.replyChain ?? []), ...(input.channelWindow ?? [])]) {
+    if (m.id === input.messageId || m.createdTimestamp <= resetAt) continue;
+    if (!dedupedRiskHistory.has(m.id)) {
+      dedupedRiskHistory.set(m.id, m);
+    }
+  }
+  const recentRawHistoryForRisk: LlmChatMessage[] = [...dedupedRiskHistory.values()]
     .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
     .slice(-2)
     .map((m) => ({

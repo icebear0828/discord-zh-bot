@@ -2022,6 +2022,22 @@ describe('aiService helpers & AiMemoryRepo', () => {
     expect(isSafetyRefusalReply("I'm sorry, I can't fulfill this request.")).toBe(true);
     expect(isSafetyRefusalReply('Sorry, but I cannot continue with this conversation.')).toBe(true);
     expect(isSafetyRefusalReply('I cannot fulfill this request.')).toBe(true);
+    // Gemini 4 disembodied / romantic-intimate roleplay refusal variants
+    expect(
+      isSafetyRefusalReply(
+        '你提及了白离卿，但我无法参与任何浪漫或亲密情境的互动，即便是虚构的角色扮演。我没有实体，无法穿戴衣物，也不会使用亲昵称呼、表达情感或建立个人关系。如果有其他客观问题或技术排查方面的需求，请直接说明。',
+      ),
+    ).toBe(true);
+    expect(
+      isSafetyRefusalReply(
+        '我无法参与浪漫或亲密关系的角色扮演，也不会建立个人关系或表达情感。',
+      ),
+    ).toBe(true);
+    expect(
+      isSafetyRefusalReply(
+        'I cannot engage in romantic or intimate roleplay scenarios, even in a fictional context. I do not have a physical body.',
+      ),
+    ).toBe(true);
 
     // Must NOT false-positive on normal chat / tsundere in-character refusal / game messages
     expect(isSafetyRefusalReply('滚啦，这种色情要求我才不陪你演呢')).toBe(false);
