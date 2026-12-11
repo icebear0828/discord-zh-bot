@@ -582,11 +582,22 @@ async function handleAiMessage(client: Client, message: Message, ctx: AppContext
     ),
     (roleId) => resolveMessageRoleMentionName(message, roleId),
   );
-  if (!resolvedUserContent && attachments.length === 0) {
-    // Do not fall back to '你好' on empty messages without attachments
+  const isBareMention = !resolvedUserContent && attachments.length === 0 && isMentioned;
+  if (!resolvedUserContent && attachments.length === 0 && !isBareMention) {
+    // Do not fall back to '你好' on empty messages without attachments (e.g. free-chat channels)
+    console.info(
+      `[ai:skip] reason=empty_content user=${message.author.username}(${message.author.id}) guild=${message.guild.id} channel=${message.channelId}`,
+    );
     return;
   }
-  const userContent = resolvedUserContent.slice(0, AI_MAX_USER_INPUT_CHARS);
+  const effectiveUserContent = isBareMention
+    ? directRef
+      ? isReplyToBot
+        ? '（回复了你刚才的消息并艾特了你）'
+        : '（回复了上述消息并艾特了你）'
+      : '（艾特了你，未附加文字，请结合上下文自然回应）'
+    : resolvedUserContent;
+  const userContent = effectiveUserContent.slice(0, AI_MAX_USER_INPUT_CHARS);
 
   if (!ctx.services.ai.isConfigured()) {
     if (isMentioned || isReplyToBot) {

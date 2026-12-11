@@ -404,7 +404,8 @@ describe('messageCreate isolation, world event guards, and AI safety/rate-limits
     expect(directFetch).toHaveBeenCalledTimes(1);
     expect(deeperFetch).not.toHaveBeenCalled();
 
-    // 2. Empty content + no attachments in freeChat channel does NOT trigger AI
+    // 2. Empty content + no attachments in freeChat channel does NOT trigger AI (and logs [ai:skip])
+    const emptyInfoSpy = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const emptyReply = vi.fn(async () => undefined);
     await handleMessageCreate(
       fakeClient,
@@ -426,6 +427,12 @@ describe('messageCreate isolation, world event guards, and AI safety/rate-limits
       ctx,
     );
     expect(emptyReply).not.toHaveBeenCalled();
+    expect(
+      emptyInfoSpy.mock.calls.some((args) =>
+        String(args[0]).includes('[ai:skip] reason=empty_content user=alice(u1)'),
+      ),
+    ).toBe(true);
+    emptyInfoSpy.mockRestore();
 
     // 3. Unconfigured AI notice does NOT leak .env variable names
     const unconfReply = vi.fn(async () => undefined);
@@ -1184,6 +1191,166 @@ describe('messageCreate isolation, world event guards, and AI safety/rate-limits
       ctx,
     );
     expect(ctx.services.ai.listUserProfiles('g1')).toHaveLength(0);
+
+    ctx.db.close();
+  });
+
+  it('triggers AI with contextual fallback when explicitly mentioning bot with no extra text (bare or replying to text)', async () => {
+    const capturedLastUsers: string[] = [];
+    const llm = new LlmClient(
+      { baseUrl: 'https://gateway.local/v1', apiKey: 'sk-test', model: 'demo', timeoutMs: 5000 },
+      {
+        fetchFn: async (_url, init) => {
+          const body = JSON.parse(String(init?.body ?? '{}')) as {
+            messages?: Array<{ role: string; content: string }>;
+          };
+          const lastUser = [...(body.messages ?? [])].reverse().find((m) => m.role === 'user');
+          if (lastUser) {
+            capturedLastUsers.push(lastUser.content);
+          }
+          return new Response(
+            JSON.stringify({
+              model: 'demo',
+              choices: [{ message: { content: '在呢，怎么突然叫我？' } }],
+              usage: { prompt_tokens: 120, completion_tokens: 15, total_tokens: 135 },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
+      },
+    );
+    const ctx = createCtx(llm);
+    const fakeClient = { user: { id: 'bot-1' } } as unknown as Client;
+
+    // 1. Bare @Bot in channel with no text/attachments -> triggers with context hint
+    const bareReply = vi.fn(async () => undefined);
+    await handleMessageCreate(
+      fakeClient,
+      {
+        id: 'm-bare-1',
+        channelId: 'chat-ch',
+        content: '<@bot-1>',
+        createdTimestamp: Date.now(),
+        author: { id: 'u-bare-1', bot: false, username: 'icebear' },
+        member: { displayName: 'Icebear' },
+        guild: { id: 'g1' },
+        mentions: { users: new Map([['bot-1', { id: 'bot-1' }]]) },
+        attachments: new Map(),
+        embeds: [],
+        reference: null,
+        channel: {
+          isTextBased: () => true,
+          isSendable: () => true,
+          sendTyping: vi.fn(async () => undefined),
+          messages: {
+            fetch: vi.fn(
+              async () =>
+                new Map([
+                  [
+                    'prev-1',
+                    {
+                      id: 'prev-1',
+                      author: { id: 'u-bare-1', bot: false, username: 'icebear' },
+                      member: { displayName: 'Icebear' },
+                      content: '马斯克是奔着做伟大事迹去的',
+                      createdTimestamp: Date.now() - 2000,
+                      attachments: new Map(),
+                      embeds: [],
+                      mentions: { users: new Map(), roles: new Map() },
+                    },
+                  ],
+                ]),
+            ),
+          },
+        },
+        reply: bareReply,
+      } as unknown as Message,
+      ctx,
+    );
+    expect(bareReply).toHaveBeenCalledTimes(1);
+    expect(capturedLastUsers[0]).toContain('马斯克是奔着做伟大事迹去的');
+    expect(capturedLastUsers[0]).toContain('（艾特了你，未附加文字，请结合上下文自然回应）');
+
+    // 2. Replying to a human text message with only @Bot -> triggers with reply hint
+    const replyHumanRefReply = vi.fn(async () => undefined);
+    await handleMessageCreate(
+      fakeClient,
+      {
+        id: 'm-bare-2',
+        channelId: 'chat-ch',
+        content: '<@bot-1>',
+        createdTimestamp: Date.now(),
+        author: { id: 'u-bare-2', bot: false, username: 'edmond' },
+        member: { displayName: 'Edmond' },
+        guild: { id: 'g1' },
+        mentions: { users: new Map([['bot-1', { id: 'bot-1' }]]) },
+        attachments: new Map(),
+        embeds: [],
+        reference: { messageId: 'ref-human-1' },
+        fetchReference: vi.fn(async () => ({
+          id: 'ref-human-1',
+          author: { id: 'u-bare-2', bot: false, username: 'edmond' },
+          member: { displayName: 'Edmond' },
+          content: '看看我刚才说得对不对',
+          createdTimestamp: Date.now() - 5000,
+          attachments: new Map(),
+          embeds: [],
+          mentions: { users: new Map(), roles: new Map() },
+          reference: null,
+        })),
+        channel: {
+          isTextBased: () => true,
+          isSendable: () => true,
+          sendTyping: vi.fn(async () => undefined),
+          messages: { fetch: vi.fn(async () => new Map()) },
+        },
+        reply: replyHumanRefReply,
+      } as unknown as Message,
+      ctx,
+    );
+    expect(replyHumanRefReply).toHaveBeenCalledTimes(1);
+    expect(capturedLastUsers[1]).toContain('看看我刚才说得对不对');
+    expect(capturedLastUsers[1]).toContain('（回复了上述消息并艾特了你）');
+
+    // 3. Replying to the bot's own text message with only @Bot -> triggers with self-reply hint
+    const replyBotRefReply = vi.fn(async () => undefined);
+    await handleMessageCreate(
+      fakeClient,
+      {
+        id: 'm-bare-3',
+        channelId: 'chat-ch',
+        content: '<@bot-1>',
+        createdTimestamp: Date.now(),
+        author: { id: 'u-bare-3', bot: false, username: 'bob' },
+        member: { displayName: 'Bob' },
+        guild: { id: 'g1' },
+        mentions: { users: new Map([['bot-1', { id: 'bot-1' }]]) },
+        attachments: new Map(),
+        embeds: [],
+        reference: { messageId: 'ref-bot-1' },
+        fetchReference: vi.fn(async () => ({
+          id: 'ref-bot-1',
+          author: { id: 'bot-1', bot: true, username: 'baihuji' },
+          member: { displayName: '白虎姬' },
+          content: '今天天气真不错呀',
+          createdTimestamp: Date.now() - 5000,
+          attachments: new Map(),
+          embeds: [],
+          mentions: { users: new Map(), roles: new Map() },
+          reference: null,
+        })),
+        channel: {
+          isTextBased: () => true,
+          isSendable: () => true,
+          sendTyping: vi.fn(async () => undefined),
+          messages: { fetch: vi.fn(async () => new Map()) },
+        },
+        reply: replyBotRefReply,
+      } as unknown as Message,
+      ctx,
+    );
+    expect(replyBotRefReply).toHaveBeenCalledTimes(1);
+    expect(capturedLastUsers[2]).toContain('（回复了你刚才的消息并艾特了你）');
 
     ctx.db.close();
   });

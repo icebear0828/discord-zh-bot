@@ -106,7 +106,7 @@ describe('handleMessageCreate role-mention AI trigger', () => {
     ctx.db.close();
   });
 
-  it('ignores empty role-only mention, unowned roles, and @everyone guild-id role', async () => {
+  it('triggers AI reply on bare owned role mention and ignores unowned roles and @everyone guild-id role', async () => {
     const capturedUserMessages: string[] = [];
     const ctx = createTestCtx({ llmClient: createCapturingLlmClient(capturedUserMessages) });
     const fakeClient = { user: { id: 'bot-2' } } as unknown as Client;
@@ -152,15 +152,17 @@ describe('handleMessageCreate role-mention AI trigger', () => {
         reply: replyFn,
       }) as unknown as Message;
 
-    // 1. Role-only empty message -> ignored
+    // 1. Bare owned role mention without extra text -> triggers AI with contextual hint
     await handleMessageCreate(fakeClient, makeRoleMsg('m1', '<@&role-bot>', 'role-bot', '后宫'), ctx);
     // 2. Unowned role -> ignored
     await handleMessageCreate(fakeClient, makeRoleMsg('m2', '<@&role-other> 看看', 'role-other', '路人'), ctx);
     // 3. @everyone (roleId === guild.id) -> ignored
     await handleMessageCreate(fakeClient, makeRoleMsg('m3', '<@&g1> 大家好', 'g1', '@everyone'), ctx);
 
-    expect(replyFn).not.toHaveBeenCalled();
-    expect(capturedUserMessages).toHaveLength(0);
+    expect(replyFn).toHaveBeenCalledTimes(1);
+    expect(capturedUserMessages).toHaveLength(1);
+    expect(capturedUserMessages[0]).toContain('艾特了你');
+    expect(capturedUserMessages[0]).not.toContain('role-bot');
     ctx.db.close();
   });
 
