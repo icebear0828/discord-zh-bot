@@ -22,6 +22,10 @@ import {
   executeAiPresetGroup,
 } from './subcommands/aiPackAndChannelExec.js';
 import {
+  attachAiPeerSlashGroup,
+  executeAiPeerGroup,
+} from './subcommands/aiPeerSlashAndExec.js';
+import {
   attachAiPluginSlashGroup,
   executeAiPluginGroup,
 } from './subcommands/aiPluginSlashAndExec.js';
@@ -42,7 +46,9 @@ const baseBuilder = new SlashCommandBuilder()
 export const aiCommand: CommandDefinition = {
   name: 'ai',
   data: applyZh(
-    attachAiPluginSlashGroup(attachAiSlashPart2(attachAiSlashPart1(baseBuilder))),
+    attachAiPeerSlashGroup(
+      attachAiPluginSlashGroup(attachAiSlashPart2(attachAiSlashPart1(baseBuilder))),
+    ),
     'ai',
     'AI 对话上下文重置与长期记忆管理',
   ),
@@ -82,6 +88,11 @@ export const aiCommand: CommandDefinition = {
 
     if (group === 'profile') {
       await executeAiProfileGroup(interaction, ctx, guildId, sub, isAdmin);
+      return;
+    }
+
+    if (group === 'peer') {
+      await executeAiPeerGroup(interaction, ctx, guildId, cfg, member, sub, isAdmin);
       return;
     }
 

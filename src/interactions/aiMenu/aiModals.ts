@@ -4,7 +4,22 @@ import {
   TextInputBuilder,
   TextInputStyle,
 } from 'discord.js';
-import type { AiConfig, AiSelfieConfig, AiUserProfile } from '../../config/defaults.js';
+import {
+  AI_PEER_CHAT_COOLDOWN_MAX_SEC,
+  AI_PEER_CHAT_COOLDOWN_MIN_SEC,
+  AI_PEER_CHAT_DUAL_WAIT_MAX_MS,
+  AI_PEER_CHAT_DUAL_WAIT_MIN_MS,
+  AI_PEER_CHAT_MAX_DELAY_LOWER_MS,
+  AI_PEER_CHAT_MAX_DELAY_UPPER_MS,
+  AI_PEER_CHAT_MAX_TURNS,
+  AI_PEER_CHAT_MIN_DELAY_LOWER_MS,
+  AI_PEER_CHAT_MIN_DELAY_UPPER_MS,
+  AI_PEER_CHAT_MIN_TURNS,
+  type AiConfig,
+  type AiPeerChatConfig,
+  type AiSelfieConfig,
+  type AiUserProfile,
+} from '../../config/defaults.js';
 import { MAX_AI_USER_ALIAS_LEN, MAX_AI_USER_NOTE_LEN } from '../../services/aiProfiles.js';
 import {
   MAX_AI_REGEX_LABEL_LEN,
@@ -290,5 +305,55 @@ export function buildAiSelfieCostumeModal(selfie: AiSelfieConfig): ModalBuilder 
       ),
       new ActionRowBuilder<TextInputBuilder>().addComponents(upperField),
       new ActionRowBuilder<TextInputBuilder>().addComponents(fullField),
+    );
+}
+
+export function buildAiPeerParamsModal(peer: AiPeerChatConfig): ModalBuilder {
+  return new ModalBuilder()
+    .setCustomId('menu:modal_sub:admin_ai_peer_params')
+    .setTitle(truncateText('⚙️ 调整双 Bot 互聊轮次与延迟参数', 45))
+    .addComponents(
+      prefilledField(
+        'maxConsecutiveTurns',
+        truncateText(`连续互聊轮次上限（${AI_PEER_CHAT_MIN_TURNS}~${AI_PEER_CHAT_MAX_TURNS}）`, 45),
+        peer.maxConsecutiveTurns,
+        4,
+      ),
+      prefilledField(
+        'minReplyDelayMs',
+        truncateText(
+          `拟人最小延迟毫秒（${AI_PEER_CHAT_MIN_DELAY_LOWER_MS}~${AI_PEER_CHAT_MIN_DELAY_UPPER_MS}）`,
+          45,
+        ),
+        peer.minReplyDelayMs,
+        6,
+      ),
+      prefilledField(
+        'maxReplyDelayMs',
+        truncateText(
+          `拟人最大延迟毫秒（${AI_PEER_CHAT_MAX_DELAY_LOWER_MS}~${AI_PEER_CHAT_MAX_DELAY_UPPER_MS}）`,
+          45,
+        ),
+        peer.maxReplyDelayMs,
+        6,
+      ),
+      prefilledField(
+        'dualMentionWaitTimeoutMs',
+        truncateText(
+          `错峰接力超时毫秒（${AI_PEER_CHAT_DUAL_WAIT_MIN_MS}~${AI_PEER_CHAT_DUAL_WAIT_MAX_MS}）`,
+          45,
+        ),
+        peer.dualMentionWaitTimeoutMs,
+        6,
+      ),
+      prefilledField(
+        'startCooldownSec',
+        truncateText(
+          `小剧场发起冷却秒数（${AI_PEER_CHAT_COOLDOWN_MIN_SEC}~${AI_PEER_CHAT_COOLDOWN_MAX_SEC}）`,
+          45,
+        ),
+        peer.startCooldownSec,
+        4,
+      ),
     );
 }

@@ -13,6 +13,7 @@ import {
   formatImageModelShortLabel,
   IMAGE_MODEL_V45_FULL,
   IMAGE_MODEL_V5_FULL,
+  resolveEffectivePeerChatConfig,
 } from '../config/defaults.js';
 import {
   composeOcAppearanceForOutfit,
@@ -24,6 +25,7 @@ import {
 } from '../services/aiProfiles.js';
 import { MAX_AI_REGEX_RULES, type AiRegexRuleScope } from '../services/aiRegex.js';
 import type { AppContext } from '../core/context.js';
+import { buildAdminAiPeerTab } from './aiAdminPeerTabBuilder.js';
 import { buildAdminAiPluginsTab } from './aiAdminPluginsTabBuilder.js';
 import { summarizeAiPluginSettings } from '../services/ai/plugins/pluginConfig.js';
 import { COLORS } from './embeds.js';
@@ -67,12 +69,23 @@ export function buildAdminAiView(
   guildId: string,
   actor: MenuActor,
   feedback: MenuFeedback | undefined,
-  tab: 'basic' | 'channels' | 'regex' | 'usage' | 'profiles' | 'selfie' | 'plugins' = 'basic',
+  tab:
+    | 'basic'
+    | 'channels'
+    | 'regex'
+    | 'usage'
+    | 'profiles'
+    | 'selfie'
+    | 'plugins'
+    | 'peer' = 'basic',
   regexPage = 1,
   profilePage = 1,
 ): BuiltMenuMessage {
   if (tab === 'plugins') {
     return buildAdminAiPluginsTab(ctx, guildId, actor, feedback);
+  }
+  if (tab === 'peer') {
+    return buildAdminAiPeerTab(ctx, guildId, actor, feedback);
   }
   const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
   const ai = cfg.ai;
@@ -576,6 +589,13 @@ export function buildAdminAiView(
 
   const resolvedBinding = ctx.services.ai.resolveEffectiveBinding(guildId);
   const pluginState = ctx.services.ai.getEffectivePluginState(guildId);
+  const effectivePeer = resolveEffectivePeerChatConfig(
+    ai,
+    ctx.peerChatEnvDefaults ?? ctx.services.peerChatCoordinator?.getEnvDefaults(),
+  );
+  const peerSummary = effectivePeer.enabled
+    ? `✅ 开（${effectivePeer.peerBotIds.length} 位同伴 ｜ 上限 ${effectivePeer.maxConsecutiveTurns} 轮 ｜ 延迟 ${effectivePeer.minReplyDelayMs}~${effectivePeer.maxReplyDelayMs}ms）`
+    : `⛔ 关（白名单 ${effectivePeer.peerBotIds.length} 位同伴）`;
   const channelOverrideCount = Object.keys(ai.channelOverrides ?? {}).length;
   const packCards = ctx.services.ai.listCards();
 
@@ -586,6 +606,7 @@ export function buildAdminAiView(
     `🤖 **当前模型**：\`${effectiveModel}\`${ai.modelOverride ? '（后台覆盖）' : '（默认）'} ｜ 🛡️ 兜底：\`${resolvedBinding.effectiveFallbackModel || '无'}\` ｜ 温度 **${ai.temperature}** ｜ MaxTokens **${ai.maxTokens}**`,
     `💬 **上下文与记忆**：滑窗 **${ai.contextWindowMessages}** 条 ｜ 记忆抽取 ${ai.memoryEnabled ? `✅ 开（每域上限 ${ai.maxMemoriesPerScope} 条）` : '⛔ 关'} ｜ 图片识图 ${ai.visionEnabled ? '✅ 开' : '⛔ 关'}`,
     `📸 **聊天自设生图**：${ai.selfie.enabled ? `✅ 开（**${truncateText(activeOc.name, 18)}** · **${truncateText(activeOutfit.name, 18)}** ｜ 冷却 ${ai.selfie.cooldownSec}s）` : '⛔ 已关闭'}`,
+    `🤝 **双 Bot 同伴互聊**：${peerSummary}`,
     `🔧 **正则与 M2 破甲**：启用 **${enabledRegexCount}/${ai.regexRules.length}** 条规则 ｜ ⚡ 破甲 **${formatAiArmorModeShortLabel(ai.armorMode)}** ｜ 反八股 ${ai.antiClichePromptEnabled ? '✅ 开' : '⛔ 关'}`,
     `🧩 **传输插件管线**：档位 \`${pluginState.guildPlugins.profile}\`（${summarizeAiPluginSettings(pluginState.guildPlugins)}）`,
     `👤 **人物关系档案**：已绑定 **${ai.userProfiles.length}/${MAX_AI_USER_PROFILES}** 人`,
@@ -685,6 +706,9 @@ export function buildAdminAiView(
           ButtonStyle.Secondary,
           ai.allowedChannelIds.length === 0,
         ),
+      ),
+      buttonRow(
+        makeButton('menu:nav:admin_ai:peer', '🤝 同伴互聊', ButtonStyle.Primary),
         makeButton('menu:nav:admin_ai:basic', '🎭 人设与参数', ButtonStyle.Primary),
         makeButton('menu:nav:admin', '⬅️ 管理后台', ButtonStyle.Secondary),
         makeButton('menu:nav:home', '🏠 主菜单', ButtonStyle.Secondary),

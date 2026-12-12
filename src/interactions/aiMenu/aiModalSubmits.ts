@@ -1,4 +1,17 @@
 import type { ModalSubmitInteraction } from 'discord.js';
+import {
+  AI_PEER_CHAT_COOLDOWN_MAX_SEC,
+  AI_PEER_CHAT_COOLDOWN_MIN_SEC,
+  AI_PEER_CHAT_DUAL_WAIT_MAX_MS,
+  AI_PEER_CHAT_DUAL_WAIT_MIN_MS,
+  AI_PEER_CHAT_MAX_DELAY_LOWER_MS,
+  AI_PEER_CHAT_MAX_DELAY_UPPER_MS,
+  AI_PEER_CHAT_MAX_TURNS,
+  AI_PEER_CHAT_MIN_DELAY_LOWER_MS,
+  AI_PEER_CHAT_MIN_DELAY_UPPER_MS,
+  AI_PEER_CHAT_MIN_TURNS,
+  resolveEffectivePeerChatConfig,
+} from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
 import {
   normalizeOcAppearance,
@@ -33,7 +46,8 @@ export async function tryHandleAiMenuModal(
     modalType !== 'admin_ai_pricing' &&
     modalType !== 'admin_ai_profile_save' &&
     modalType !== 'admin_ai_selfie_appearance' &&
-    modalType !== 'admin_ai_selfie_costume'
+    modalType !== 'admin_ai_selfie_costume' &&
+    modalType !== 'admin_ai_peer_params'
   ) {
     return false;
   }
@@ -165,6 +179,109 @@ export async function tryHandleAiMenuModal(
   }
 
   const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
+
+  if (modalType === 'admin_ai_peer_params') {
+    const maxConsecutiveTurns = parseIntInRange(
+      interaction.fields.getTextInputValue('maxConsecutiveTurns'),
+      AI_PEER_CHAT_MIN_TURNS,
+      AI_PEER_CHAT_MAX_TURNS,
+    );
+    const minReplyDelayMs = parseIntInRange(
+      interaction.fields.getTextInputValue('minReplyDelayMs'),
+      AI_PEER_CHAT_MIN_DELAY_LOWER_MS,
+      AI_PEER_CHAT_MIN_DELAY_UPPER_MS,
+    );
+    const maxReplyDelayMs = parseIntInRange(
+      interaction.fields.getTextInputValue('maxReplyDelayMs'),
+      AI_PEER_CHAT_MAX_DELAY_LOWER_MS,
+      AI_PEER_CHAT_MAX_DELAY_UPPER_MS,
+    );
+    const dualMentionWaitTimeoutMs = parseIntInRange(
+      interaction.fields.getTextInputValue('dualMentionWaitTimeoutMs'),
+      AI_PEER_CHAT_DUAL_WAIT_MIN_MS,
+      AI_PEER_CHAT_DUAL_WAIT_MAX_MS,
+    );
+    const startCooldownSec = parseIntInRange(
+      interaction.fields.getTextInputValue('startCooldownSec'),
+      AI_PEER_CHAT_COOLDOWN_MIN_SEC,
+      AI_PEER_CHAT_COOLDOWN_MAX_SEC,
+    );
+
+    if (
+      maxConsecutiveTurns === null ||
+      minReplyDelayMs === null ||
+      maxReplyDelayMs === null ||
+      dualMentionWaitTimeoutMs === null ||
+      startCooldownSec === null
+    ) {
+      await respondFromModal(
+        interaction,
+        buildMenuMessage(
+          ctx,
+          guildId,
+          actor,
+          { page: 'admin_ai', tab: 'peer' },
+          {
+            type: 'error',
+            text: `参数格式或范围无效：轮次需 ${AI_PEER_CHAT_MIN_TURNS}~${AI_PEER_CHAT_MAX_TURNS}，最小延迟 ${AI_PEER_CHAT_MIN_DELAY_LOWER_MS}~${AI_PEER_CHAT_MIN_DELAY_UPPER_MS}ms，最大延迟 ${AI_PEER_CHAT_MAX_DELAY_LOWER_MS}~${AI_PEER_CHAT_MAX_DELAY_UPPER_MS}ms，错峰超时 ${AI_PEER_CHAT_DUAL_WAIT_MIN_MS}~${AI_PEER_CHAT_DUAL_WAIT_MAX_MS}ms，冷却 ${AI_PEER_CHAT_COOLDOWN_MIN_SEC}~${AI_PEER_CHAT_COOLDOWN_MAX_SEC}s。`,
+          },
+        ),
+      );
+      return true;
+    }
+
+    if (minReplyDelayMs > maxReplyDelayMs) {
+      await respondFromModal(
+        interaction,
+        buildMenuMessage(
+          ctx,
+          guildId,
+          actor,
+          { page: 'admin_ai', tab: 'peer' },
+          {
+            type: 'error',
+            text: `参数无效：拟人最小延迟（${minReplyDelayMs}ms）不能大于最大延迟（${maxReplyDelayMs}ms）。`,
+          },
+        ),
+      );
+      return true;
+    }
+
+    const envDefaults = ctx.peerChatEnvDefaults ?? ctx.services.peerChatCoordinator?.getEnvDefaults();
+    const currentPeer = resolveEffectivePeerChatConfig(
+      cfg.ai,
+      envDefaults,
+      interaction.client?.user?.id,
+    );
+
+    ctx.repos.guildConfig.updateAi(guildId, {
+      ...cfg.ai,
+      peerChat: {
+        ...currentPeer,
+        maxConsecutiveTurns,
+        minReplyDelayMs,
+        maxReplyDelayMs,
+        dualMentionWaitTimeoutMs,
+        startCooldownSec,
+        configured: true,
+      },
+    });
+
+    await respondFromModal(
+      interaction,
+      buildMenuMessage(
+        ctx,
+        guildId,
+        actor,
+        { page: 'admin_ai', tab: 'peer' },
+        {
+          type: 'success',
+          text: `已更新双 Bot 互聊参数：连续上限 **${maxConsecutiveTurns}** 轮 ｜ 延迟 **${minReplyDelayMs}~${maxReplyDelayMs}ms** ｜ 错峰超时 **${dualMentionWaitTimeoutMs}ms** ｜ 冷却 **${startCooldownSec}s**。`,
+        },
+      ),
+    );
+    return true;
+  }
 
   if (modalType === 'admin_ai_selfie_appearance') {
     const name = interaction.fields.getTextInputValue('name').trim().slice(0, 40);

@@ -89,7 +89,11 @@ function assertDiscordMessageLimits(
             expect(opt.description.length, `${label}: option desc max`).toBeLessThanOrEqual(100);
           }
         }
-      } else if (comp.type === ComponentType.UserSelect || comp.type === ComponentType.RoleSelect) {
+      } else if (
+        comp.type === ComponentType.UserSelect ||
+        comp.type === ComponentType.RoleSelect ||
+        comp.type === ComponentType.ChannelSelect
+      ) {
         expect(row.components.length, `${label}: entity select must be alone in row`).toBe(1);
       }
     }
@@ -273,6 +277,8 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
       { page: 'admin_ai', tab: 'usage' },
       { page: 'admin_ai', tab: 'profiles', profilePage: 1 },
       { page: 'admin_ai', tab: 'selfie' },
+      { page: 'admin_ai', tab: 'plugins' },
+      { page: 'admin_ai', tab: 'peer' },
       { page: 'admin_image', tab: 'basic' },
       { page: 'admin_image', tab: 'channels' },
       { page: 'admin_credit_rpg' },
@@ -754,6 +760,27 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
     const adminMonitor = buildMenuMessage(ctx, 'g1', { ...ACTOR, isAdmin: true }, { page: 'admin_monitor' });
     const adminMonitorJson = adminMonitor.embeds[0]?.toJSON();
     expect(adminMonitorJson?.description).toMatch(/运行版本.*`[0-9a-f]{7,12}`/);
+
+    const baseAiForPeer = ctx.repos.guildConfig.getOrCreate('g1').ai;
+    ctx.repos.guildConfig.updateAi('g1', {
+      ...baseAiForPeer,
+      peerChat: {
+        ...baseAiForPeer.peerChat,
+        enabled: true,
+        peerBotIds: ['100000000000000002', '100000000000000003'],
+        allowedChannelIds: ['910000000000000001'],
+        ignoredChannelIds: ['910000000000000002'],
+        configured: true,
+      },
+    });
+    const populatedPeerTab = buildMenuMessage(
+      ctx,
+      'g1',
+      { ...ACTOR, isAdmin: true },
+      { page: 'admin_ai', tab: 'peer' },
+    );
+    assertDiscordMessageLimits(populatedPeerTab, 'admin_ai:peer:populated');
+    expect(populatedPeerTab.components).toHaveLength(5);
 
     ctx.db.close();
   });

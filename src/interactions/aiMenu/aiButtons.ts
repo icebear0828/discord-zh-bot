@@ -2,11 +2,13 @@ import type { ButtonInteraction } from 'discord.js';
 import {
   cycleImageModelOverride,
   DEFAULT_AI_CONFIG,
+  DEFAULT_AI_PEER_CHAT_CONFIG,
   DEFAULT_AI_SELFIE_CONFIG,
   DEFAULT_CUSTOM_OC_CONFIG,
   formatAiArmorModeShortLabel,
   formatImageModelShortLabel,
   IMAGE_MODEL_V45_FULL,
+  resolveEffectivePeerChatConfig,
 } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
 import { listOcOutfits } from '../../services/ai/selfie/selfieOutfitsAndOotd.js';
@@ -17,6 +19,7 @@ import { ADMIN_DENIED_FEEDBACK } from '../menuHelpers.js';
 import { tryHandleAiPluginButton } from './aiPluginMenuActions.js';
 import {
   buildAiParamsModal,
+  buildAiPeerParamsModal,
   buildAiPersonaModal,
   buildAiPricingModal,
   buildAiRegexAddModal,
@@ -41,7 +44,15 @@ export async function tryHandleAiMenuButton(
       return true;
     }
     const tabRaw = parts[3];
-    const tab: 'basic' | 'channels' | 'regex' | 'usage' | 'profiles' | 'selfie' | 'plugins' =
+    const tab:
+      | 'basic'
+      | 'channels'
+      | 'regex'
+      | 'usage'
+      | 'profiles'
+      | 'selfie'
+      | 'plugins'
+      | 'peer' =
       tabRaw === 'channels'
         ? 'channels'
         : tabRaw === 'regex'
@@ -54,7 +65,9 @@ export async function tryHandleAiMenuButton(
                 ? 'selfie'
                 : tabRaw === 'plugins'
                   ? 'plugins'
-                  : 'basic';
+                  : tabRaw === 'peer'
+                    ? 'peer'
+                    : 'basic';
     const parsedPage = parts[4] ? Number.parseInt(parts[4], 10) : 1;
     const safePage = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
     await interaction.update(
@@ -75,7 +88,8 @@ export async function tryHandleAiMenuButton(
       parts[2] === 'admin_ai_regex_add' ||
       parts[2] === 'admin_ai_pricing' ||
       parts[2] === 'admin_ai_selfie_appearance' ||
-      parts[2] === 'admin_ai_selfie_costume')
+      parts[2] === 'admin_ai_selfie_costume' ||
+      parts[2] === 'admin_ai_peer_params')
   ) {
     if (!actor.isAdmin) {
       await interaction.update(
@@ -109,6 +123,15 @@ export async function tryHandleAiMenuButton(
       await interaction.showModal(buildAiSelfieAppearanceModal(cfg.ai.selfie));
     } else if (parts[2] === 'admin_ai_selfie_costume') {
       await interaction.showModal(buildAiSelfieCostumeModal(cfg.ai.selfie));
+    } else if (parts[2] === 'admin_ai_peer_params') {
+      const envDefaults =
+        ctx.peerChatEnvDefaults ?? ctx.services.peerChatCoordinator?.getEnvDefaults();
+      const effectivePeer = resolveEffectivePeerChatConfig(
+        cfg.ai,
+        envDefaults,
+        interaction.client?.user?.id,
+      );
+      await interaction.showModal(buildAiPeerParamsModal(effectivePeer));
     } else {
       await interaction.showModal(buildAiRegexAddModal());
     }
@@ -135,6 +158,9 @@ export async function tryHandleAiMenuButton(
       'ai_cycle_armor_mode',
       'ai_regex_reset',
       'ai_clear_usage',
+      'ai_peer_toggle',
+      'ai_peer_toggle_selfie',
+      'ai_peer_clear_bots',
     ]);
     if (!action || !handled.has(action)) {
       return false;
@@ -378,6 +404,12 @@ export async function tryHandleAiMenuButton(
           autoChannelIds: [],
           customOc: { ...DEFAULT_CUSTOM_OC_CONFIG },
         },
+        peerChat: {
+          ...DEFAULT_AI_PEER_CHAT_CONFIG,
+          peerBotIds: [],
+          allowedChannelIds: [],
+          ignoredChannelIds: [],
+        },
         freeChatChannelIds: [],
         allowedChannelIds: [],
         ignoredChannelIds: [],
@@ -482,6 +514,96 @@ export async function tryHandleAiMenuButton(
           {
             type: 'success',
             text: `已清空本服 AI 用量日志，共移除 **${deleted}** 条记录。`,
+          },
+        ),
+      );
+      return true;
+    }
+
+    if (
+      action === 'ai_peer_toggle' ||
+      action === 'ai_peer_toggle_selfie' ||
+      action === 'ai_peer_clear_bots'
+    ) {
+      const envDefaults =
+        ctx.peerChatEnvDefaults ?? ctx.services.peerChatCoordinator?.getEnvDefaults();
+      const currentPeer = resolveEffectivePeerChatConfig(
+        cfg.ai,
+        envDefaults,
+        interaction.client?.user?.id,
+      );
+
+      if (action === 'ai_peer_toggle') {
+        const nextEnabled = !currentPeer.enabled;
+        ctx.repos.guildConfig.updateAi(guildId, {
+          ...cfg.ai,
+          peerChat: {
+            ...currentPeer,
+            enabled: nextEnabled,
+            configured: true,
+          },
+        });
+        const peerHint =
+          nextEnabled && currentPeer.peerBotIds.length === 0
+            ? '（提示：请在上方下拉框选择至少 1 个信任同伴 Bot 后生效）'
+            : '';
+        await interaction.update(
+          buildMenuMessage(
+            ctx,
+            guildId,
+            actor,
+            { page: 'admin_ai', tab: 'peer' },
+            {
+              type: 'success',
+              text: `双 Bot 同伴互聊已切换为：**${nextEnabled ? '开启' : '关闭'}**${peerHint}。`,
+            },
+          ),
+        );
+        return true;
+      }
+
+      if (action === 'ai_peer_toggle_selfie') {
+        const nextSelfie = !currentPeer.allowPeerSelfie;
+        ctx.repos.guildConfig.updateAi(guildId, {
+          ...cfg.ai,
+          peerChat: {
+            ...currentPeer,
+            allowPeerSelfie: nextSelfie,
+            configured: true,
+          },
+        });
+        await interaction.update(
+          buildMenuMessage(
+            ctx,
+            guildId,
+            actor,
+            { page: 'admin_ai', tab: 'peer' },
+            {
+              type: 'success',
+              text: `互聊显式索图 SFW 自拍已切换为：**${nextSelfie ? '允许' : '关闭'}**（互聊期间始终禁止 #wa 自动跟图与 R18）。`,
+            },
+          ),
+        );
+        return true;
+      }
+
+      ctx.repos.guildConfig.updateAi(guildId, {
+        ...cfg.ai,
+        peerChat: {
+          ...currentPeer,
+          peerBotIds: [],
+          configured: true,
+        },
+      });
+      await interaction.update(
+        buildMenuMessage(
+          ctx,
+          guildId,
+          actor,
+          { page: 'admin_ai', tab: 'peer' },
+          {
+            type: 'success',
+            text: '已清空信任同伴 Bot 白名单。',
           },
         ),
       );

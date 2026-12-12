@@ -2,11 +2,17 @@ import type {
   ChannelSelectMenuInteraction,
   UserSelectMenuInteraction,
 } from 'discord.js';
+import {
+  AI_PEER_CHAT_MAX_BOT_IDS,
+  resolveEffectivePeerChatConfig,
+} from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import type { MenuActor } from '../../ui/menuShared.js';
 import { ADMIN_DENIED_FEEDBACK } from '../menuHelpers.js';
 import { buildAiUserProfileModal } from './aiModals.js';
+
+const PEER_BOT_SNOWFLAKE_RE = /^\d{15,22}$/;
 
 export async function tryHandleAiMenuChannelSelect(
   interaction: ChannelSelectMenuInteraction,
@@ -23,7 +29,9 @@ export async function tryHandleAiMenuChannelSelect(
     target !== 'admin_ai_free' &&
     target !== 'admin_ai_allowed' &&
     target !== 'admin_ai_ignore' &&
-    target !== 'admin_ai_selfie_auto'
+    target !== 'admin_ai_selfie_auto' &&
+    target !== 'admin_ai_peer_allowed' &&
+    target !== 'admin_ai_peer_ignore'
   ) {
     return false;
   }
@@ -101,6 +109,43 @@ export async function tryHandleAiMenuChannelSelect(
     return true;
   }
 
+  if (target === 'admin_ai_peer_allowed' || target === 'admin_ai_peer_ignore') {
+    const envDefaults = ctx.peerChatEnvDefaults ?? ctx.services.peerChatCoordinator?.getEnvDefaults();
+    const currentPeer = resolveEffectivePeerChatConfig(
+      cfg.ai,
+      envDefaults,
+      interaction.client?.user?.id,
+    );
+    const isAllowed = target === 'admin_ai_peer_allowed';
+    ctx.repos.guildConfig.updateAi(guildId, {
+      ...cfg.ai,
+      peerChat: {
+        ...currentPeer,
+        ...(isAllowed ? { allowedChannelIds: channelIds } : { ignoredChannelIds: channelIds }),
+        configured: true,
+      },
+    });
+    await interaction.update(
+      buildMenuMessage(
+        ctx,
+        guildId,
+        actor,
+        { page: 'admin_ai', tab: 'peer' },
+        {
+          type: 'success',
+          text: isAllowed
+            ? channelIds.length > 0
+              ? `已更新双 Bot 互聊独立白名单频道：${channelIds.map((id) => `<#${id}>`).join('、')}`
+              : '已清空双 Bot 互聊独立白名单频道（恢复跟随 AI 现有频道规则）。'
+            : channelIds.length > 0
+              ? `已更新双 Bot 互聊独立屏蔽频道：${channelIds.map((id) => `<#${id}>`).join('、')}`
+              : '已清空双 Bot 互聊独立屏蔽频道列表。',
+        },
+      ),
+    );
+    return true;
+  }
+
   ctx.repos.guildConfig.updateAi(guildId, { ...cfg.ai, ignoredChannelIds: channelIds });
   await interaction.update(
     buildMenuMessage(
@@ -114,6 +159,121 @@ export async function tryHandleAiMenuChannelSelect(
           channelIds.length > 0
             ? `已更新 AI 屏蔽频道：${channelIds.map((id) => `<#${id}>`).join('、')}`
             : '已清空 AI 屏蔽频道列表。',
+      },
+    ),
+  );
+  return true;
+}
+
+export async function tryHandleAiPeerUserSelect(
+  interaction: UserSelectMenuInteraction,
+  ctx: AppContext,
+  guildId: string,
+  actor: MenuActor,
+  parts: readonly string[],
+): Promise<boolean> {
+  if (parts[1] !== 'user' || parts[2] !== 'admin_ai_peer_bots') {
+    return false;
+  }
+
+  if (!actor.isAdmin) {
+    await interaction.update(
+      buildMenuMessage(ctx, guildId, actor, { page: 'home' }, ADMIN_DENIED_FEEDBACK),
+    );
+    return true;
+  }
+
+  const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
+  const envDefaults = ctx.peerChatEnvDefaults ?? ctx.services.peerChatCoordinator?.getEnvDefaults();
+  const selfBotId = interaction.client?.user?.id;
+  const currentPeer = resolveEffectivePeerChatConfig(cfg.ai, envDefaults, selfBotId);
+  const uniqueIds = [...new Set(interaction.values)];
+
+  if (uniqueIds.length === 0) {
+    ctx.repos.guildConfig.updateAi(guildId, {
+      ...cfg.ai,
+      peerChat: {
+        ...currentPeer,
+        peerBotIds: [],
+        configured: true,
+      },
+    });
+    await interaction.update(
+      buildMenuMessage(
+        ctx,
+        guildId,
+        actor,
+        { page: 'admin_ai', tab: 'peer' },
+        { type: 'success', text: '已清空信任同伴 Bot 白名单。' },
+      ),
+    );
+    return true;
+  }
+
+  const validBotIds: string[] = [];
+  let skippedSelf = false;
+  let skippedNonBotCount = 0;
+  let skippedInvalidCount = 0;
+
+  for (const id of uniqueIds) {
+    if (selfBotId && id === selfBotId) {
+      skippedSelf = true;
+      continue;
+    }
+    const pickedUser = interaction.users?.get?.(id);
+    if (pickedUser?.bot !== true) {
+      skippedNonBotCount += 1;
+      continue;
+    }
+    if (!PEER_BOT_SNOWFLAKE_RE.test(id)) {
+      skippedInvalidCount += 1;
+      continue;
+    }
+    if (validBotIds.length < AI_PEER_CHAT_MAX_BOT_IDS) {
+      validBotIds.push(id);
+    }
+  }
+
+  const skippedNotes: string[] = [];
+  if (skippedSelf) skippedNotes.push('已自动过滤本机器人自身');
+  if (skippedNonBotCount > 0) skippedNotes.push(`已自动过滤 ${skippedNonBotCount} 个非 Bot 账号`);
+  if (skippedInvalidCount > 0) skippedNotes.push(`已忽略 ${skippedInvalidCount} 个无效 ID`);
+
+  if (validBotIds.length === 0) {
+    await interaction.update(
+      buildMenuMessage(
+        ctx,
+        guildId,
+        actor,
+        { page: 'admin_ai', tab: 'peer' },
+        {
+          type: 'error',
+          text: `未能更新信任同伴白名单：${skippedNotes.join('，')}。请仅选择其他同伴 Bot 账号（如需清空请取消全选或点击「🧹 清空白名单」）。`,
+        },
+      ),
+    );
+    return true;
+  }
+
+  ctx.repos.guildConfig.updateAi(guildId, {
+    ...cfg.ai,
+    peerChat: {
+      ...currentPeer,
+      peerBotIds: validBotIds,
+      configured: true,
+    },
+  });
+
+  const noteSuffix = skippedNotes.length > 0 ? `（${skippedNotes.join('，')}）` : '';
+  await interaction.update(
+    buildMenuMessage(
+      ctx,
+      guildId,
+      actor,
+      { page: 'admin_ai', tab: 'peer' },
+      {
+        type: 'success',
+        text: `已更新信任同伴白名单：${validBotIds.map((id) => `<@${id}>`).join('、')}${noteSuffix}。`,
       },
     ),
   );

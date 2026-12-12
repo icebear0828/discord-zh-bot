@@ -15,6 +15,7 @@ import { tryHandleAiMenuStringSelect } from './aiMenu/aiStringSelects.js';
 import {
   tryHandleAiMenuChannelSelect,
   tryHandleAiMenuUserSelect,
+  tryHandleAiPeerUserSelect,
 } from './aiMenu/aiChannelAndUserSelects.js';
 import { tryHandleConfigMenuButton } from './configMenu/configButtons.js';
 import { tryHandleConfigMenuModal } from './configMenu/configModalSubmits.js';
@@ -107,6 +108,10 @@ export async function handleMenuUserSelect(
   const guildId = interaction.guildId;
   const actor = await resolveActor(interaction, ctx, guildId);
   const { parts, action: actionType } = splitCustomId(interaction.customId);
+
+  if (await tryHandleAiPeerUserSelect(interaction, ctx, guildId, actor, parts)) {
+    return;
+  }
 
   const targetId = interaction.values[0];
   if (!targetId) return;
