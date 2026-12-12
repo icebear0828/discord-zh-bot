@@ -28,6 +28,7 @@ import {
 } from '../../src/services/ai/selfie/selfieTurnInference.js';
 import { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
 import { createBuiltinDefaultCard } from '../../src/services/ai/packs/packTypesAndBuiltins.js';
+import { compileBreaklimitMessages } from '../../src/services/aiCompiler.js';
 import { AiService } from '../../src/services/aiService.js';
 import { LlmClient } from '../../src/services/llmClient.js';
 
@@ -477,5 +478,50 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
       expect(compiledNsfw.prompt, `outfit=${outfit.id}`).not.toContain('thin crimson-rose lines');
       expect(compiledNsfw.prompt, `outfit=${outfit.id}`).not.toContain('thin pale-gold lines');
     }
+  });
+
+  it('loads baimaoji-sister card cleanly within modal limits, avoids oily cliché self-references in examples, and compiles with starlight-v1', () => {
+    const packsDir = path.resolve('./data/ai-packs');
+    const cardPath = path.join(packsDir, 'cards', 'baimaoji-sister.json');
+    if (!fs.existsSync(cardPath)) return;
+
+    const store = new AiPackStore(packsDir);
+    const card = store.getCard('baimaoji-sister');
+    expect(card).toBeTruthy();
+    expect(card!.personaName).toBe('白离卿');
+    expect(card!.identityPrompt.length).toBeGreaterThan(200);
+    expect(card!.identityPrompt.length).toBeLessThanOrEqual(4000);
+    expect(card!.soulPrompt.length).toBeGreaterThan(600);
+    expect(card!.soulPrompt.length).toBeLessThanOrEqual(4000);
+    expect(card!.worldbook.length).toBeLessThanOrEqual(4000);
+    expect(card!.exampleDialogue).toContain('<example_1>');
+    expect(card!.exampleDialogue).toContain('<example_5>');
+    expect(card!.exampleDialogue).not.toMatch(/哎呀|小笨蛋|小家伙|真是拿你没办法|姐姐帮你|往姐姐怀里靠|姐姐可不吃/);
+    expect(card!.exampleDialogue).not.toMatch(/企划案|初审|零分退回|破产赛道|零收益投资|行为艺术|反面典型/);
+
+    const preset = store.getPreset('starlight-v1');
+    if (!preset) return;
+    const compiled = compileBreaklimitMessages({
+      preset,
+      card: card!,
+      antiClichePromptEnabled: true,
+      memoryEnabled: false,
+      guildMemories: [],
+      channelMemories: [],
+      userMemories: [],
+      currentUserName: '路人甲',
+      speakerDesc: '路人甲',
+      activeProfiles: [],
+      combinedHistory: [],
+      finalUserMessageContent: '[2026-12-11 21:00] [路人甲]: 刚梭哈输光了求安慰',
+      scanCorpusLower: '刚梭哈输光了求安慰',
+    });
+    const systemText = compiled.messages
+      .filter((m) => m.role === 'system')
+      .map((m) => (typeof m.content === 'string' ? m.content : ''))
+      .join('\n');
+    expect(systemText).toContain('# 身份设定：白离卿');
+    expect(systemText).toContain('## 对话示例');
+    expect(systemText).toContain('<example_5>');
   });
 });
