@@ -1,13 +1,31 @@
 import {
   AttachmentBuilder,
   Events,
+  PermissionFlagsBits,
   type Client,
+  type GuildMember,
   type Message,
 } from 'discord.js';
-import type { GuildConfig } from '../config/defaults.js';
+import {
+  isPeerChatAllowedInChannel,
+  resolveEffectivePeerChatConfig,
+  type GuildConfig,
+} from '../config/defaults.js';
 import { resolveGameChatChannelId, sendToChannel } from '../interactions/menuHelpers.js';
+import type { AiUserProfile } from '../services/aiProfiles.js';
 import { resolveDiscordRoleMentions, resolveDiscordUserMentions } from '../services/aiRegex.js';
 import { isMemberBotAdmin } from '../services/permissionService.js';
+import { isBotSystemNoticeContent } from '../services/ai/aiHistoryAndVision.js';
+import {
+  AiPeerChatCoordinator,
+  computePeerTurnMeta,
+  countConsecutivePeerTurns,
+  DUAL_MENTION_POST_WAKE_DELAY_MS,
+  isPeerStopNoticeContent,
+  rankDualMentionBots,
+  type PeerTurnAbortHandle,
+} from '../services/ai/aiPeerChatCoordinator.js';
+import type { AiPeerTurnMeta, MentionParticipant } from '../services/ai/aiTypes.js';
 import {
   inferAttachmentImageMime,
   stripBotMention,
@@ -38,6 +56,9 @@ interface QueuedAiTask {
   directRef: Message | null;
   userContent: string;
   attachments: DiscordAttachmentLike[];
+  isPeerBotAuthor: boolean;
+  enqueuedPeerGeneration?: number;
+  fetchLatestChannelWindow?: boolean;
   enqueuedAt: number;
   resolve: () => void;
 }
@@ -49,6 +70,11 @@ interface ChannelAiQueueState {
 
 const userAiCooldowns = new Map<string, number>();
 const channelAiQueues = new Map<string, ChannelAiQueueState>();
+const fallbackPeerChatCoordinator = new AiPeerChatCoordinator();
+
+function resolvePeerChatCoordinator(ctx: AppContext): AiPeerChatCoordinator {
+  return ctx.services.peerChatCoordinator ?? fallbackPeerChatCoordinator;
+}
 
 export function resetAiRuntimeGuards(): void {
   userAiCooldowns.clear();
@@ -59,6 +85,7 @@ export function resetAiRuntimeGuards(): void {
     state.pending.length = 0;
   }
   channelAiQueues.clear();
+  fallbackPeerChatCoordinator.reset();
 }
 
 function pruneCooldownMap(nowMs: number): void {
@@ -126,17 +153,153 @@ function isMessageAuthorBotAdmin(msg: Message, cfg: GuildConfig): boolean {
   return isMemberBotAdmin(msg.member, cfg, msg.author.id);
 }
 
-function extractNonBotMentionedUsers(msg: Message, botId: string): ContextMentionedUser[] {
+function isMemberVisibleInChannel(
+  message: Message,
+  member: GuildMember | null | undefined,
+): boolean {
+  if (!member) return true;
+  const channel = message.channel;
+  if (!channel || !('permissionsFor' in channel) || typeof channel.permissionsFor !== 'function') {
+    return true;
+  }
+  try {
+    const perms = channel.permissionsFor(member);
+    if (!perms || typeof perms.has !== 'function') return true;
+    return perms.has(PermissionFlagsBits.ViewChannel);
+  } catch {
+    return true;
+  }
+}
+
+function extractMentionedUsers(
+  msg: Message,
+  botId: string,
+  trustedPeerSet?: ReadonlySet<string>,
+): ContextMentionedUser[] {
   const users = msg.mentions?.users;
   if (!users || users.size === 0) return [];
   const list: ContextMentionedUser[] = [];
   for (const user of users.values()) {
-    if (user.id === botId || user.bot) continue;
+    if (user.id === botId) continue;
+    if (user.bot && !trustedPeerSet?.has(user.id)) continue;
     const name =
       resolveMessageUserMentionName(msg, user.id) ?? user.displayName ?? user.username ?? user.id;
     list.push({ id: user.id, name });
   }
   return list;
+}
+
+function detectMatchedDualMentionPeerIds(params: {
+  message: Message;
+  botId: string;
+  trustedPeerBotIds: ReadonlyArray<string>;
+  mentionedBotRoleIds: ReadonlyArray<string>;
+}): string[] {
+  const { message, botId, trustedPeerBotIds, mentionedBotRoleIds } = params;
+  if (trustedPeerBotIds.length === 0) return [];
+
+  const mentionedUsers = message.mentions?.users;
+  const mentionedMembers = message.mentions?.members;
+  const guildMembersCache = message.guild?.members?.cache;
+  const matched: string[] = [];
+
+  for (const peerId of trustedPeerBotIds) {
+    if (!peerId || peerId === botId) continue;
+    const cachedMember = mentionedMembers?.get(peerId) ?? guildMembersCache?.get(peerId) ?? null;
+    const directlyMentioned = Boolean(mentionedUsers?.has(peerId));
+
+    let matchedViaSharedRole = false;
+    if (!directlyMentioned && mentionedBotRoleIds.length > 0 && cachedMember) {
+      const peerRoles = cachedMember.roles?.cache;
+      if (peerRoles) {
+        matchedViaSharedRole = mentionedBotRoleIds.some((roleId) => peerRoles.has(roleId));
+      }
+    }
+
+    if (!directlyMentioned && !matchedViaSharedRole) {
+      continue;
+    }
+
+    if (!isMemberVisibleInChannel(message, cachedMember)) {
+      continue;
+    }
+
+    matched.push(peerId);
+  }
+
+  return matched;
+}
+
+function collectVisiblePeerChatParticipants(params: {
+  message: Message;
+  botId: string;
+  trustedPeerBotIds: ReadonlyArray<string>;
+  userProfiles: ReadonlyArray<AiUserProfile>;
+}): MentionParticipant[] {
+  const { message, botId, trustedPeerBotIds, userProfiles } = params;
+  if (trustedPeerBotIds.length === 0) return [];
+
+  const profileAliasById = new Map<string, string>();
+  for (const profile of userProfiles) {
+    const alias = profile.alias?.trim();
+    if (alias) {
+      profileAliasById.set(profile.userId, alias);
+    }
+  }
+
+  const guildMembersCache = message.guild?.members?.cache;
+  const mentionedMembers = message.mentions?.members;
+  const mentionedUsers = message.mentions?.users;
+  const participants: MentionParticipant[] = [];
+
+  for (const peerId of trustedPeerBotIds) {
+    if (!peerId || peerId === botId) continue;
+    const cachedMember = guildMembersCache?.get(peerId) ?? mentionedMembers?.get(peerId) ?? null;
+
+    if (cachedMember) {
+      if (!isMemberVisibleInChannel(message, cachedMember)) {
+        continue;
+      }
+    } else if (guildMembersCache && guildMembersCache.size > 0) {
+      const isPresentInMessage =
+        message.author.id === peerId || Boolean(mentionedUsers?.has(peerId));
+      if (!isPresentInMessage && !profileAliasById.has(peerId)) {
+        continue;
+      }
+    }
+
+    const names: string[] = [];
+    const seenLower = new Set<string>();
+    const addName = (raw: string | null | undefined): void => {
+      const cleaned = raw?.trim();
+      if (!cleaned) return;
+      const lower = cleaned.toLowerCase();
+      if (seenLower.has(lower)) return;
+      seenLower.add(lower);
+      names.push(cleaned);
+    };
+
+    addName(cachedMember?.displayName);
+    addName(profileAliasById.get(peerId));
+    addName(cachedMember?.user?.displayName);
+    addName(cachedMember?.user?.username);
+    if (message.author.id === peerId) {
+      addName(message.member?.displayName);
+      addName(message.author.displayName);
+      addName(message.author.username);
+    }
+    const mentionedUser = mentionedUsers?.get(peerId);
+    if (mentionedUser) {
+      addName(mentionedUser.displayName);
+      addName(mentionedUser.username);
+    }
+
+    if (names.length > 0) {
+      participants.push({ id: peerId, names });
+    }
+  }
+
+  return participants;
 }
 
 interface EmbedMediaLike {
@@ -228,6 +391,7 @@ function toRawContextMessage(
   msg: Message,
   botId: string,
   refLookup?: ReadonlyMap<string, Message>,
+  trustedPeerSet?: ReadonlySet<string>,
 ): RawContextMessage {
   const hasImages = toAttachmentLikes(msg).some((att) => inferAttachmentImageMime(att) !== null);
   const content = resolveDiscordRoleMentions(
@@ -254,7 +418,7 @@ function toRawContextMessage(
           replyToAuthorName: getMessageAuthorName(replyTarget),
         }
       : {}),
-    mentionedUsers: extractNonBotMentionedUsers(msg, botId),
+    mentionedUsers: extractMentionedUsers(msg, botId, trustedPeerSet),
   };
 }
 
@@ -262,6 +426,7 @@ async function collectDeeperReplyChain(
   directRef: Message,
   botId: string,
   maxDepth = AI_MAX_REPLY_CHAIN_DEPTH,
+  trustedPeerSet?: ReadonlySet<string>,
 ): Promise<{ chain: RawContextMessage[]; fetchedMessages: Map<string, Message> }> {
   const fetchedMessages = new Map<string, Message>([[directRef.id, directRef]]);
   const orderedMessages: Message[] = [directRef];
@@ -279,42 +444,144 @@ async function collectDeeperReplyChain(
   }
 
   return {
-    chain: orderedMessages.map((m) => toRawContextMessage(m, botId, fetchedMessages)),
+    chain: orderedMessages.map((m) =>
+      toRawContextMessage(m, botId, fetchedMessages, trustedPeerSet),
+    ),
     fetchedMessages,
   };
 }
 
 async function executeAiTask(task: QueuedAiTask): Promise<void> {
-  const { message, ctx, botId, guildId, userDisplayName, userHandle, directRef, userContent, attachments } =
-    task;
+  const {
+    message,
+    ctx,
+    botId,
+    guildId,
+    userDisplayName,
+    userHandle,
+    directRef,
+    userContent,
+    attachments,
+    isPeerBotAuthor,
+  } = task;
   const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
   if (!cfg.modules.ai) return;
 
+  const coordinator = resolvePeerChatCoordinator(ctx);
+  const envDefaults = ctx.peerChatEnvDefaults ?? coordinator.getEnvDefaults();
+  const effectivePeerCfg = resolveEffectivePeerChatConfig(cfg.ai, envDefaults, botId);
+  const peerChatAllowedInChannel = isPeerChatAllowedInChannel(
+    cfg,
+    message.channelId,
+    envDefaults,
+    botId,
+  );
+  if (isPeerBotAuthor && !peerChatAllowedInChannel) {
+    return;
+  }
+  if (
+    isPeerBotAuthor &&
+    task.enqueuedPeerGeneration !== undefined &&
+    coordinator.getChannelGeneration(message.channelId) !== task.enqueuedPeerGeneration
+  ) {
+    console.info(
+      `[ai:peer_skip] reason=interrupted_in_queue peer=${userHandle}(${message.author.id}) guild=${guildId} channel=${message.channelId}`,
+    );
+    return;
+  }
+
+  const trustedPeerBotIds = peerChatAllowedInChannel ? effectivePeerCfg.peerBotIds : [];
+  const trustedPeerSet = new Set(trustedPeerBotIds);
+  const effectiveMaxTurns = isPeerBotAuthor
+    ? coordinator.getEffectiveMaxTurns(message.channelId, effectivePeerCfg.maxConsecutiveTurns)
+    : effectivePeerCfg.maxConsecutiveTurns;
+
   let typingTimer: NodeJS.Timeout | null = null;
+  let peerTurnHandle: PeerTurnAbortHandle | null = null;
   try {
     // Only fetch deeper reply chain AFTER trigger + guards pass
     const replyData = directRef
-      ? await collectDeeperReplyChain(directRef, botId, AI_MAX_REPLY_CHAIN_DEPTH)
+      ? await collectDeeperReplyChain(directRef, botId, AI_MAX_REPLY_CHAIN_DEPTH, trustedPeerSet)
       : { chain: [], fetchedMessages: new Map<string, Message>() };
     const replyChain = replyData.chain;
 
     const channelWindow: RawContextMessage[] = [];
-    if (cfg.ai.contextWindowMessages > 0 && message.channel.isTextBased()) {
+    const peerTurnCountWindow: RawContextMessage[] = [];
+    if ((cfg.ai.contextWindowMessages > 0 || isPeerBotAuthor) && message.channel.isTextBased()) {
       try {
-        const fetched = await message.channel.messages.fetch({
-          limit: Math.min(50, cfg.ai.contextWindowMessages + 10),
-          before: message.id,
-        });
+        const fetchLimit = Math.min(
+          50,
+          Math.max(cfg.ai.contextWindowMessages + 10, isPeerBotAuthor ? effectiveMaxTurns + 5 : 0),
+        );
+        const fetchOptions = task.fetchLatestChannelWindow
+          ? { limit: fetchLimit }
+          : { limit: fetchLimit, before: message.id };
+        const fetched = await message.channel.messages.fetch(fetchOptions);
         const lookup = new Map<string, Message>(replyData.fetchedMessages);
         for (const m of fetched.values()) {
           lookup.set(m.id, m);
         }
         for (const m of fetched.values()) {
-          channelWindow.push(toRawContextMessage(m, botId, lookup));
+          if (m.id === message.id) continue;
+          const rawMsg = toRawContextMessage(m, botId, lookup, trustedPeerSet);
+          peerTurnCountWindow.push(rawMsg);
+          if (cfg.ai.contextWindowMessages > 0) {
+            channelWindow.push(rawMsg);
+          }
         }
       } catch {
         // Missing ReadMessageHistory permission — fall back to reply chain only
       }
+    }
+
+    let peerTurnMeta: AiPeerTurnMeta | undefined;
+    if (isPeerBotAuthor) {
+      const resetAt = ctx.repos.aiMemory?.getChannelResetAt?.(guildId, message.channelId) ?? 0;
+      const currentRawMsg = toRawContextMessage(
+        message,
+        botId,
+        replyData.fetchedMessages,
+        trustedPeerSet,
+      );
+      const consecutiveTurns = countConsecutivePeerTurns({
+        currentMessage: currentRawMsg,
+        replyChain,
+        channelWindow: peerTurnCountWindow,
+        selfBotId: botId,
+        trustedPeerBotIds: effectivePeerCfg.peerBotIds,
+        resetAt,
+      });
+      const computed = computePeerTurnMeta(consecutiveTurns, effectiveMaxTurns);
+      if (computed.limitReached || consecutiveTurns >= effectiveMaxTurns) {
+        console.info(
+          `[ai:peer_skip] reason=turn_limit turns=${consecutiveTurns}/${effectiveMaxTurns} peer=${userHandle}(${message.author.id}) guild=${guildId} channel=${message.channelId}`,
+        );
+        return;
+      }
+      peerTurnMeta = computed.turnMeta;
+
+      const delayRes = await coordinator.waitPeerReplyDelay(
+        message.channelId,
+        effectivePeerCfg.minReplyDelayMs,
+        effectivePeerCfg.maxReplyDelayMs,
+      );
+      if (delayRes.cancelled) {
+        console.info(
+          `[ai:peer_skip] reason=delay_cancelled detail=${delayRes.reason ?? 'unknown'} waitedMs=${delayRes.waitedMs} peer=${userHandle}(${message.author.id}) guild=${guildId} channel=${message.channelId}`,
+        );
+        return;
+      }
+      if (
+        task.enqueuedPeerGeneration !== undefined &&
+        coordinator.getChannelGeneration(message.channelId) !== task.enqueuedPeerGeneration
+      ) {
+        console.info(
+          `[ai:peer_skip] reason=delay_cancelled detail=generation_changed peer=${userHandle}(${message.author.id}) guild=${guildId} channel=${message.channelId}`,
+        );
+        return;
+      }
+
+      peerTurnHandle = coordinator.beginPeerTurn(message.channelId);
     }
 
     if (message.channel.isSendable()) {
@@ -326,7 +593,15 @@ async function executeAiTask(task: QueuedAiTask): Promise<void> {
       }
     }, 8000);
 
-    const mentionedUsers = extractNonBotMentionedUsers(message, botId);
+    const mentionedUsers = extractMentionedUsers(message, botId, trustedPeerSet);
+    const peerChatParticipants = peerChatAllowedInChannel
+      ? collectVisiblePeerChatParticipants({
+          message,
+          botId,
+          trustedPeerBotIds,
+          userProfiles: cfg.ai.userProfiles,
+        })
+      : [];
     const res = await ctx.services.ai.generateReply(
       {
         guildId,
@@ -347,14 +622,37 @@ async function executeAiTask(task: QueuedAiTask): Promise<void> {
         replyChain,
         channelWindow,
         attachments,
+        ...(peerTurnHandle ? { abortSignal: peerTurnHandle.signal } : {}),
+        ...(isPeerBotAuthor ? { isPeerBotAuthor: true } : {}),
+        ...(peerTurnMeta ? { peerTurnMeta } : {}),
+        ...(peerChatAllowedInChannel
+          ? {
+              peerChatEnabledInChannel: true,
+              trustedPeerBotIds,
+              peerChatParticipants,
+            }
+          : {}),
       },
       botId,
     );
+
+    if (peerTurnHandle?.signal.aborted) {
+      console.info(
+        `[ai:peer_skip] reason=turn_aborted peer=${userHandle}(${message.author.id}) guild=${guildId} channel=${message.channelId}`,
+      );
+      return;
+    }
 
     if (!res.ok) {
       const detailPart = res.errorDetail
         ? ` detail=${res.errorDetail.replace(/\s+/g, ' ').slice(0, 300)}`
         : '';
+      if (isPeerBotAuthor) {
+        console.info(
+          `[ai:peer_error] code=${res.errorCode} peer=${userHandle}(${message.author.id}) guild=${guildId} channel=${message.channelId} msg=${res.errorMessage}${detailPart}`,
+        );
+        return;
+      }
       console.warn(
         `[ai:error] code=${res.errorCode} user=${userHandle}(${message.author.id}) guild=${guildId} channel=${message.channelId} msg=${res.errorMessage}${detailPart}`,
       );
@@ -423,6 +721,13 @@ async function executeAiTask(task: QueuedAiTask): Promise<void> {
       }
     }
 
+    if (peerTurnHandle?.signal.aborted) {
+      console.info(
+        `[ai:peer_skip] reason=turn_aborted peer=${userHandle}(${message.author.id}) guild=${guildId} channel=${message.channelId}`,
+      );
+      return;
+    }
+
     const outgoingChunks = [...res.chunks];
     if (selfieFallbackNotice && outgoingChunks.length > 0) {
       const lastIdx = outgoingChunks.length - 1;
@@ -434,27 +739,34 @@ async function executeAiTask(task: QueuedAiTask): Promise<void> {
       }
     }
 
+    const shouldEndWithoutReply = Boolean(res.peerEnded || peerTurnMeta?.isFinalTurn);
     for (let i = 0; i < outgoingChunks.length; i++) {
       const chunk = outgoingChunks[i];
       if (!chunk) continue;
-      const chunkAllowedUsers = res.allowedMentionUserIds.filter((id) =>
-        chunk.includes(`<@${id}>`),
-      );
-      if (i === 0) {
+      const chunkAllowedUsers = res.allowedMentionUserIds.filter((id) => {
+        if (!chunk.includes(`<@${id}>`)) return false;
+        if (shouldEndWithoutReply && (trustedPeerSet.has(id) || (isPeerBotAuthor && id === message.author.id))) {
+          return false;
+        }
+        return true;
+      });
+      if (i === 0 && !shouldEndWithoutReply) {
         await message.reply({
           content: chunk,
           ...(selfieAttachment ? { files: [selfieAttachment] } : {}),
           allowedMentions: { parse: [], users: chunkAllowedUsers, repliedUser: true },
           failIfNotExists: false,
         });
-      } else if (message.channel.isSendable()) {
+      } else if (message.channel.isSendable() && typeof message.channel.send === 'function') {
         await message.channel.send({
           content: chunk,
+          ...(i === 0 && selfieAttachment ? { files: [selfieAttachment] } : {}),
           allowedMentions: { parse: [], users: chunkAllowedUsers },
         });
       }
     }
   } finally {
+    peerTurnHandle?.release();
     if (typingTimer) {
       clearInterval(typingTimer);
     }
@@ -499,10 +811,16 @@ async function drainChannelAiQueue(channelId: string): Promise<void> {
   }
 }
 
-async function handleAiMessage(client: Client, message: Message, ctx: AppContext): Promise<void> {
+async function handleAiMessage(
+  client: Client,
+  message: Message,
+  ctx: AppContext,
+  options?: { isPeerBotAuthor?: boolean },
+): Promise<void> {
   if (!message.guild || !message.member) return;
   const botId = client.user?.id;
   if (!botId) return;
+  const isPeerBotAuthor = options?.isPeerBotAuthor === true;
 
   // Check module & channel filters BEFORE any Discord REST calls
   const cfg = ctx.repos.guildConfig.getOrCreate(message.guild.id);
@@ -512,6 +830,19 @@ async function handleAiMessage(client: Client, message: Message, ctx: AppContext
     cfg.ai.allowedChannelIds.length > 0 &&
     !cfg.ai.allowedChannelIds.includes(message.channelId)
   ) {
+    return;
+  }
+
+  const coordinator = resolvePeerChatCoordinator(ctx);
+  const envDefaults = ctx.peerChatEnvDefaults ?? coordinator.getEnvDefaults();
+  const effectivePeerCfg = resolveEffectivePeerChatConfig(cfg.ai, envDefaults, botId);
+  const peerChatAllowedInChannel = isPeerChatAllowedInChannel(
+    cfg,
+    message.channelId,
+    envDefaults,
+    botId,
+  );
+  if (isPeerBotAuthor && !peerChatAllowedInChannel) {
     return;
   }
 
@@ -526,8 +857,9 @@ async function handleAiMessage(client: Client, message: Message, ctx: AppContext
       );
     }
   }
-  const isMentioned = message.mentions.users.has(botId) || mentionedBotRoleIds.length > 0;
-  const isFreeChat = cfg.ai.freeChatChannelIds.includes(message.channelId);
+  const isMentioned = Boolean(message.mentions?.users?.has(botId)) || mentionedBotRoleIds.length > 0;
+  // Peer bot messages NEVER trigger via freeChatChannelIds — require direct mention or reply to self
+  const isFreeChat = !isPeerBotAuthor && cfg.ai.freeChatChannelIds.includes(message.channelId);
 
   // If neither mentioned nor in free-chat channel and not replying to anything, exit with 0 REST calls
   if (!isMentioned && !isFreeChat && !message.reference?.messageId) {
@@ -545,12 +877,14 @@ async function handleAiMessage(client: Client, message: Message, ctx: AppContext
   }
 
   const isReplyToBot = directRef?.author.id === botId;
-  const triggered = ctx.services.ai.shouldTrigger({
-    guildId: message.guild.id,
-    channelId: message.channelId,
-    isMentioned,
-    isReplyToBot,
-  });
+  const triggered = isPeerBotAuthor
+    ? isMentioned || isReplyToBot
+    : ctx.services.ai.shouldTrigger({
+        guildId: message.guild.id,
+        channelId: message.channelId,
+        isMentioned,
+        isReplyToBot,
+      });
   if (!triggered) return;
 
   const ownAttachments = toAttachmentLikes(message, {
@@ -600,7 +934,7 @@ async function handleAiMessage(client: Client, message: Message, ctx: AppContext
   const userContent = effectiveUserContent.slice(0, AI_MAX_USER_INPUT_CHARS);
 
   if (!ctx.services.ai.isConfigured()) {
-    if (isMentioned || isReplyToBot) {
+    if (!isPeerBotAuthor && (isMentioned || isReplyToBot)) {
       await message.reply({
         content: '⚠️ AI 对话功能暂未配置完成，请联系服务器管理员检查服务设置。',
         allowedMentions: { parse: [], repliedUser: true },
@@ -610,18 +944,79 @@ async function handleAiMessage(client: Client, message: Message, ctx: AppContext
     return;
   }
 
-  // Per-user cooldown & bounded per-channel FIFO queue
+  // Per-user cooldown (human only; peer turns are paced by waitPeerReplyDelay + channel FIFO queue)
   const nowMs = Date.now();
-  pruneCooldownMap(nowMs);
   const cooldownKey = `${message.guild.id}:${message.author.id}`;
-  const lastTriggeredAt = userAiCooldowns.get(cooldownKey) ?? 0;
-  const elapsedMs = nowMs - lastTriggeredAt;
-  if (elapsedMs < AI_USER_COOLDOWN_MS) {
-    const remainingMs = AI_USER_COOLDOWN_MS - elapsedMs;
+  if (!isPeerBotAuthor) {
+    pruneCooldownMap(nowMs);
+    const lastTriggeredAt = userAiCooldowns.get(cooldownKey) ?? 0;
+    const elapsedMs = nowMs - lastTriggeredAt;
+    if (elapsedMs < AI_USER_COOLDOWN_MS) {
+      const remainingMs = AI_USER_COOLDOWN_MS - elapsedMs;
+      console.info(
+        `[ai:skip] reason=cooldown waitMs=${remainingMs} user=${message.author.username}(${message.author.id}) guild=${message.guild.id} channel=${message.channelId}`,
+      );
+      return;
+    }
+  }
+
+  const existingQueue = channelAiQueues.get(message.channelId);
+  if (existingQueue && existingQueue.running && existingQueue.pending.length >= AI_CHANNEL_MAX_PENDING) {
     console.info(
-      `[ai:skip] reason=cooldown waitMs=${remainingMs} user=${message.author.username}(${message.author.id}) guild=${message.guild.id} channel=${message.channelId}`,
+      `[ai:skip] reason=queue_full pending=${existingQueue.pending.length} user=${message.author.username}(${message.author.id}) guild=${message.guild.id} channel=${message.channelId}`,
     );
     return;
+  }
+
+  if (!isPeerBotAuthor) {
+    userAiCooldowns.set(cooldownKey, nowMs);
+  }
+
+  // Staggered Dual-Mention Relay when a human simultaneously addresses this bot + visible trusted peer(s)
+  let dualMentionStaggered = false;
+  if (!isPeerBotAuthor && peerChatAllowedInChannel) {
+    const matchedPeerIds = detectMatchedDualMentionPeerIds({
+      message,
+      botId,
+      trustedPeerBotIds: effectivePeerCfg.peerBotIds,
+      mentionedBotRoleIds,
+    });
+    if (matchedPeerIds.length > 0) {
+      const ranked = rankDualMentionBots(message.id, [botId, ...matchedPeerIds]);
+      const myRank = ranked.indexOf(botId);
+      if (myRank > 0) {
+        const earlierPeerIds = ranked.slice(0, myRank);
+        console.info(
+          `[ai:peer_dual_wait] rank=${myRank}/${ranked.length} waitingFor=${earlierPeerIds.join(',')} msg=${message.id} guild=${message.guild.id} channel=${message.channelId}`,
+        );
+        const waitRes = await coordinator.registerDualMentionWait(
+          message.channelId,
+          message.id,
+          earlierPeerIds,
+          effectivePeerCfg.dualMentionWaitTimeoutMs,
+        );
+        if (waitRes.cancelled) {
+          console.info(
+            `[ai:peer_skip] reason=dual_mention_cancelled detail=${waitRes.reason ?? 'unknown'} msg=${message.id} guild=${message.guild.id} channel=${message.channelId}`,
+          );
+          return;
+        }
+        dualMentionStaggered = true;
+        if (waitRes.wokeByPeer) {
+          const postWake = await coordinator.waitPeerReplyDelay(
+            message.channelId,
+            DUAL_MENTION_POST_WAKE_DELAY_MS,
+            DUAL_MENTION_POST_WAKE_DELAY_MS,
+          );
+          if (postWake.cancelled && postWake.reason !== 'human_activity') {
+            console.info(
+              `[ai:peer_skip] reason=dual_mention_post_wake_cancelled detail=${postWake.reason ?? 'unknown'} msg=${message.id} guild=${message.guild.id} channel=${message.channelId}`,
+            );
+            return;
+          }
+        }
+      }
+    }
   }
 
   let state = channelAiQueues.get(message.channelId);
@@ -635,8 +1030,6 @@ async function handleAiMessage(client: Client, message: Message, ctx: AppContext
     );
     return;
   }
-
-  userAiCooldowns.set(cooldownKey, nowMs);
 
   let resolveTask!: () => void;
   const donePromise = new Promise<void>((resolve) => {
@@ -653,7 +1046,12 @@ async function handleAiMessage(client: Client, message: Message, ctx: AppContext
     directRef,
     userContent,
     attachments,
-    enqueuedAt: nowMs,
+    isPeerBotAuthor,
+    ...(isPeerBotAuthor
+      ? { enqueuedPeerGeneration: coordinator.getChannelGeneration(message.channelId) }
+      : {}),
+    ...(dualMentionStaggered ? { fetchLatestChannelWindow: true } : {}),
+    enqueuedAt: Date.now(),
     resolve: resolveTask,
   });
 
@@ -673,9 +1071,63 @@ export async function handleMessageCreate(
   message: Message,
   ctx: AppContext,
 ): Promise<void> {
-  if (message.author.bot || !message.guild || !message.member) {
+  if (!message.guild || !message.member) {
     return;
   }
+
+  const coordinator = resolvePeerChatCoordinator(ctx);
+
+  if (message.author.bot) {
+    const botId = client.user?.id;
+    if (!botId || message.author.id === botId) {
+      return;
+    }
+
+    const cfg = ctx.repos.guildConfig.getOrCreate(message.guild.id);
+    const envDefaults = ctx.peerChatEnvDefaults ?? coordinator.getEnvDefaults();
+    const effectivePeerCfg = resolveEffectivePeerChatConfig(cfg.ai, envDefaults, botId);
+    if (!effectivePeerCfg.peerBotIds.includes(message.author.id)) {
+      return;
+    }
+
+    if (isPeerStopNoticeContent(message.content)) {
+      const stopped = coordinator.triggerChannelStop(message.channelId);
+      console.info(
+        `[ai:peer_stop] peer=${message.author.username}(${message.author.id}) guild=${message.guild.id} channel=${message.channelId} cancelledDelays=${stopped.cancelledDelays} cancelledDualMentions=${stopped.cancelledDualMentions} abortedTurns=${stopped.abortedTurns}`,
+      );
+      return;
+    }
+
+    const hasEmbeds = Array.isArray(message.embeds) && message.embeds.length > 0;
+    if (isBotSystemNoticeContent(message.content) || (hasEmbeds && !message.content.trim())) {
+      return;
+    }
+
+    const peerNotify = coordinator.onPeerBotMessage(
+      message.channelId,
+      message.author.id,
+      message.reference?.messageId,
+    );
+    if (peerNotify.matchedDualMention) {
+      console.info(
+        `[ai:peer_skip] reason=dual_mention_dedup peer=${message.author.username}(${message.author.id}) guild=${message.guild.id} channel=${message.channelId} woken=${peerNotify.wokenCount}`,
+      );
+      return;
+    }
+
+    if (!isPeerChatAllowedInChannel(cfg, message.channelId, envDefaults, botId)) {
+      return;
+    }
+
+    try {
+      await handleAiMessage(client, message, ctx, { isPeerBotAuthor: true });
+    } catch (err) {
+      console.error('[ai] 处理同伴 Bot 对话消息失败:', err);
+    }
+    return;
+  }
+
+  coordinator.onHumanActivity(message.channelId);
 
   // 1. Leveling XP (isolated)
   try {
