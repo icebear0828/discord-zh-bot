@@ -1,5 +1,6 @@
 import type { ChatInputCommandInteraction } from 'discord.js';
 import type Database from 'better-sqlite3';
+import type { AiPeerChatEnvConfig } from '../config/env.js';
 import type { GuildConfigRepo } from '../db/repositories/guildConfigRepo.js';
 import type { ProfileRepo } from '../db/repositories/profileRepo.js';
 import type { ShopRepo } from '../db/repositories/shopRepo.js';
@@ -31,6 +32,7 @@ import type { ChaosService } from '../services/chaosService.js';
 import type { WorldEventService } from '../services/worldEventService.js';
 import type { SocialPetService } from '../services/socialPetService.js';
 import type { AiService } from '../services/aiService.js';
+import type { AiPeerChatCoordinator } from '../services/ai/aiPeerChatCoordinator.js';
 import type { ImageService } from '../services/imageService.js';
 import type { CreditLoanService } from '../services/creditLoanService.js';
 import type { RpgService } from '../services/rpgService.js';
@@ -43,6 +45,7 @@ import type { VoiceChatService } from '../services/voice/voiceChatService.js';
 export interface AppContext {
   db: Database.Database;
   timezone: string;
+  peerChatEnvDefaults?: AiPeerChatEnvConfig;
   repos: {
     guildConfig: GuildConfigRepo;
     profile: ProfileRepo;
@@ -77,6 +80,7 @@ export interface AppContext {
     worldEvent: WorldEventService;
     socialPet: SocialPetService;
     ai: AiService;
+    peerChatCoordinator?: AiPeerChatCoordinator;
     image?: ImageService;
     creditLoan: CreditLoanService;
     rpg: RpgService;

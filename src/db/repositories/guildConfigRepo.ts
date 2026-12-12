@@ -18,6 +18,7 @@ import {
 import {
   createDefaultGuildConfig,
   DEFAULT_AI_CONFIG,
+  DEFAULT_AI_PEER_CHAT_CONFIG,
   DEFAULT_CREDIT_LOAN_CONFIG,
   DEFAULT_ECONOMY_CONFIG,
   DEFAULT_GAMES_CONFIG,
@@ -28,6 +29,7 @@ import {
   DEFAULT_WELCOME_CONFIG,
   isValidAiArmorMode,
   MAX_IMAGE_STEPS,
+  sanitizeAiPeerChatConfig,
   VALID_IMAGE_ASPECT_RATIOS,
   type AiArmorMode,
   type AiChannelOverride,
@@ -289,6 +291,12 @@ export class GuildConfigRepo {
             ...DEFAULT_AI_CONFIG,
             regexRules: cloneDefaultAiRegexRules(),
             userProfiles: [],
+            peerChat: {
+              ...DEFAULT_AI_PEER_CHAT_CONFIG,
+              peerBotIds: [],
+              allowedChannelIds: [],
+              ignoredChannelIds: [],
+            },
             freeChatChannelIds: [],
             allowedChannelIds: [],
             ignoredChannelIds: [],
@@ -338,6 +346,7 @@ export class GuildConfigRepo {
             regexRules: parsedRules !== undefined ? parsedRules : cloneDefaultAiRegexRules(),
             userProfiles: parsedProfiles,
             selfie: sanitizeStoredAiSelfieConfig(rawAiObj['selfie']),
+            peerChat: sanitizeAiPeerChatConfig(rawAiObj['peerChat']),
             freeChatChannelIds: Array.isArray(aiRaw.freeChatChannelIds)
               ? aiRaw.freeChatChannelIds.filter((id): id is string => typeof id === 'string')
               : [],
@@ -452,11 +461,15 @@ export class GuildConfigRepo {
 
   updateAi(guildId: string, ai: AiConfig): void {
     this.getOrCreate(guildId);
+    const sanitized: AiConfig = {
+      ...ai,
+      peerChat: sanitizeAiPeerChatConfig(ai.peerChat),
+    };
     this.db
       .prepare(
         'UPDATE guild_configs SET ai_config_json = ?, updated_at = ? WHERE guild_id = ?',
       )
-      .run(JSON.stringify(ai), Date.now(), guildId);
+      .run(JSON.stringify(sanitized), Date.now(), guildId);
   }
 
   updateImageGen(guildId: string, imageGen: ImageGenConfig): void {

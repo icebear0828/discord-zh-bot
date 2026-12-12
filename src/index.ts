@@ -35,6 +35,7 @@ import { WorldEventService } from './services/worldEventService.js';
 import { SocialPetService } from './services/socialPetService.js';
 import { LlmClient } from './services/llmClient.js';
 import { AiPackStore } from './services/ai/packs/packDiskStore.js';
+import { AiPeerChatCoordinator } from './services/ai/aiPeerChatCoordinator.js';
 import { AiChatArchiveWriter, AiService } from './services/aiService.js';
 import { ImageClient } from './services/imageClient.js';
 import { DefaultImagePromptProcessor } from './services/imagePromptProcessor.js';
@@ -110,6 +111,9 @@ function main(): void {
     env.timezone,
     chatArchiveWriter,
   );
+  const peerChatCoordinator = new AiPeerChatCoordinator({
+    ...(env.peerChat ? { envDefaults: env.peerChat } : {}),
+  });
 
   const creditLoanService = new CreditLoanService(
     db,
@@ -177,6 +181,7 @@ function main(): void {
   const ctx: AppContext = {
     db,
     timezone: env.timezone,
+    ...(env.peerChat ? { peerChatEnvDefaults: env.peerChat } : {}),
     repos: {
       guildConfig: guildConfigRepo,
       profile: profileRepo,
@@ -260,6 +265,7 @@ function main(): void {
         creditLoanService,
       ),
       ai: aiService,
+      peerChatCoordinator,
       image: imageService,
       creditLoan: creditLoanService,
       rpg: rpgService,
@@ -292,6 +298,7 @@ function main(): void {
     shuttingDown = true;
     console.log(`[bot] 收到 ${signal}，正在安全关闭...`);
     schedulers.stop();
+    peerChatCoordinator.reset();
     voiceChatService.dispose();
     musicService.dispose();
     guildVoiceManager.dispose();

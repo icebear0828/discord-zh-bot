@@ -7,6 +7,8 @@ import {
   type CreditLoanConfig,
   type RpgConfig,
 } from '../types/domainTypes.js';
+import { isRecord } from '../utils/common.js';
+import type { AiPeerChatEnvConfig } from './env.js';
 import { cloneDefaultAiRegexRules, type AiRegexRule } from './aiRegexConfig.js';
 import type { AiUserProfile } from './aiProfilesConfig.js';
 import {
@@ -21,6 +23,7 @@ export {
   DEFAULT_CREDIT_LOAN_CONFIG,
   DEFAULT_CUSTOM_OC_CONFIG,
   DEFAULT_RPG_CONFIG,
+  type AiPeerChatEnvConfig,
   type AiSelfieConfig,
   type AiUserProfile,
   type CreditLoanConfig,
@@ -220,6 +223,217 @@ export function resolveEffectivePluginSettings(
   return mergeAiPluginSettings(guildPlugins, chPatch);
 }
 
+export const AI_PEER_CHAT_MAX_BOT_IDS = 10;
+export const AI_PEER_CHAT_MIN_TURNS = 1;
+export const AI_PEER_CHAT_MAX_TURNS = 20;
+export const AI_PEER_CHAT_MIN_DELAY_LOWER_MS = 0;
+export const AI_PEER_CHAT_MIN_DELAY_UPPER_MS = 15_000;
+export const AI_PEER_CHAT_MAX_DELAY_LOWER_MS = 0;
+export const AI_PEER_CHAT_MAX_DELAY_UPPER_MS = 20_000;
+export const AI_PEER_CHAT_DUAL_WAIT_MIN_MS = 3_000;
+export const AI_PEER_CHAT_DUAL_WAIT_MAX_MS = 30_000;
+export const AI_PEER_CHAT_COOLDOWN_MIN_SEC = 0;
+export const AI_PEER_CHAT_COOLDOWN_MAX_SEC = 600;
+
+const PEER_CHAT_SNOWFLAKE_RE = /^\d{15,22}$/;
+
+export interface AiPeerChatConfig {
+  enabled: boolean;
+  peerBotIds: string[];
+  maxConsecutiveTurns: number;
+  minReplyDelayMs: number;
+  maxReplyDelayMs: number;
+  dualMentionWaitTimeoutMs: number;
+  startCooldownSec: number;
+  allowPeerSelfie: boolean;
+  allowedChannelIds: string[];
+  ignoredChannelIds: string[];
+  /** True once an admin explicitly saved guild-level peerChat settings, overriding .env defaults. */
+  configured?: boolean;
+}
+
+export const DEFAULT_AI_PEER_CHAT_CONFIG: AiPeerChatConfig = {
+  enabled: false,
+  peerBotIds: [],
+  maxConsecutiveTurns: 6,
+  minReplyDelayMs: 2_000,
+  maxReplyDelayMs: 4_000,
+  dualMentionWaitTimeoutMs: 15_000,
+  startCooldownSec: 60,
+  allowPeerSelfie: true,
+  allowedChannelIds: [],
+  ignoredChannelIds: [],
+};
+
+function sanitizePeerChatBoundedInt(
+  raw: unknown,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return fallback;
+  }
+  return Math.max(min, Math.min(max, Math.round(raw)));
+}
+
+function sanitizePeerBotIdList(raw: unknown, selfBotId?: string): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const id = item.trim();
+    if (!id || id === selfBotId || !PEER_CHAT_SNOWFLAKE_RE.test(id)) {
+      continue;
+    }
+    if (seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+    if (result.length >= AI_PEER_CHAT_MAX_BOT_IDS) break;
+  }
+  return result;
+}
+
+function sanitizePeerChannelIdList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const id = item.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+  }
+  return result;
+}
+
+export function sanitizeAiPeerChatConfig(raw: unknown): AiPeerChatConfig {
+  if (!isRecord(raw)) {
+    return {
+      ...DEFAULT_AI_PEER_CHAT_CONFIG,
+      peerBotIds: [],
+      allowedChannelIds: [],
+      ignoredChannelIds: [],
+    };
+  }
+
+  const minReplyDelayMs = sanitizePeerChatBoundedInt(
+    raw['minReplyDelayMs'],
+    DEFAULT_AI_PEER_CHAT_CONFIG.minReplyDelayMs,
+    AI_PEER_CHAT_MIN_DELAY_LOWER_MS,
+    AI_PEER_CHAT_MIN_DELAY_UPPER_MS,
+  );
+  const rawMaxDelayMs = sanitizePeerChatBoundedInt(
+    raw['maxReplyDelayMs'],
+    DEFAULT_AI_PEER_CHAT_CONFIG.maxReplyDelayMs,
+    AI_PEER_CHAT_MAX_DELAY_LOWER_MS,
+    AI_PEER_CHAT_MAX_DELAY_UPPER_MS,
+  );
+  const maxReplyDelayMs = Math.max(minReplyDelayMs, rawMaxDelayMs);
+
+  return {
+    enabled:
+      typeof raw['enabled'] === 'boolean' ? raw['enabled'] : DEFAULT_AI_PEER_CHAT_CONFIG.enabled,
+    peerBotIds: sanitizePeerBotIdList(raw['peerBotIds']),
+    maxConsecutiveTurns: sanitizePeerChatBoundedInt(
+      raw['maxConsecutiveTurns'],
+      DEFAULT_AI_PEER_CHAT_CONFIG.maxConsecutiveTurns,
+      AI_PEER_CHAT_MIN_TURNS,
+      AI_PEER_CHAT_MAX_TURNS,
+    ),
+    minReplyDelayMs,
+    maxReplyDelayMs,
+    dualMentionWaitTimeoutMs: sanitizePeerChatBoundedInt(
+      raw['dualMentionWaitTimeoutMs'],
+      DEFAULT_AI_PEER_CHAT_CONFIG.dualMentionWaitTimeoutMs,
+      AI_PEER_CHAT_DUAL_WAIT_MIN_MS,
+      AI_PEER_CHAT_DUAL_WAIT_MAX_MS,
+    ),
+    startCooldownSec: sanitizePeerChatBoundedInt(
+      raw['startCooldownSec'],
+      DEFAULT_AI_PEER_CHAT_CONFIG.startCooldownSec,
+      AI_PEER_CHAT_COOLDOWN_MIN_SEC,
+      AI_PEER_CHAT_COOLDOWN_MAX_SEC,
+    ),
+    allowPeerSelfie:
+      typeof raw['allowPeerSelfie'] === 'boolean'
+        ? raw['allowPeerSelfie']
+        : DEFAULT_AI_PEER_CHAT_CONFIG.allowPeerSelfie,
+    allowedChannelIds: sanitizePeerChannelIdList(raw['allowedChannelIds']),
+    ignoredChannelIds: sanitizePeerChannelIdList(raw['ignoredChannelIds']),
+    ...(raw['configured'] === true ? { configured: true } : {}),
+  };
+}
+
+export function resolveEffectivePeerChatConfig(
+  aiCfg: Pick<AiConfig, 'peerChat'>,
+  envDefaults?: AiPeerChatEnvConfig,
+  selfBotId?: string,
+): AiPeerChatConfig {
+  const base = sanitizeAiPeerChatConfig(aiCfg.peerChat);
+  if (!envDefaults || base.configured === true) {
+    return {
+      ...base,
+      peerBotIds: sanitizePeerBotIdList(base.peerBotIds, selfBotId),
+    };
+  }
+
+  const hasCustomGuildEnabled = base.enabled !== DEFAULT_AI_PEER_CHAT_CONFIG.enabled;
+  const hasCustomGuildPeerIds = base.peerBotIds.length > 0;
+  const hasCustomGuildMaxTurns =
+    base.maxConsecutiveTurns !== DEFAULT_AI_PEER_CHAT_CONFIG.maxConsecutiveTurns;
+
+  const envMaxTurns =
+    envDefaults.maxConsecutiveTurns !== undefined
+      ? sanitizePeerChatBoundedInt(
+          envDefaults.maxConsecutiveTurns,
+          base.maxConsecutiveTurns,
+          AI_PEER_CHAT_MIN_TURNS,
+          AI_PEER_CHAT_MAX_TURNS,
+        )
+      : undefined;
+
+  return {
+    ...base,
+    enabled: hasCustomGuildEnabled ? base.enabled : envDefaults.enabled,
+    peerBotIds: sanitizePeerBotIdList(
+      hasCustomGuildPeerIds ? base.peerBotIds : envDefaults.peerBotIds,
+      selfBotId,
+    ),
+    maxConsecutiveTurns: hasCustomGuildMaxTurns
+      ? base.maxConsecutiveTurns
+      : (envMaxTurns ?? base.maxConsecutiveTurns),
+  };
+}
+
+export function isPeerChatAllowedInChannel(
+  cfg: Pick<GuildConfig, 'modules' | 'ai'>,
+  channelId: string,
+  envDefaults?: AiPeerChatEnvConfig,
+  selfBotId?: string,
+): boolean {
+  if (!cfg.modules.ai) return false;
+  if (cfg.ai.ignoredChannelIds.includes(channelId)) return false;
+  if (
+    cfg.ai.allowedChannelIds.length > 0 &&
+    !cfg.ai.allowedChannelIds.includes(channelId)
+  ) {
+    return false;
+  }
+  const peerChat = resolveEffectivePeerChatConfig(cfg.ai, envDefaults, selfBotId);
+  if (!peerChat.enabled) return false;
+  if (peerChat.ignoredChannelIds.includes(channelId)) return false;
+  if (
+    peerChat.allowedChannelIds.length > 0 &&
+    !peerChat.allowedChannelIds.includes(channelId)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export interface AiChannelOverride {
   presetId?: string;
   cardId?: string;
@@ -255,6 +469,7 @@ export interface AiConfig {
   regexRules: AiRegexRule[];
   userProfiles: AiUserProfile[];
   selfie: AiSelfieConfig;
+  peerChat: AiPeerChatConfig;
   freeChatChannelIds: string[];
   allowedChannelIds: string[];
   ignoredChannelIds: string[];
@@ -552,6 +767,12 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
     autoChannelIds: [],
     customOc: { ...DEFAULT_CUSTOM_OC_CONFIG },
   },
+  peerChat: {
+    ...DEFAULT_AI_PEER_CHAT_CONFIG,
+    peerBotIds: [],
+    allowedChannelIds: [],
+    ignoredChannelIds: [],
+  },
   freeChatChannelIds: [],
   allowedChannelIds: [],
   ignoredChannelIds: [],
@@ -601,6 +822,12 @@ export function createDefaultGuildConfig(guildId: string, nowMs = Date.now()): G
         ...DEFAULT_AI_SELFIE_CONFIG,
         autoChannelIds: [],
         customOc: { ...DEFAULT_CUSTOM_OC_CONFIG },
+      },
+      peerChat: {
+        ...DEFAULT_AI_PEER_CHAT_CONFIG,
+        peerBotIds: [],
+        allowedChannelIds: [],
+        ignoredChannelIds: [],
       },
       freeChatChannelIds: [],
       allowedChannelIds: [],

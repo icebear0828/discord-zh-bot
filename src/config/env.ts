@@ -14,6 +14,11 @@ const DEFAULT_IMAGE_MODEL = 'nai/nai-diffusion-5-full';
 const DEFAULT_IMAGE_TIMEOUT_MS = 90_000;
 const DEFAULT_IMAGE_MAX_RETRIES = 2;
 
+const PEER_BOT_SNOWFLAKE_RE = /^\d{15,22}$/;
+const MAX_ENV_PEER_BOT_IDS = 10;
+const MIN_ENV_PEER_MAX_TURNS = 1;
+const MAX_ENV_PEER_MAX_TURNS = 20;
+
 interface AiChatArchiveEnvConfig {
   enabled: boolean;
   dir: string;
@@ -44,6 +49,12 @@ export interface VoiceChatEnvConfig {
   configPath: string;
 }
 
+export interface AiPeerChatEnvConfig {
+  enabled: boolean;
+  peerBotIds: string[];
+  maxConsecutiveTurns?: number;
+}
+
 export interface AppEnv {
   discordToken: string;
   discordClientId: string;
@@ -55,6 +66,7 @@ export interface AppEnv {
   image?: ImageEnvConfig;
   music?: MusicEnvConfig;
   voiceChat?: VoiceChatEnvConfig;
+  peerChat?: AiPeerChatEnvConfig;
 }
 
 function parseIntInBounds(
@@ -97,6 +109,40 @@ function parseBooleanEnv(raw: string | undefined, fallback: boolean): boolean {
     return true;
   }
   return fallback;
+}
+
+function parseOptionalIntInBounds(
+  raw: string | undefined,
+  min: number,
+  max: number,
+): number | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed || !/^\d+$/.test(trimmed)) {
+    return undefined;
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed)) {
+    return undefined;
+  }
+  return Math.max(min, Math.min(max, parsed));
+}
+
+function parsePeerBotIdsEnv(raw: string | undefined, selfBotId: string): string[] {
+  const trimmed = raw?.trim();
+  if (!trimmed) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const token of trimmed.split(/[\s,;]+/)) {
+    const id = token.trim();
+    if (!id || id === selfBotId || !PEER_BOT_SNOWFLAKE_RE.test(id)) {
+      continue;
+    }
+    if (seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+    if (result.length >= MAX_ENV_PEER_BOT_IDS) break;
+  }
+  return result;
 }
 
 export function parseEnv(source: Record<string, string | undefined>): AppEnv {
@@ -193,6 +239,23 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
         }
       : undefined;
 
+  const peerChatEnabledRaw = source.AI_PEER_CHAT_ENABLED?.trim();
+  const peerBotIdsRaw = source.AI_PEER_BOT_IDS?.trim();
+  const peerMaxTurnsRaw = source.AI_PEER_MAX_TURNS?.trim();
+  const peerMaxTurns = parseOptionalIntInBounds(
+    peerMaxTurnsRaw,
+    MIN_ENV_PEER_MAX_TURNS,
+    MAX_ENV_PEER_MAX_TURNS,
+  );
+  const peerChat: AiPeerChatEnvConfig | undefined =
+    peerChatEnabledRaw || peerBotIdsRaw || peerMaxTurnsRaw
+      ? {
+          enabled: parseBooleanEnv(peerChatEnabledRaw, false),
+          peerBotIds: parsePeerBotIdsEnv(peerBotIdsRaw, discordClientId),
+          ...(peerMaxTurns !== undefined ? { maxConsecutiveTurns: peerMaxTurns } : {}),
+        }
+      : undefined;
+
   return {
     discordToken,
     discordClientId,
@@ -204,6 +267,7 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
     ...(image ? { image } : {}),
     ...(music ? { music } : {}),
     ...(voiceChat ? { voiceChat } : {}),
+    ...(peerChat ? { peerChat } : {}),
   };
 }
 

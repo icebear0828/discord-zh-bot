@@ -1,4 +1,5 @@
 import type { AiChannelOverride } from '../../config/defaults.js';
+import type { AiPeerChatEnvConfig } from '../../config/env.js';
 import type { AiMemoryRepo } from '../../db/repositories/aiMemoryRepo.js';
 import type { AiMemoryScopeType } from '../../db/repositories/aiMemoryRepo.js';
 import type { GuildConfigRepo } from '../../db/repositories/guildConfigRepo.js';
@@ -78,6 +79,13 @@ export interface AiReplyVoiceModeOptions {
   onStreamReset?: () => void;
 }
 
+export interface AiPeerTurnMeta {
+  turnIndex: number;
+  maxTurns: number;
+  isFinalTurn: boolean;
+  topicHint?: string;
+}
+
 export interface GenerateAiReplyInput {
   guildId: string;
   channelId: string;
@@ -95,6 +103,11 @@ export interface GenerateAiReplyInput {
   attachments?: DiscordAttachmentLike[];
   abortSignal?: AbortSignal;
   voiceMode?: AiReplyVoiceModeOptions;
+  isPeerBotAuthor?: boolean;
+  peerTurnMeta?: AiPeerTurnMeta;
+  trustedPeerBotIds?: string[];
+  peerChatParticipants?: MentionParticipant[];
+  peerChatEnabledInChannel?: boolean;
 }
 
 export interface AiReplyUsageInfo {
@@ -115,6 +128,7 @@ export type GenerateAiReplyResult =
       allowedMentionUserIds: string[];
       storedMemoryCount: number;
       selfiePrompt?: CompiledOcSelfiePrompt;
+      peerEnded?: boolean;
       model: string;
       fallbackUsed?: boolean;
       attempts: number;
@@ -217,6 +231,7 @@ export interface AiServiceRuntimeDeps {
   stScriptHost?: AiStScriptHost;
   chatArchive?: AiChatArchiveWriter;
   isImageGenAvailable?: () => boolean;
+  peerChatEnvDefaults?: AiPeerChatEnvConfig;
   timezone: string;
   debugTraces: Map<string, ChannelDebugTrace>;
 }
