@@ -2,6 +2,7 @@ import type { GuildConfig } from '../../config/defaults.js';
 import type { AiMemoryScopeType } from '../../db/repositories/aiMemoryRepo.js';
 import { escapeRegExp } from '../../utils/common.js';
 import { applyAiRegexRules, type AiRegexRule } from '../aiRegex.js';
+import { stripPeerEndTag } from './aiPeerChatCoordinator.js';
 import { stripSelfieSkillTags } from './selfie/selfieTagParser.js';
 import {
   EMPTY_AI_REPLY_FALLBACK,
@@ -197,11 +198,13 @@ export function cleanAiOutput(
   regexRules?: ReadonlyArray<AiRegexRule>,
 ): string {
   let out = stripSelfieSkillTags(raw);
+  out = stripPeerEndTag(out).text;
   out = out.replace(INTERNAL_OUTPUT_TAG_RE, '').replace(MEDIA_PLACEHOLDER_TAG_RE, '');
   out = stripLeadingSpeakerPrefix(out, personaName);
   if (regexRules && regexRules.length > 0) {
     out = applyAiRegexRules(out, regexRules, 'output', { preserveCodeBlocks: true });
   }
+  out = stripPeerEndTag(out).text;
   out = out.replace(/\n{3,}/g, '\n\n');
   return out.trim();
 }
@@ -537,4 +540,35 @@ export function resolveOutgoingMentions(
     .join('');
 
   return { text: resolved, allowedMentionUserIds: allowedOrder };
+}
+
+export function downgradeOutgoingPeerMentions(params: {
+  text: string;
+  allowedMentionUserIds: ReadonlyArray<string>;
+  peerBotIds: ReadonlyArray<string>;
+  peerNameById?: ReadonlyMap<string, string>;
+}): ResolveOutgoingMentionsResult {
+  const peerIdSet = new Set<string>(
+    params.peerBotIds.map((id) => id.trim()).filter((id) => id.length > 0),
+  );
+  if (peerIdSet.size === 0) {
+    return {
+      text: params.text,
+      allowedMentionUserIds: [...params.allowedMentionUserIds],
+    };
+  }
+
+  const sortedIds = [...peerIdSet].sort((a, b) => b.length - a.length);
+  const mentionRe = new RegExp(`<@!?(${sortedIds.map(escapeRegExp).join('|')})>`, 'g');
+  const downgradedText = params.text.replace(mentionRe, (_full, matchedId: string) => {
+    const rawName = params.peerNameById?.get(matchedId)?.trim();
+    const cleanName = rawName ? rawName.replace(/^@+/, '').trim() : '';
+    return `@${cleanName || '同伴'}`;
+  });
+
+  const remainingAllowed = params.allowedMentionUserIds.filter((id) => !peerIdSet.has(id.trim()));
+  return {
+    text: downgradedText,
+    allowedMentionUserIds: remainingAllowed,
+  };
 }

@@ -11,6 +11,7 @@ import {
   type AiInputSanitizerStore,
   type InputSanitizerMode,
 } from './aiInputSanitizer.js';
+import { stripPeerEndTag } from './aiPeerChatCoordinator.js';
 import { isSafetyRefusalReply } from './aiSafetyAndTokens.js';
 import {
   extractVipAliases,
@@ -19,6 +20,7 @@ import {
 } from './aiSystemPromptBuilder.js';
 import { stripBotMention, stripLeadingTimestampAndSpeaker } from './aiTextAndMentions.js';
 import type {
+  DiscordAttachmentLike,
   GenerateAiReplyInput,
   MentionParticipant,
   RawContextMessage,
@@ -41,10 +43,21 @@ export {
 } from './aiVisionLoader.js';
 
 const SELFIE_FALLBACK_FOOTNOTE_RE = /(?:\r?\n)?\*（📷 [^\r\n]*）\*\s*$/u;
-const BOT_SYSTEM_NOTICE_PREFIX_RE = /^(?:⚠️?|🔇|💤|ℹ️?|👋|🎵|⏭️?|⏸️?|▶️?|⏹️?|🎙️?)/u;
+const BOT_SYSTEM_NOTICE_PREFIX_RE = /^(?:⚠️?|🛑|🔇|💤|ℹ️?|👋|🎵|⏭️?|⏸️?|▶️?|⏹️?|🎙️?)/u;
 const REAL_EPOCH_MS_FLOOR = 1_000_000_000_000;
 const ACTIVE_PROFILE_WINDOW_MAX_AGE_MS = 60 * 60_000;
 const STALE_CHANNEL_WINDOW_MAX_AGE_MS = 6 * 60 * 60_000;
+
+function isAnySpoilerBotSelfieAttachment(
+  att: DiscordAttachmentLike,
+  isPeerBotAuthor: boolean,
+): boolean {
+  if (isSpoilerBotSelfieAttachment(att)) return true;
+  if (!(att.isBotAuthor || (isPeerBotAuthor && att.source !== 'replied_message'))) {
+    return false;
+  }
+  return isSpoilerBotSelfieAttachment({ ...att, source: 'replied_message' });
+}
 
 export function isBotSystemNoticeContent(rawText: string): boolean {
   const trimmed = rawText.trim();
@@ -53,7 +66,8 @@ export function isBotSystemNoticeContent(rawText: string): boolean {
 }
 
 export function sanitizeBotContextContent(rawText: string): string | null {
-  const withoutFootnote = rawText.replace(SELFIE_FALLBACK_FOOTNOTE_RE, '').trim();
+  const withoutPeerEnd = stripPeerEndTag(rawText).text;
+  const withoutFootnote = withoutPeerEnd.replace(SELFIE_FALLBACK_FOOTNOTE_RE, '').trim();
   if (!withoutFootnote) return null;
   if (isBotSystemNoticeContent(withoutFootnote)) return null;
   if (isSafetyRefusalReply(withoutFootnote)) return null;
@@ -73,6 +87,7 @@ export function mergeConversationHistory(params: {
   sanitizerMode?: InputSanitizerMode;
   sanitizerStore?: AiInputSanitizerStore;
   userProfiles?: ReadonlyArray<AiUserProfile>;
+  trustedPeerBotIds?: ReadonlyArray<string>;
   referenceTimestamp?: number;
 }): LlmChatMessage[] {
   const {
@@ -88,10 +103,14 @@ export function mergeConversationHistory(params: {
     sanitizerMode,
     sanitizerStore,
     userProfiles = [],
+    trustedPeerBotIds = [],
     referenceTimestamp,
   } = params;
   if (maxMessages <= 0) return [];
 
+  const trustedPeerSet = new Set<string>(
+    trustedPeerBotIds.map((id) => id.trim()).filter((id) => id.length > 0 && id !== botId),
+  );
   const profileByUserId = new Map<string, AiUserProfile>(
     userProfiles.map((p) => [p.userId, p]),
   );
@@ -223,10 +242,11 @@ export function mergeConversationHistory(params: {
 
     flushPendingAssistant();
 
+    const isTrustedPeerBot = msg.isBot && trustedPeerSet.has(msg.authorId);
     const authorBase = normalizeName(msg.authorName);
     const authorLabel = formatSpeakerLabel({
       displayName: authorBase,
-      profile: profileByUserId.get(msg.authorId),
+      profile: !msg.isBot || isTrustedPeerBot ? profileByUserId.get(msg.authorId) : undefined,
       vipAliases,
     });
 
@@ -349,6 +369,23 @@ export async function prepareReplyTurnContext(params: {
     }
   };
 
+  const trustedPeerSet = new Set<string>(
+    (input.trustedPeerBotIds ?? [])
+      .map((id) => id.trim())
+      .filter((id) => id.length > 0 && id !== botId),
+  );
+  if (input.isPeerBotAuthor && input.userId.trim() && input.userId.trim() !== botId) {
+    trustedPeerSet.add(input.userId.trim());
+  }
+
+  const isTrustedPeerContextMsg = (ctxMsg: RawContextMessage): boolean =>
+    ctxMsg.isBot &&
+    ctxMsg.authorId !== botId &&
+    trustedPeerSet.has(ctxMsg.authorId) &&
+    !(resetAt > 0 && ctxMsg.createdTimestamp <= resetAt) &&
+    !ctxMsg.hasEmbeds &&
+    !isBotSystemNoticeContent(ctxMsg.content);
+
   registerParticipant(input.userId, true, input.userName, input.userHandle);
   registerParticipant(input.replyToAuthorId, true, input.replyToAuthorName);
   for (const m of input.mentionedUsers ?? []) {
@@ -357,7 +394,7 @@ export async function prepareReplyTurnContext(params: {
     }
   }
   for (const ctxMsg of input.replyChain ?? []) {
-    if (!ctxMsg.isBot && ctxMsg.authorId !== botId) {
+    if ((!ctxMsg.isBot && ctxMsg.authorId !== botId) || isTrustedPeerContextMsg(ctxMsg)) {
       registerParticipant(ctxMsg.authorId, true, ctxMsg.authorName);
     }
     if (ctxMsg.replyToAuthorId && ctxMsg.replyToAuthorId !== botId) {
@@ -371,7 +408,7 @@ export async function prepareReplyTurnContext(params: {
   }
   for (const ctxMsg of input.channelWindow ?? []) {
     const recentForProfile = isRecentWindowMessage(ctxMsg.createdTimestamp);
-    if (!ctxMsg.isBot && ctxMsg.authorId !== botId) {
+    if ((!ctxMsg.isBot && ctxMsg.authorId !== botId) || isTrustedPeerContextMsg(ctxMsg)) {
       registerParticipant(ctxMsg.authorId, recentForProfile, ctxMsg.authorName);
     }
     if (ctxMsg.replyToAuthorId && ctxMsg.replyToAuthorId !== botId) {
@@ -383,11 +420,21 @@ export async function prepareReplyTurnContext(params: {
       }
     }
   }
+  for (const peer of input.peerChatParticipants ?? []) {
+    const peerId = peer.id.trim();
+    if (peerId && peerId !== botId) {
+      registerParticipant(peerId, false, ...peer.names);
+    }
+  }
 
   const vipAliases = extractVipAliases(aiCfg.userProfiles);
   const trimmedUserContent = normalizeDiscordCustomEmojis(input.userContent.trim());
+  const isPeerBotAuthor = Boolean(input.isPeerBotAuthor);
+  const nonSpoilerBotAttachments = input.attachments?.filter(
+    (att) => !isAnySpoilerBotSelfieAttachment(att, isPeerBotAuthor),
+  );
   const effectiveAttachments = filterVisionAttachments(
-    input.attachments,
+    nonSpoilerBotAttachments,
     trimmedUserContent,
     botId,
   );
@@ -407,6 +454,9 @@ export async function prepareReplyTurnContext(params: {
 
   const suppressedSpoilerSelfie =
     effectiveAttachments.length === 0 &&
+    Boolean(input.attachments?.some((att) => isAnySpoilerBotSelfieAttachment(att, isPeerBotAuthor)));
+  const suppressedRepliedSpoilerSelfie =
+    suppressedSpoilerSelfie &&
     Boolean(input.attachments?.some((att) => isSpoilerBotSelfieAttachment(att)));
 
   const rawUserText =
@@ -430,7 +480,9 @@ export async function prepareReplyTurnContext(params: {
               ? '（回复了一张图片，当前未开启图片识图）'
               : '（发送了一张图片，当前未开启图片识图）'
         : suppressedSpoilerSelfie
-          ? '（回复了刚才的剧透自拍图）'
+          ? suppressedRepliedSpoilerSelfie
+            ? '（回复了刚才的剧透自拍图）'
+            : '（发送了一张剧透自拍图）'
           : '你好');
   const sanitizeSeg = (text: string): string =>
     normalizeChatInputSegment({
@@ -466,19 +518,22 @@ export async function prepareReplyTurnContext(params: {
   for (const ctxMsg of [...(input.replyChain ?? []), ...(input.channelWindow ?? [])]) {
     if (ctxMsg.id === input.messageId || ctxMsg.createdTimestamp <= resetAt) continue;
     const isBotCtx = ctxMsg.isBot || ctxMsg.authorId === botId;
+    const isTrustedPeerCtx =
+      ctxMsg.isBot && ctxMsg.authorId !== botId && trustedPeerSet.has(ctxMsg.authorId);
     if (isBotCtx && ctxMsg.hasEmbeds) continue;
     const emojiNormCtx = normalizeDiscordCustomEmojis(stripBotMention(ctxMsg.content, botId));
     const effectiveCtxText = isBotCtx ? sanitizeBotContextContent(emojiNormCtx) : emojiNormCtx;
     if (isBotCtx && !effectiveCtxText) continue;
     const eligibleForProfileScan =
-      !isBotCtx && (replyChainIds.has(ctxMsg.id) || isRecentWindowMessage(ctxMsg.createdTimestamp));
+      (!isBotCtx || isTrustedPeerCtx) &&
+      (replyChainIds.has(ctxMsg.id) || isRecentWindowMessage(ctxMsg.createdTimestamp));
     if (ctxMsg.authorName.trim()) {
       const normAuthor = normalizeName(ctxMsg.authorName).toLowerCase();
       scanTextsForLorebook.push(normAuthor);
       if (eligibleForProfileScan) scanTextsForProfiles.push(normAuthor);
     }
     if (effectiveCtxText?.trim()) {
-      const normCtx = isBotCtx ? effectiveCtxText : sanitizeSeg(effectiveCtxText);
+      const normCtx = !isBotCtx || isTrustedPeerCtx ? sanitizeSeg(effectiveCtxText) : effectiveCtxText;
       if (normCtx.trim()) {
         const lowerCtx = normCtx.toLowerCase();
         scanTextsForLorebook.push(lowerCtx);
@@ -516,6 +571,7 @@ export async function prepareReplyTurnContext(params: {
     sanitizerMode,
     sanitizerStore,
     userProfiles: aiCfg.userProfiles,
+    trustedPeerBotIds: [...trustedPeerSet],
     referenceTimestamp: turnNowMs,
   });
 

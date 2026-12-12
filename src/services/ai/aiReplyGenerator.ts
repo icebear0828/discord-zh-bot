@@ -37,6 +37,7 @@ import type { PresetCotStripConfig } from './packs/packTypesAndBuiltins.js';
 import { listBuiltinOcPoses } from './selfie/selfiePresetStore.js';
 import { resolveTurnSelfiePromptOp } from './selfie/selfieShotPlanner.js';
 import { prepareReplyTurnContext } from './aiHistoryAndVision.js';
+import { hasPeerEndTag } from './aiPeerChatCoordinator.js';
 import {
   buildRefusalSoftLandingMessages,
   calculateUsageCostUsd,
@@ -49,6 +50,7 @@ import {
 import { buildTurnPromptBundle, resolveTurnBaseConfig } from './aiSystemPromptBuilder.js';
 import {
   cleanAiOutput,
+  downgradeOutgoingPeerMentions,
   extractMemoryTags,
   resolveOutgoingMentions,
   splitDiscordMessage,
@@ -64,12 +66,14 @@ import {
   type ExtractedMemoryTag,
   type GenerateAiReplyInput,
   type GenerateAiReplyResult,
+  type RawContextMessage,
 } from './aiTypes.js';
 
 interface CleanedCompletionResult {
   cotStripped: { cleaned: string; extractedCot: string };
   tags: ExtractedMemoryTag[];
   cleanedText: string;
+  modelRequestedPeerEnd: boolean;
   isNonEmpty: boolean;
 }
 
@@ -89,7 +93,32 @@ export function createMemoizedCompletionExtractor(
 
 const LEADING_ENG_THOUGHT_HEADING_RE = /^\*\*[A-Z][A-Za-z0-9 &/'’-]{1,76}\*\*\s*\n/;
 const INCOMPLETE_ENG_THOUGHT_HEADING_RE = /^\*\*[A-Z][A-Za-z0-9 &/'’-]{0,76}\*{0,2}\s*$/;
-const TRAILING_UNCLOSED_INTERNAL_TAG_RE = /\[(?:MEMORY|VOICE|IMAGE|USAGE|SELFIE|OC_IMAGE)(?::[^\]]*)?$/i;
+const TRAILING_UNCLOSED_INTERNAL_TAG_RE =
+  /\[(?:MEMORY|VOICE|IMAGE|USAGE|SELFIE|OC_IMAGE|PEER_END)(?::[^\]]*)?$/i;
+
+export function buildRecentRawHistoryForRisk(params: {
+  replyChain?: ReadonlyArray<RawContextMessage>;
+  channelWindow?: ReadonlyArray<RawContextMessage>;
+  currentMessageId: string;
+  botId: string;
+  resetAt: number;
+}): LlmChatMessage[] {
+  const { replyChain = [], channelWindow = [], currentMessageId, botId, resetAt } = params;
+  const dedupedRiskHistory = new Map<string, RawContextMessage>();
+  for (const m of [...replyChain, ...channelWindow]) {
+    if (m.id === currentMessageId || m.createdTimestamp <= resetAt) continue;
+    if (!dedupedRiskHistory.has(m.id)) {
+      dedupedRiskHistory.set(m.id, m);
+    }
+  }
+  return [...dedupedRiskHistory.values()]
+    .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
+    .slice(-2)
+    .map((m) => ({
+      role: m.authorId === botId ? ('assistant' as const) : ('user' as const),
+      content: m.content,
+    }));
+}
 
 function appendVoiceStyleHintToUserContent(
   content: string | LlmContentPart[],
@@ -292,20 +321,13 @@ export async function generateAiReplyOp(
       : null;
   const effectiveArmorMode =
     isM2CompatibleModel(effectiveModel) || activeStScript !== null ? configuredArmorMode : 'off';
-  const dedupedRiskHistory = new Map<string, (typeof input.channelWindow extends ReadonlyArray<infer T> | undefined ? T : never)>();
-  for (const m of [...(input.replyChain ?? []), ...(input.channelWindow ?? [])]) {
-    if (m.id === input.messageId || m.createdTimestamp <= resetAt) continue;
-    if (!dedupedRiskHistory.has(m.id)) {
-      dedupedRiskHistory.set(m.id, m);
-    }
-  }
-  const recentRawHistoryForRisk: LlmChatMessage[] = [...dedupedRiskHistory.values()]
-    .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
-    .slice(-2)
-    .map((m) => ({
-      role: m.isBot || m.authorId === botId ? ('assistant' as const) : ('user' as const),
-      content: m.content,
-    }));
+  const recentRawHistoryForRisk = buildRecentRawHistoryForRisk({
+    replyChain: input.replyChain,
+    channelWindow: input.channelWindow,
+    currentMessageId: input.messageId,
+    botId,
+    resetAt,
+  });
   const smartRiskEval = evaluateSmartArmorRisk({
     rawUserText: input.userContent,
     recentHistory: recentRawHistoryForRisk,
@@ -341,6 +363,7 @@ export async function generateAiReplyOp(
     guildId: input.guildId,
     channelId: input.channelId,
     userId: input.userId,
+    botId,
     rawUserText,
     effectiveUserName: turnCtx.effectiveUserName,
     speakerDesc: turnCtx.speakerDesc,
@@ -353,6 +376,10 @@ export async function generateAiReplyOp(
     scanCorpusLower: turnCtx.scanCorpusLower,
     messageTimestamp: input.messageTimestamp,
     ...(engageArmorOnFirstAttempt ? { sanitizerMode: losslessSanitizerMode } : {}),
+    isPeerBotAuthor: input.isPeerBotAuthor,
+    peerTurnMeta: input.peerTurnMeta,
+    peerChatEnabledInChannel: input.peerChatEnabledInChannel,
+    peerChatParticipants: input.peerChatParticipants,
     selfieContextSource: {
       currentMessageId: input.messageId,
       botId,
@@ -389,6 +416,7 @@ export async function generateAiReplyOp(
       guildId: input.guildId,
       channelId: input.channelId,
       userId: input.userId,
+      botId,
       rawUserText: modeTurnCtx.rawUserText,
       effectiveUserName: modeTurnCtx.effectiveUserName,
       speakerDesc: modeTurnCtx.speakerDesc,
@@ -401,6 +429,10 @@ export async function generateAiReplyOp(
       scanCorpusLower: modeTurnCtx.scanCorpusLower,
       messageTimestamp: input.messageTimestamp,
       sanitizerMode: mode,
+      isPeerBotAuthor: input.isPeerBotAuthor,
+      peerTurnMeta: input.peerTurnMeta,
+      peerChatEnabledInChannel: input.peerChatEnabledInChannel,
+      peerChatParticipants: input.peerChatParticipants,
       selfieContextSource: {
         currentMessageId: input.messageId,
         botId,
@@ -436,15 +468,18 @@ export async function generateAiReplyOp(
       }
     }
     const tags = extractMemoryTags(postCotText);
+    const modelRequestedPeerEnd = hasPeerEndTag(postCotText);
     const cleanedText = cleanAiOutput(postCotText, resolved.card.personaName, effectiveRegexRules);
     const hasSavableUserMemory =
       aiCfg.memoryEnabled &&
+      !input.isPeerBotAuthor &&
       !selfie.hasPromptInjectionTag &&
       tags.some((t) => t.scopeHint === 'user');
     return {
       cotStripped,
       tags,
       cleanedText,
+      modelRequestedPeerEnd,
       isNonEmpty: cleanedText.length > 0 || hasSavableUserMemory,
     };
   });
@@ -851,7 +886,9 @@ export async function generateAiReplyOp(
     }
     const latencyMs = Math.max(0, Date.now() - startedAt);
 
-    const { cotStripped, tags, cleanedText } = extractCleanedCompletion(response.content);
+    const { cotStripped, tags, cleanedText, modelRequestedPeerEnd } = extractCleanedCompletion(
+      response.content,
+    );
     const combinedReasoning = mergeAssistantReasoning(
       response.reasoningContent,
       cotStripped.extractedCot,
@@ -908,7 +945,7 @@ export async function generateAiReplyOp(
     });
 
     let storedMemoryCount = 0;
-    if (aiCfg.memoryEnabled && !selfie.hasPromptInjectionTag) {
+    if (aiCfg.memoryEnabled && !input.isPeerBotAuthor && !selfie.hasPromptInjectionTag) {
       for (const tag of tags) {
         // Auto-extracted memory tags are strictly confined to user scope;
         // reject natural-language attempts to inject guild/channel memories.
@@ -949,7 +986,39 @@ export async function generateAiReplyOp(
       turnCtx.mentionParticipants,
       2,
     );
-    const finalReplyText = resolvedMentions.text;
+    const peerEnded = Boolean(
+      input.peerTurnMeta?.isFinalTurn || (input.isPeerBotAuthor && modelRequestedPeerEnd),
+    );
+    let finalReplyText = resolvedMentions.text;
+    let allowedMentionUserIds = resolvedMentions.allowedMentionUserIds;
+    if (peerEnded) {
+      const peerIdsToDowngrade = [
+        ...(input.trustedPeerBotIds ?? []),
+        ...(input.peerChatParticipants ?? []).map((p) => p.id),
+        ...(input.isPeerBotAuthor ? [input.userId] : []),
+      ];
+      const peerNameById = new Map<string, string>();
+      for (const p of turnCtx.mentionParticipants) {
+        const primary = p.names.find((n) => n.trim().length > 0)?.trim();
+        if (primary && !peerNameById.has(p.id)) {
+          peerNameById.set(p.id, primary);
+        }
+      }
+      if (input.isPeerBotAuthor && input.userId && !peerNameById.has(input.userId)) {
+        const fallbackName = turnCtx.effectiveUserName.trim() || input.userName.trim();
+        if (fallbackName) {
+          peerNameById.set(input.userId, fallbackName);
+        }
+      }
+      const downgraded = downgradeOutgoingPeerMentions({
+        text: finalReplyText,
+        allowedMentionUserIds,
+        peerBotIds: peerIdsToDowngrade,
+        peerNameById,
+      });
+      finalReplyText = downgraded.text;
+      allowedMentionUserIds = downgraded.allowedMentionUserIds;
+    }
     const chunks = splitDiscordMessage(finalReplyText);
 
     const usageCalc = computeReplyUsage({
@@ -1010,9 +1079,10 @@ export async function generateAiReplyOp(
       replyText: finalReplyText,
       spokenReplySourceText: baseReplyText,
       chunks,
-      allowedMentionUserIds: resolvedMentions.allowedMentionUserIds,
+      allowedMentionUserIds,
       storedMemoryCount,
       ...(compiledSelfiePrompt ? { selfiePrompt: compiledSelfiePrompt } : {}),
+      ...(peerEnded ? { peerEnded: true } : {}),
       model: response.model,
       ...(fallbackUsed ? { fallbackUsed: true } : {}),
       attempts: response.attempts,

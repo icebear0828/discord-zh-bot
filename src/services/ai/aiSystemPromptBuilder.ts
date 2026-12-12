@@ -1,5 +1,6 @@
 import {
   resolveEffectiveArmorMode,
+  resolveEffectivePeerChatConfig,
   resolveEffectivePluginSettings,
   type GuildConfig,
 } from '../../config/defaults.js';
@@ -35,7 +36,9 @@ import { evaluateSmartArmorRisk } from './plugins/smartRiskDetector.js';
 import { containsPromptInjectionMemoryTag, formatAiMinuteTimestamp } from './aiSafetyAndTokens.js';
 import { createOtherBotTurnFilter, stripBotMention } from './aiTextAndMentions.js';
 import type {
+  AiPeerTurnMeta,
   AiServiceRuntimeDeps,
+  MentionParticipant,
   PreviewCompiledPromptInput,
   PreviewCompiledPromptOutput,
   RawContextMessage,
@@ -52,6 +55,7 @@ interface BuildTurnPromptBundleInput {
   guildId: string;
   channelId: string;
   userId: string;
+  botId?: string;
   rawUserText: string;
   effectiveUserName: string;
   speakerDesc: string;
@@ -61,6 +65,10 @@ interface BuildTurnPromptBundleInput {
   scanCorpusLower: string;
   messageTimestamp?: number;
   sanitizerMode?: InputSanitizerMode;
+  isPeerBotAuthor?: boolean;
+  peerTurnMeta?: AiPeerTurnMeta;
+  peerChatEnabledInChannel?: boolean;
+  peerChatParticipants?: ReadonlyArray<MentionParticipant>;
   selfieContextSource?: {
     currentMessageId: string;
     botId: string;
@@ -303,10 +311,20 @@ export function buildTurnPromptBundle(
         })
       : [];
 
-  const isAutoSelfieChannel = Boolean(
-    selfieSkillEnabled && aiCfg.selfie.autoChannelIds?.includes(input.channelId),
-  );
-  const effectiveAllowNsfw = Boolean(aiCfg.selfie.allowNsfw && isAutoSelfieChannel);
+  const effectiveBotId = input.botId ?? input.selfieContextSource?.botId;
+  const isPeerBotAuthor = Boolean(input.isPeerBotAuthor);
+  const effectivePeerCfg = isPeerBotAuthor
+    ? resolveEffectivePeerChatConfig(aiCfg, deps.peerChatEnvDefaults, effectiveBotId)
+    : null;
+  const allowPeerSelfie = effectivePeerCfg ? effectivePeerCfg.allowPeerSelfie : true;
+  const selfieAllowedForTurn = selfieSkillEnabled && (!isPeerBotAuthor || allowPeerSelfie);
+
+  const isAutoSelfieChannel = isPeerBotAuthor
+    ? false
+    : Boolean(selfieSkillEnabled && aiCfg.selfie.autoChannelIds?.includes(input.channelId));
+  const effectiveAllowNsfw = isPeerBotAuthor
+    ? false
+    : Boolean(aiCfg.selfie.allowNsfw && isAutoSelfieChannel);
   const turnNsfwIntentText = prevSameUserTurn.trim()
     ? `${prevSameUserTurn.trim()}\n${input.rawUserText}`
     : input.rawUserText;
@@ -314,7 +332,7 @@ export function buildTurnPromptBundle(
     selfieSkillEnabled && !isAutoSelfieChannel && hasExplicitUserNsfwIntent(turnNsfwIntentText),
   );
   const photoRequested =
-    selfieSkillEnabled &&
+    selfieAllowedForTurn &&
     !hasPromptInjectionTag &&
     !blockedNsfwSelfieInNormalChannel &&
     hasExplicitSelfieRequest(input.rawUserText, prevSameUserTurn, recentSelfieTurns);
@@ -340,12 +358,25 @@ export function buildTurnPromptBundle(
       })
     : null;
 
+  const hasPeerChatContext = Boolean(
+    input.peerChatEnabledInChannel || input.isPeerBotAuthor || input.peerTurnMeta,
+  );
   const compiled = compileBreaklimitMessages({
     preset: resolved.preset,
     card: resolved.card,
     antiClichePromptEnabled: aiCfg.antiClichePromptEnabled !== false,
     memoryEnabled: aiCfg.memoryEnabled,
     selfieSkillPrompt,
+    ...(hasPeerChatContext
+      ? {
+          peerChatContext: {
+            peerChatEnabledInChannel: input.peerChatEnabledInChannel,
+            peerChatParticipants: input.peerChatParticipants,
+            isPeerBotAuthor: input.isPeerBotAuthor,
+            peerTurnMeta: input.peerTurnMeta,
+          },
+        }
+      : {}),
     guildMemories,
     channelMemories,
     userMemories,
@@ -383,7 +414,7 @@ export function buildTurnPromptBundle(
     compiled,
     sampling,
     selfie: {
-      enabled: selfieSkillEnabled,
+      enabled: selfieAllowedForTurn,
       hasPromptInjectionTag,
       isAutoSelfieChannel,
       effectiveAllowNsfw,

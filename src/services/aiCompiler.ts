@@ -1,4 +1,5 @@
 import type { AiMemoryRecord } from '../db/repositories/aiMemoryRepo.js';
+import type { AiPeerTurnMeta, MentionParticipant } from './ai/aiTypes.js';
 import type {
   CharacterCardPack,
   LorebookEntry,
@@ -173,12 +174,59 @@ export function stripCotBlocks(
   };
 }
 
+export interface CompilePeerChatContext {
+  peerChatEnabledInChannel?: boolean;
+  peerChatParticipants?: ReadonlyArray<MentionParticipant>;
+  isPeerBotAuthor?: boolean;
+  peerTurnMeta?: AiPeerTurnMeta;
+}
+
+function buildRuntimePeerChatRulesBlock(ctx?: CompilePeerChatContext): string | null {
+  if (!ctx) return null;
+  const lines: string[] = [];
+
+  if (ctx.peerChatEnabledInChannel && (ctx.peerChatParticipants?.length ?? 0) > 0) {
+    const peerNames = [
+      ...new Set(
+        (ctx.peerChatParticipants ?? [])
+          .map((p) => p.names.find((n) => n.trim().length > 0)?.trim() ?? '')
+          .filter(Boolean),
+      ),
+    ];
+    const peerListText =
+      peerNames.length > 0 ? `（当前可见同伴：${peerNames.map((n) => `@${n}`).join('、')}）` : '';
+    lines.push(
+      `- 本频道已开启同伴互动${peerListText}：当群友提到同伴、起哄让你们联动，或你需要自然喊对方接话时，可直接写 \`@同伴昵称\`（系统会自动转为真实提及）；平时与群友单独闲聊无关话题时，不要无故随意 @ 同伴。`,
+    );
+  }
+
+  if (ctx.isPeerBotAuthor) {
+    lines.push(
+      '- 当前正在与频道内的同伴角色直接对话，请保持人设自然接话互动。如果觉得话题已聊得差不多、自然告一段落且不需要对方再接话，请在回复最末尾附带隐藏标记 `[PEER_END]`（对群友不可见，系统会自动剥离并结束本轮互聊）。',
+    );
+  }
+
+  if (ctx.peerTurnMeta?.topicHint?.trim()) {
+    lines.push(`- 本次同伴小剧场话题参考：${ctx.peerTurnMeta.topicHint.trim()}`);
+  }
+
+  if (ctx.peerTurnMeta?.isFinalTurn) {
+    lines.push(
+      `- 【本轮收尾要求】这是你们本次连续互聊的最后一轮（第 ${ctx.peerTurnMeta.turnIndex}/${ctx.peerTurnMeta.maxTurns} 轮），请自然收尾作结，不要再向对方抛出新问题、追问或催对方继续接话。`,
+    );
+  }
+
+  if (lines.length === 0) return null;
+  return ['## 同伴互聊规则', ...lines].join('\n');
+}
+
 interface CompilePromptParams {
   preset: PresetPack;
   card: CharacterCardPack;
   antiClichePromptEnabled: boolean;
   memoryEnabled: boolean;
   selfieSkillPrompt?: string | null;
+  peerChatContext?: CompilePeerChatContext;
   guildMemories: AiMemoryRecord[];
   channelMemories: AiMemoryRecord[];
   userMemories: AiMemoryRecord[];
@@ -303,7 +351,7 @@ function renderSlotSection(
           ].join('\n'),
         );
       }
-      if (params.memoryEnabled) {
+      if (params.memoryEnabled && !params.peerChatContext?.isPeerBotAuthor) {
         subSections.push(
           [
             '## 记忆规则',
@@ -346,6 +394,8 @@ export function compileBreaklimitMessages(params: CompilePromptParams): Compiled
   let pendingSystemChunks: string[] = [];
   let seenChatHistorySlot = false;
   let injectedSelfieSkill = false;
+  let injectedPeerRules = false;
+  const peerRulesBlock = buildRuntimePeerChatRulesBlock(params.peerChatContext);
 
   const flushPendingSystem = (target: LlmChatMessage[]): void => {
     if (pendingSystemChunks.length === 0) return;
@@ -365,10 +415,22 @@ export function compileBreaklimitMessages(params: CompilePromptParams): Compiled
     }
   };
 
+  const injectPeerRulesOnce = (): void => {
+    if (injectedPeerRules || !peerRulesBlock) return;
+    injectedPeerRules = true;
+    if (mergeTopSystem) {
+      pendingSystemChunks.push(peerRulesBlock);
+    } else {
+      flushPendingSystem(preChatMessages);
+      preChatMessages.push({ role: 'system', content: peerRulesBlock });
+    }
+  };
+
   for (const block of preset.prompts) {
     if (!block.enabled) continue;
 
     if (block.slot === 'chat_history') {
+      injectPeerRulesOnce();
       injectSelfieSkillOnce();
       flushPendingSystem(preChatMessages);
       seenChatHistorySlot = true;
@@ -387,11 +449,16 @@ export function compileBreaklimitMessages(params: CompilePromptParams): Compiled
       continue;
     }
 
-    const sectionText = block.slot
+    let sectionText = block.slot
       ? renderSlotSection(block, params, macroCtx, nonDepthLore)
       : block.content?.trim()
         ? renderPromptMacros(block.content.trim(), macroCtx)
         : null;
+
+    if (block.slot === 'group_rules' && sectionText && peerRulesBlock && !injectedPeerRules) {
+      sectionText = `${sectionText}\n\n${peerRulesBlock}`;
+      injectedPeerRules = true;
+    }
 
     if (!sectionText) continue;
 
@@ -408,6 +475,7 @@ export function compileBreaklimitMessages(params: CompilePromptParams): Compiled
     }
   }
 
+  injectPeerRulesOnce();
   injectSelfieSkillOnce();
   flushPendingSystem(preChatMessages);
 
