@@ -24,6 +24,8 @@ import { buildAiPeerParamsModal } from '../../src/interactions/aiMenu/aiModals.j
 import { routeInteraction } from '../../src/interactions/router.js';
 import {
   AiPeerChatCoordinator,
+  isPeerStartNoticeContent,
+  parsePeerStartNoticeMaxTurns,
   PEER_STOP_NOTICE_TEXT,
 } from '../../src/services/ai/aiPeerChatCoordinator.js';
 import type {
@@ -530,29 +532,33 @@ describe('/ai peer slash commands and admin_ai:peer UI', () => {
     };
 
     const capturedInputs: GenerateAiReplyInput[] = [];
+    const capturedBotIds: Array<string | undefined> = [];
     const genSpy = vi
       .spyOn(ctx.services.ai, 'generateReply')
-      .mockImplementation(async (input: GenerateAiReplyInput): Promise<GenerateAiReplyResult> => {
-        capturedInputs.push(input);
-        return {
-          ok: true,
-          replyText: '哎呀今天聊点轻松的吧！', // Intentionally omits <@PEER_BOT_B> to verify auto-prepend!
-          spokenReplySourceText: '哎呀今天聊点轻松的吧！',
-          chunks: ['哎呀今天聊点轻松的吧！'],
-          allowedMentionUserIds: [],
-          storedMemoryCount: 0,
-          model: 'demo-llm',
-          attempts: 1,
-          usage: {
-            promptTokens: 10,
-            completionTokens: 10,
-            totalTokens: 20,
-            estimated: false,
-            costUsd: 0,
-            latencyMs: 50,
-          },
-        };
-      });
+      .mockImplementation(
+        async (input: GenerateAiReplyInput, botId?: string): Promise<GenerateAiReplyResult> => {
+          capturedInputs.push(input);
+          capturedBotIds.push(botId);
+          return {
+            ok: true,
+            replyText: '哎呀今天聊点轻松的吧！', // Intentionally omits <@PEER_BOT_B> to verify auto-prepend!
+            spokenReplySourceText: '哎呀今天聊点轻松的吧！',
+            chunks: ['哎呀今天聊点轻松的吧！'],
+            allowedMentionUserIds: [],
+            storedMemoryCount: 0,
+            model: 'demo-llm',
+            attempts: 1,
+            usage: {
+              promptTokens: 10,
+              completionTokens: 10,
+              totalTokens: 20,
+              estimated: false,
+              costUsd: 0,
+              latencyMs: 50,
+            },
+          };
+        },
+      );
 
     // Request turns=12 while maxConsecutiveTurns=4 -> clamped to Math.min(12, Math.max(4*2, 10)) = 10
     const startCmd = makePeerCmdInteraction({
@@ -568,6 +574,8 @@ describe('/ai peer slash commands and admin_ai:peer UI', () => {
 
     expect(startCmd.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
     expect(genSpy).toHaveBeenCalledTimes(1);
+    expect(capturedBotIds[0]).toBe(SELF_BOT_ID);
+    expect(capturedInputs[0]?.isPeerTopicOpener).toBe(true);
     expect(capturedInputs[0]?.peerChatEnabledInChannel).toBe(true);
     expect(capturedInputs[0]?.trustedPeerBotIds).toEqual([PEER_BOT_A, PEER_BOT_B]);
     expect(capturedInputs[0]?.peerTurnMeta).toEqual({
@@ -578,9 +586,14 @@ describe('/ai peer slash commands and admin_ai:peer UI', () => {
     });
     expect(capturedInputs[0]?.peerChatParticipants?.some((p) => p.id === PEER_BOT_B)).toBe(true);
 
-    // Outgoing channel message MUST contain <@PEER_BOT_B> and include PEER_BOT_B in allowedMentions.users
-    expect(channelWithPerms.send).toHaveBeenCalledTimes(1);
-    const sentPayload = channelWithPerms.send.mock.calls[0]?.[0];
+    // Outgoing channel messages: Call 0 is public 🎬 start banner (allowedMentions: parse=[]),
+    // Call 1 is opener containing <@PEER_BOT_B> and PEER_BOT_B in allowedMentions.users
+    expect(channelWithPerms.send).toHaveBeenCalledTimes(2);
+    const bannerPayload = channelWithPerms.send.mock.calls[0]?.[0];
+    expect(isPeerStartNoticeContent(bannerPayload?.content ?? '')).toBe(true);
+    expect(parsePeerStartNoticeMaxTurns(bannerPayload?.content ?? '')).toBe(10);
+    expect(bannerPayload?.allowedMentions).toEqual({ parse: [] });
+    const sentPayload = channelWithPerms.send.mock.calls[1]?.[0];
     expect(sentPayload?.content).toContain(`<@${PEER_BOT_B}>`);
     expect(sentPayload?.allowedMentions?.users).toContain(PEER_BOT_B);
 
@@ -625,7 +638,7 @@ describe('/ai peer slash commands and admin_ai:peer UI', () => {
       cachedGuildMembers: cachedMembers,
     });
     await aiCommand.execute(failCmd.interaction, ctx);
-    expect(channelWithPerms.send).toHaveBeenCalledTimes(1); // unchanged
+    expect(channelWithPerms.send).toHaveBeenCalledTimes(2); // unchanged — neither banner nor opener sent on failure!
     expect(getEmbedDesc(failCmd.editReply.mock.calls[0]?.[0])).toContain('上游连接超时');
     expect(coordinator.getEffectiveMaxTurns(CHANNEL_ID, 4)).toBe(4); // override cleared!
 
@@ -680,8 +693,14 @@ describe('/ai peer slash commands and admin_ai:peer UI', () => {
       channel: noCacheChannel,
     });
     await aiCommand.execute(fallbackCmd.interaction, ctx);
-    expect(noCacheChannel.send).toHaveBeenCalledTimes(1);
-    const sentFallbackText = noCacheChannel.send.mock.calls[0]?.[0]?.content ?? '';
+    expect(noCacheChannel.send).toHaveBeenCalledTimes(2);
+    expect(isPeerStartNoticeContent(noCacheChannel.send.mock.calls[0]?.[0]?.content ?? '')).toBe(
+      true,
+    );
+    expect(parsePeerStartNoticeMaxTurns(noCacheChannel.send.mock.calls[0]?.[0]?.content ?? '')).toBe(
+      4,
+    );
+    const sentFallbackText = noCacheChannel.send.mock.calls[1]?.[0]?.content ?? '';
     expect(sentFallbackText.match(new RegExp(`<@${PEER_BOT_A}>`, 'g'))).toHaveLength(1);
     expect(coordinator.getEffectiveMaxTurns(OTHER_CHANNEL_ID, 4)).toBe(4);
   });

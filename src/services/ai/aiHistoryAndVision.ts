@@ -43,7 +43,7 @@ export {
 } from './aiVisionLoader.js';
 
 const SELFIE_FALLBACK_FOOTNOTE_RE = /(?:\r?\n)?\*（📷 [^\r\n]*）\*\s*$/u;
-const BOT_SYSTEM_NOTICE_PREFIX_RE = /^(?:⚠️?|🛑|🔇|💤|ℹ️?|👋|🎵|⏭️?|⏸️?|▶️?|⏹️?|🎙️?)/u;
+const BOT_SYSTEM_NOTICE_PREFIX_RE = /^(?:⚠️?|🛑|🎬|🔇|💤|ℹ️?|👋|🎵|⏭️?|⏸️?|▶️?|⏹️?|🎙️?)/u;
 const REAL_EPOCH_MS_FLOOR = 1_000_000_000_000;
 const ACTIVE_PROFILE_WINDOW_MAX_AGE_MS = 60 * 60_000;
 const STALE_CHANNEL_WINDOW_MAX_AGE_MS = 6 * 60 * 60_000;

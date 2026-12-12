@@ -110,6 +110,10 @@ function main(): void {
     () => imageService.isConfigured(),
     env.timezone,
     chatArchiveWriter,
+    undefined,
+    undefined,
+    undefined,
+    env.peerChat,
   );
   const peerChatCoordinator = new AiPeerChatCoordinator({
     ...(env.peerChat ? { envDefaults: env.peerChat } : {}),

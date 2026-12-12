@@ -7,6 +7,8 @@ import {
   type Message,
 } from 'discord.js';
 import {
+  AI_PEER_CHAT_MAX_TURNS,
+  AI_PEER_CHAT_MIN_TURNS,
   isPeerChatAllowedInChannel,
   resolveEffectivePeerChatConfig,
   type GuildConfig,
@@ -21,7 +23,10 @@ import {
   computePeerTurnMeta,
   countConsecutivePeerTurns,
   DUAL_MENTION_POST_WAKE_DELAY_MS,
+  findLatestPeerStartNoticeMaxTurns,
+  isPeerStartNoticeContent,
   isPeerStopNoticeContent,
+  parsePeerStartNoticeMaxTurns,
   rankDualMentionBots,
   type PeerTurnAbortHandle,
 } from '../services/ai/aiPeerChatCoordinator.js';
@@ -511,7 +516,10 @@ async function executeAiTask(task: QueuedAiTask): Promise<void> {
       try {
         const fetchLimit = Math.min(
           50,
-          Math.max(cfg.ai.contextWindowMessages + 10, isPeerBotAuthor ? effectiveMaxTurns + 5 : 0),
+          Math.max(
+            cfg.ai.contextWindowMessages + 10,
+            isPeerBotAuthor ? Math.max(effectiveMaxTurns + 5, AI_PEER_CHAT_MAX_TURNS + 5) : 0,
+          ),
         );
         const fetchOptions = task.fetchLatestChannelWindow
           ? { limit: fetchLimit }
@@ -551,10 +559,27 @@ async function executeAiTask(task: QueuedAiTask): Promise<void> {
         trustedPeerBotIds: effectivePeerCfg.peerBotIds,
         resetAt,
       });
-      const computed = computePeerTurnMeta(consecutiveTurns, effectiveMaxTurns);
-      if (computed.limitReached || consecutiveTurns >= effectiveMaxTurns) {
+      const localOverrideMaxTurns = coordinator.getChannelStatusSnapshot(
+        message.channelId,
+      ).overrideMaxTurns;
+      const bannerMaxTurns =
+        localOverrideMaxTurns === null
+          ? findLatestPeerStartNoticeMaxTurns({
+              currentMessage: currentRawMsg,
+              replyChain,
+              channelWindow: peerTurnCountWindow,
+              resetAt,
+              trustedBotIds: [botId, ...effectivePeerCfg.peerBotIds],
+            })
+          : null;
+      const resolvedMaxTurns =
+        bannerMaxTurns !== null
+          ? Math.max(AI_PEER_CHAT_MIN_TURNS, Math.min(AI_PEER_CHAT_MAX_TURNS, bannerMaxTurns))
+          : effectiveMaxTurns;
+      const computed = computePeerTurnMeta(consecutiveTurns, resolvedMaxTurns);
+      if (computed.limitReached || consecutiveTurns >= resolvedMaxTurns) {
         console.info(
-          `[ai:peer_skip] reason=turn_limit turns=${consecutiveTurns}/${effectiveMaxTurns} peer=${userHandle}(${message.author.id}) guild=${guildId} channel=${message.channelId}`,
+          `[ai:peer_skip] reason=turn_limit turns=${consecutiveTurns}/${resolvedMaxTurns} peer=${userHandle}(${message.author.id}) guild=${guildId} channel=${message.channelId}`,
         );
         return;
       }
@@ -773,8 +798,8 @@ async function executeAiTask(task: QueuedAiTask): Promise<void> {
   }
 }
 
-async function drainChannelAiQueue(channelId: string): Promise<void> {
-  const state = channelAiQueues.get(channelId);
+async function drainChannelAiQueue(queueKey: string): Promise<void> {
+  const state = channelAiQueues.get(queueKey);
   if (!state || state.running) return;
   state.running = true;
 
@@ -802,11 +827,11 @@ async function drainChannelAiQueue(channelId: string): Promise<void> {
     }
   } finally {
     state.running = false;
-    const current = channelAiQueues.get(channelId);
+    const current = channelAiQueues.get(queueKey);
     if (current === state && state.pending.length === 0) {
-      channelAiQueues.delete(channelId);
+      channelAiQueues.delete(queueKey);
     } else if (current === state && state.pending.length > 0) {
-      void drainChannelAiQueue(channelId);
+      void drainChannelAiQueue(queueKey);
     }
   }
 }
@@ -946,7 +971,7 @@ async function handleAiMessage(
 
   // Per-user cooldown (human only; peer turns are paced by waitPeerReplyDelay + channel FIFO queue)
   const nowMs = Date.now();
-  const cooldownKey = `${message.guild.id}:${message.author.id}`;
+  const cooldownKey = `${botId}:${message.guild.id}:${message.author.id}`;
   if (!isPeerBotAuthor) {
     pruneCooldownMap(nowMs);
     const lastTriggeredAt = userAiCooldowns.get(cooldownKey) ?? 0;
@@ -960,7 +985,8 @@ async function handleAiMessage(
     }
   }
 
-  const existingQueue = channelAiQueues.get(message.channelId);
+  const queueKey = `${botId}:${message.channelId}`;
+  const existingQueue = channelAiQueues.get(queueKey);
   if (existingQueue && existingQueue.running && existingQueue.pending.length >= AI_CHANNEL_MAX_PENDING) {
     console.info(
       `[ai:skip] reason=queue_full pending=${existingQueue.pending.length} user=${message.author.username}(${message.author.id}) guild=${message.guild.id} channel=${message.channelId}`,
@@ -1019,10 +1045,10 @@ async function handleAiMessage(
     }
   }
 
-  let state = channelAiQueues.get(message.channelId);
+  let state = channelAiQueues.get(queueKey);
   if (!state) {
     state = { running: false, pending: [] };
-    channelAiQueues.set(message.channelId, state);
+    channelAiQueues.set(queueKey, state);
   }
   if (state.running && state.pending.length >= AI_CHANNEL_MAX_PENDING) {
     console.info(
@@ -1060,7 +1086,7 @@ async function handleAiMessage(
       `[ai:queue] pos=${state.pending.length} user=${message.author.username}(${message.author.id}) guild=${message.guild.id} channel=${message.channelId}`,
     );
   } else {
-    void drainChannelAiQueue(message.channelId);
+    void drainChannelAiQueue(queueKey);
   }
 
   await donePromise;
@@ -1094,6 +1120,17 @@ export async function handleMessageCreate(
       const stopped = coordinator.triggerChannelStop(message.channelId);
       console.info(
         `[ai:peer_stop] peer=${message.author.username}(${message.author.id}) guild=${message.guild.id} channel=${message.channelId} cancelledDelays=${stopped.cancelledDelays} cancelledDualMentions=${stopped.cancelledDualMentions} abortedTurns=${stopped.abortedTurns}`,
+      );
+      return;
+    }
+
+    if (isPeerStartNoticeContent(message.content)) {
+      const parsedTurns = parsePeerStartNoticeMaxTurns(message.content);
+      if (parsedTurns !== null) {
+        coordinator.applyRemoteStartNotice(message.channelId, parsedTurns);
+      }
+      console.info(
+        `[ai:peer_start_sync] peer=${message.author.username}(${message.author.id}) guild=${message.guild.id} channel=${message.channelId} maxTurns=${parsedTurns ?? 'none'}`,
       );
       return;
     }

@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { AiArmorMode, AiChannelOverride } from '../config/defaults.js';
+import type { AiPeerChatEnvConfig } from '../config/env.js';
 import type {
   AiMemoryRecord,
   AiMemoryRepo,
@@ -160,6 +161,7 @@ export class AiService {
     ocPresetStoreOverride?: AiOcPresetStore,
     stScriptStoreOverride?: AiStScriptStore,
     stScriptHostOverride?: AiStScriptHost,
+    private readonly peerChatEnvDefaults?: AiPeerChatEnvConfig,
   ) {
     if (ocPresetStoreOverride) {
       this.ocPresetStore = ocPresetStoreOverride;
@@ -191,6 +193,7 @@ export class AiService {
       stScriptHost: this.stScriptHost,
       ...(this.chatArchive ? { chatArchive: this.chatArchive } : {}),
       ...(this.isImageGenAvailable ? { isImageGenAvailable: this.isImageGenAvailable } : {}),
+      ...(this.peerChatEnvDefaults ? { peerChatEnvDefaults: this.peerChatEnvDefaults } : {}),
       timezone: this.timezone,
       debugTraces: this.debugTraces,
     };
@@ -198,6 +201,10 @@ export class AiService {
 
   async dispose(): Promise<void> {
     await this.stScriptHost.dispose();
+  }
+
+  getPeerChatEnvDefaults(): AiPeerChatEnvConfig | undefined {
+    return this.deps.peerChatEnvDefaults;
   }
 
   listOcProfiles(): AiOcProfile[] {

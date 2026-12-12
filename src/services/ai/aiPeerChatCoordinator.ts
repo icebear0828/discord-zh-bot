@@ -8,6 +8,7 @@ export const PEER_END_TAG = '[PEER_END]';
 export const PEER_END_TAG_RE = /\[PEER_END\]/gi;
 export const PEER_STOP_NOTICE_PREFIX = '🛑';
 export const PEER_STOP_NOTICE_TEXT = '🛑 已暂停本频道的双 Bot 互聊。';
+export const PEER_START_NOTICE_PREFIX = '🎬';
 export const PEER_TURN_IDLE_GAP_MS = 10 * 60_000;
 export const DUAL_MENTION_POST_WAKE_DELAY_MS = 1_200;
 
@@ -19,6 +20,31 @@ export function isPeerStopNoticeContent(rawText: string): boolean {
   const trimmed = rawText.trim();
   if (!trimmed) return false;
   return trimmed.startsWith(PEER_STOP_NOTICE_PREFIX);
+}
+
+export function buildPeerStartNoticeText(topic: string, maxTurns: number): string {
+  const cleanTopic = topic.replace(/\s+/g, ' ').trim().slice(0, 120) || '自由闲聊';
+  const safeTurns = Math.max(
+    AI_PEER_CHAT_MIN_TURNS,
+    Math.min(AI_PEER_CHAT_MAX_TURNS, Number.isFinite(maxTurns) ? Math.round(maxTurns) : 6),
+  );
+  return `${PEER_START_NOTICE_PREFIX} 双 Bot 小剧场开始｜话题：${cleanTopic}（最多 ${safeTurns} 轮）`;
+}
+
+export function isPeerStartNoticeContent(rawText: string): boolean {
+  const trimmed = rawText.trim();
+  if (!trimmed) return false;
+  return trimmed.startsWith(PEER_START_NOTICE_PREFIX);
+}
+
+export function parsePeerStartNoticeMaxTurns(rawText: string): number | null {
+  const trimmed = rawText.trim();
+  if (!isPeerStartNoticeContent(trimmed)) return null;
+  const match = trimmed.match(/[（(]最多\s*(\d+)\s*轮[）)]\s*$/u);
+  if (!match?.[1]) return null;
+  const parsed = Number.parseInt(match[1], 10);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) return null;
+  return Math.max(AI_PEER_CHAT_MIN_TURNS, Math.min(AI_PEER_CHAT_MAX_TURNS, parsed));
 }
 
 export function hasPeerEndTag(rawText: string): boolean {
@@ -150,6 +176,9 @@ export function countConsecutivePeerTurns(params: CountConsecutivePeerTurnsParam
     if (!isPeerParticipant) {
       continue;
     }
+    if (isPeerStartNoticeContent(msg.content)) {
+      break;
+    }
     if (msg.hasEmbeds) {
       continue;
     }
@@ -165,6 +194,105 @@ export function countConsecutivePeerTurns(params: CountConsecutivePeerTurnsParam
   }
 
   return count;
+}
+
+export interface FindLatestPeerStartNoticeMaxTurnsParams {
+  channelWindow?: ReadonlyArray<RawContextMessage>;
+  replyChain?: ReadonlyArray<RawContextMessage>;
+  currentMessage?: RawContextMessage | null;
+  resetAt?: number;
+  trustedBotIds: ReadonlyArray<string>;
+  referenceTimestamp?: number;
+  maxIdleGapMs?: number;
+}
+
+/**
+ * Walks backwards within the current uninterrupted peer session (stopping at any human message,
+ * `🛑` stop notice, `resetAt`, or idle gap > `maxIdleGapMs`) and returns the parsed `maxTurns`
+ * from the most recent trusted `🎬` start banner, or `null` if none applies.
+ */
+export function findLatestPeerStartNoticeMaxTurns(
+  params: FindLatestPeerStartNoticeMaxTurnsParams,
+): number | null {
+  const {
+    channelWindow = [],
+    replyChain = [],
+    currentMessage = null,
+    resetAt = 0,
+    trustedBotIds,
+    referenceTimestamp,
+    maxIdleGapMs = PEER_TURN_IDLE_GAP_MS,
+  } = params;
+
+  const safeGapMs =
+    Number.isFinite(maxIdleGapMs) && maxIdleGapMs >= 0 ? maxIdleGapMs : PEER_TURN_IDLE_GAP_MS;
+  const byId = new Map<string, RawContextMessage>();
+  for (const msg of channelWindow) {
+    byId.set(msg.id, msg);
+  }
+  for (const msg of replyChain) {
+    byId.set(msg.id, msg);
+  }
+  if (currentMessage) {
+    byId.set(currentMessage.id, currentMessage);
+  }
+
+  if (byId.size === 0) return null;
+
+  const sorted = [...byId.values()].sort(compareContextMessagesAsc);
+  let endIndex = sorted.length - 1;
+  if (currentMessage) {
+    if (resetAt > 0 && currentMessage.createdTimestamp <= resetAt) {
+      return null;
+    }
+    const foundIndex = sorted.findIndex((m) => m.id === currentMessage.id);
+    if (foundIndex < 0) return null;
+    endIndex = foundIndex;
+  }
+
+  const newest = sorted[endIndex];
+  if (!newest) return null;
+
+  const trustedSet = new Set<string>(trustedBotIds.map((id) => id.trim()).filter(Boolean));
+  let prevTimestamp = referenceTimestamp ?? newest.createdTimestamp;
+
+  for (let i = endIndex; i >= 0; i -= 1) {
+    const msg = sorted[i];
+    if (!msg) continue;
+
+    if (resetAt > 0 && msg.createdTimestamp <= resetAt) {
+      break;
+    }
+    if (prevTimestamp - msg.createdTimestamp > safeGapMs) {
+      break;
+    }
+    if (!msg.isBot) {
+      break;
+    }
+    if (isPeerStopNoticeContent(msg.content)) {
+      break;
+    }
+
+    if (!trustedSet.has(msg.authorId)) {
+      continue;
+    }
+    if (isPeerStartNoticeContent(msg.content)) {
+      return parsePeerStartNoticeMaxTurns(msg.content);
+    }
+    if (msg.hasEmbeds) {
+      continue;
+    }
+    if (isIgnoredPeerSystemNotice(msg.content)) {
+      continue;
+    }
+    if (!msg.content.trim() && !msg.hasImages) {
+      continue;
+    }
+
+    prevTimestamp = msg.createdTimestamp;
+  }
+
+  return null;
 }
 
 export function computePeerTurnMeta(
@@ -613,6 +741,15 @@ export class AiPeerChatCoordinator {
     const state = this.channels.get(channelId);
     if (!state) return;
     state.overrideMaxTurns = null;
+  }
+
+  applyRemoteStartNotice(channelId: string, maxTurns: number): void {
+    if (!Number.isFinite(maxTurns)) return;
+    const state = this.getOrCreateChannelState(channelId);
+    state.overrideMaxTurns = Math.max(
+      AI_PEER_CHAT_MIN_TURNS,
+      Math.min(AI_PEER_CHAT_MAX_TURNS, Math.round(maxTurns)),
+    );
   }
 
   getEffectiveMaxTurns(channelId: string, defaultMaxTurns: number): number {

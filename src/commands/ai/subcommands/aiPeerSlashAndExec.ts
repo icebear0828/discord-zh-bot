@@ -14,6 +14,7 @@ import type { AppContext } from '../../../core/context.js';
 import { fetchSendableChannel } from '../../../interactions/menuHelpers.js';
 import {
   AiPeerChatCoordinator,
+  buildPeerStartNoticeText,
   PEER_STOP_NOTICE_TEXT,
 } from '../../../services/ai/aiPeerChatCoordinator.js';
 import type {
@@ -435,26 +436,30 @@ export async function executeAiPeerGroup(
 
     let res: GenerateAiReplyResult;
     try {
-      res = await ctx.services.ai.generateReply({
-        guildId,
-        channelId: interaction.channelId,
-        userId: interaction.user.id,
-        userName: starterName,
-        userHandle: interaction.user.username,
-        messageId: interaction.id,
-        messageTimestamp: Date.now(),
-        userContent: openerPrompt,
-        mentionedUsers: [{ id: targetPeer.id, name: targetPeer.primaryName }],
-        peerChatEnabledInChannel: true,
-        trustedPeerBotIds: [...effectivePeerCfg.peerBotIds],
-        peerChatParticipants,
-        peerTurnMeta: {
-          turnIndex: 1,
-          maxTurns: targetTurns,
-          isFinalTurn: false,
-          topicHint: topic,
+      res = await ctx.services.ai.generateReply(
+        {
+          guildId,
+          channelId: interaction.channelId,
+          userId: interaction.user.id,
+          userName: starterName,
+          userHandle: interaction.user.username,
+          messageId: interaction.id,
+          messageTimestamp: Date.now(),
+          userContent: openerPrompt,
+          mentionedUsers: [{ id: targetPeer.id, name: targetPeer.primaryName }],
+          peerChatEnabledInChannel: true,
+          trustedPeerBotIds: [...effectivePeerCfg.peerBotIds],
+          peerChatParticipants,
+          isPeerTopicOpener: true,
+          peerTurnMeta: {
+            turnIndex: 1,
+            maxTurns: targetTurns,
+            isFinalTurn: false,
+            topicHint: topic,
+          },
         },
-      });
+        selfBotId,
+      );
     } catch (err) {
       coordinator.clearChannelTurnOverride(interaction.channelId);
       const detail = err instanceof Error ? err.message : String(err);
@@ -475,8 +480,13 @@ export async function executeAiPeerGroup(
     const rawChunks = res.chunks.length > 0 ? res.chunks : [res.replyText];
     const firstChunk = ensurePeerMentionInFirstChunk(rawChunks[0] ?? '', targetPeer.id);
     const allowedUsers = [...new Set([...res.allowedMentionUserIds, targetPeer.id])];
+    const startBannerText = buildPeerStartNoticeText(topic, targetTurns);
 
     try {
+      await sendableChannel.send({
+        content: startBannerText,
+        allowedMentions: { parse: [] },
+      });
       await sendableChannel.send({
         content: firstChunk,
         allowedMentions: { parse: [], users: allowedUsers },

@@ -166,10 +166,13 @@ describe('Phase 2 AI Peer Chat Pipeline', () => {
   });
 
   describe('aiHistoryAndVision: stop notices, trusted peer context, profiles, sanitization & Vision', () => {
-    it('filters 🛑 peer stop notices from sanitizeBotContextContent and mergeConversationHistory', () => {
+    it('filters 🛑 peer stop notices and 🎬 peer start banners from sanitizeBotContextContent and mergeConversationHistory', () => {
       const stopNotice = '🛑 已暂停本频道的双 Bot 互聊。';
+      const startBanner = '🎬 双 Bot 小剧场开始｜话题：宵夜吃啥（最多 4 轮）';
       expect(isBotSystemNoticeContent(stopNotice)).toBe(true);
       expect(sanitizeBotContextContent(stopNotice)).toBeNull();
+      expect(isBotSystemNoticeContent(startBanner)).toBe(true);
+      expect(sanitizeBotContextContent(startBanner)).toBeNull();
 
       const merged = mergeConversationHistory({
         botId: SELF_BOT_ID,
@@ -179,6 +182,14 @@ describe('Phase 2 AI Peer Chat Pipeline', () => {
         trustedPeerBotIds: [PEER_BOT_ID],
         replyChain: [],
         channelWindow: [
+          {
+            id: 'm0',
+            authorId: PEER_BOT_ID,
+            authorName: '星落',
+            isBot: true,
+            content: startBanner,
+            createdTimestamp: 500,
+          },
           {
             id: 'm1',
             authorId: PEER_BOT_ID,
@@ -202,6 +213,7 @@ describe('Phase 2 AI Peer Chat Pipeline', () => {
       expect(merged[0]?.role).toBe('user');
       expect(String(merged[0]?.content)).toContain('今天月亮好圆呀');
       expect(String(merged[0]?.content)).not.toContain('🛑');
+      expect(String(merged[0]?.content)).not.toContain('🎬');
     });
 
     it('renders only self bot as assistant and trusted peer bots as sanitized user lines with profile labels', () => {
@@ -1035,6 +1047,134 @@ describe('Phase 2 AI Peer Chat Pipeline', () => {
           expect(res.replyText).toBe('好的，晚安呀');
           expect(res.peerEnded).toBeUndefined();
         }
+      } finally {
+        h.cleanup();
+      }
+    });
+
+    it('wires peerChatEnvDefaults into AiService constructor deps without breaking existing callers', () => {
+      const h = createMockAiHarness(['好的']);
+      try {
+        const envDefaults = {
+          enabled: true,
+          peerBotIds: [PEER_BOT_ID],
+          maxConsecutiveTurns: 8,
+        };
+        const llmClient = new LlmClient({
+          baseUrl: 'https://example.invalid/v1',
+          apiKey: 'k',
+          model: 'test-model',
+          fallbackModel: '',
+          timeoutMs: 5000,
+          maxRetries: 0,
+          rateLimitMaxRetries: 0,
+        });
+        const wired = new AiService(
+          h.guildConfigRepo,
+          h.aiMemoryRepo,
+          llmClient,
+          fetch,
+          h.packStore,
+          () => true,
+          'Asia/Shanghai',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          envDefaults,
+        );
+        expect(wired.getPeerChatEnvDefaults()).toEqual(envDefaults);
+        expect(h.aiService.getPeerChatEnvDefaults()).toBeUndefined();
+      } finally {
+        h.cleanup();
+      }
+    });
+
+    it('suppresses selfie, [MEMORY:] writes, and peerEnded on isPeerTopicOpener turns even in #wa while still reading memories/profiles', async () => {
+      const h = createMockAiHarness([
+        '@星落 咱们聊聊今天的穿搭吧！[MEMORY:preference: 爱穿学院风] [PEER_END]',
+      ]);
+      try {
+        h.guildConfigRepo.updateAi(TEST_GUILD_ID, {
+          memoryEnabled: true,
+          userProfiles: [
+            { userId: HUMAN_USER_ID, alias: '小红', relation: 'friend', note: '爱看双人小剧场' },
+          ],
+          selfie: {
+            ...createDefaultGuildConfig(TEST_GUILD_ID).ai.selfie,
+            enabled: true,
+            allowNsfw: true,
+            autoChannelIds: [AUTO_SELFIE_CHANNEL_ID],
+          },
+          peerChat: {
+            ...createDefaultGuildConfig(TEST_GUILD_ID).ai.peerChat,
+            enabled: true,
+            peerBotIds: [PEER_BOT_ID],
+            allowPeerSelfie: true,
+            configured: true,
+          },
+        });
+        h.aiMemoryRepo.addMemory({
+          guildId: TEST_GUILD_ID,
+          scopeType: 'user',
+          scopeId: HUMAN_USER_ID,
+          category: 'preference',
+          content: '喜欢聊美食话题',
+          createdBy: 'admin',
+          maxPerScope: 20,
+        });
+
+        const res = await h.aiService.generateReply(
+          {
+            guildId: TEST_GUILD_ID,
+            channelId: AUTO_SELFIE_CHANNEL_ID,
+            userId: HUMAN_USER_ID,
+            userName: '小红',
+            messageId: 'int_opener_1',
+            userContent: '群友「小红」想看你和 @星落 聊聊这个话题：「给我拍张今天的穿搭自拍」。',
+            mentionedUsers: [{ id: PEER_BOT_ID, name: '星落' }],
+            peerChatEnabledInChannel: true,
+            trustedPeerBotIds: [PEER_BOT_ID],
+            peerChatParticipants: [{ id: PEER_BOT_ID, names: ['星落'] }],
+            isPeerTopicOpener: true,
+            peerTurnMeta: {
+              turnIndex: 1,
+              maxTurns: 4,
+              isFinalTurn: false,
+              topicHint: '给我拍张今天的穿搭自拍',
+            },
+          },
+          SELF_BOT_ID,
+        );
+
+        expect(res.ok).toBe(true);
+        // Must make ONLY 1 LLM call (NO extra resolveTurnSelfiePromptOp planner call!)
+        expect(h.capturedBodies).toHaveLength(1);
+        if (res.ok) {
+          expect(res.selfiePrompt).toBeUndefined();
+          expect(res.storedMemoryCount).toBe(0);
+          expect(res.peerEnded).toBeUndefined();
+          expect(res.replyText).not.toContain('[PEER_END]');
+          expect(res.replyText).not.toContain('[MEMORY:');
+          // Turn 1 opener must NEVER downgrade <@PEER_BOT_ID>
+          expect(res.replyText).toContain(`<@${PEER_BOT_ID}>`);
+          expect(res.allowedMentionUserIds).toContain(PEER_BOT_ID);
+        }
+
+        // Existing memory & profile were read, while write instruction & selfie shutter prompt were omitted
+        const sentSys = (h.capturedBodies[0]?.messages ?? [])
+          .filter((m) => m.role === 'system')
+          .map((m) => (typeof m.content === 'string' ? m.content : ''))
+          .join('\n');
+        expect(sentSys).toContain('喜欢聊美食话题');
+        expect(sentSys).toContain('爱看双人小剧场');
+        expect(sentSys).not.toContain('[MEMORY:preference:');
+        expect(sentSys).not.toContain('相机快门已就绪');
+
+        // No new memory written to SQLite
+        expect(
+          h.aiMemoryRepo.listMemoriesChronological(TEST_GUILD_ID, 'user', HUMAN_USER_ID, 20),
+        ).toHaveLength(1);
       } finally {
         h.cleanup();
       }

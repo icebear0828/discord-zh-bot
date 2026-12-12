@@ -6,6 +6,7 @@ import {
 } from '../../src/events/messageCreate.js';
 import {
   AiPeerChatCoordinator,
+  buildPeerStartNoticeText,
   DUAL_MENTION_POST_WAKE_DELAY_MS,
   PEER_STOP_NOTICE_TEXT,
   rankDualMentionBots,
@@ -1085,6 +1086,89 @@ describe('handleMessageCreate peer bot chat & dual-mention relay', () => {
             String(c[0]).includes('reason=dual_mention_cancelled'),
         ),
       ).toBe(true);
+    } finally {
+      ctx.db.close();
+    }
+  });
+
+  it('syncs remote 🎬 start banner maxTurns via console.info without triggering AI, and falls back to channelWindow banner if missed', async () => {
+    const ctx = createTestCtx({ llmClient: createConfiguredLlmClient() });
+    try {
+      const coordinator = new AiPeerChatCoordinator();
+      ctx.services.peerChatCoordinator = coordinator;
+      enablePeerChat(ctx, { maxConsecutiveTurns: 2, minReplyDelayMs: 0, maxReplyDelayMs: 0 });
+
+      const capturedInputs: GenerateAiReplyInput[] = [];
+      vi.spyOn(ctx.services.ai, 'generateReply').mockImplementation(async (input) => {
+        capturedInputs.push(input);
+        return makeOkReplyResult();
+      });
+      const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+      // 1. Live 🎬 banner from trusted peer syncs overrideMaxTurns=4 without setting starter/cooldown or triggering AI
+      const startBannerText = buildPeerStartNoticeText('宵夜吃火锅还是烧烤', 4);
+      const bannerMsg = buildMockMessage({
+        id: '700000000000000801',
+        authorId: PEER_BOT_ID,
+        authorBot: true,
+        content: startBannerText,
+      });
+      await handleMessageCreate(fakeClient, bannerMsg.message, ctx);
+      expect(capturedInputs).toHaveLength(0);
+      expect(coordinator.getEffectiveMaxTurns(CHANNEL_ID, 2)).toBe(4);
+      expect(coordinator.getChannelStarterUserId(CHANNEL_ID)).toBeNull();
+      expect(coordinator.checkStartCooldown(CHANNEL_ID, 60).allowed).toBe(true);
+      expect(infoSpy.mock.calls.some((c) => String(c[0]).includes('[ai:peer_start_sync]'))).toBe(
+        true,
+      );
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      // 2. Missed 🎬 event fallback: clear local override, put 2 prior turns + 🎬(4) in fetchedChannelMessages
+      coordinator.clearChannelTurnOverride(CHANNEL_ID);
+      expect(coordinator.getEffectiveMaxTurns(CHANNEL_ID, 2)).toBe(2);
+
+      const now = Date.now();
+      const prior1 = buildMockMessage({
+        id: '700000000000000810',
+        authorId: PEER_BOT_ID,
+        authorBot: true,
+        content: '上场第一句',
+        createdTimestamp: now - 120_000,
+      }).message;
+      const prior2 = buildMockMessage({
+        id: '700000000000000811',
+        authorId: SELF_BOT_ID,
+        authorBot: true,
+        content: '上场第二句',
+        createdTimestamp: now - 115_000,
+      }).message;
+      const missedBanner = buildMockMessage({
+        id: '700000000000000812',
+        authorId: PEER_BOT_ID,
+        authorBot: true,
+        content: startBannerText,
+        createdTimestamp: now - 2_000,
+      }).message;
+      const openerMsg = buildMockMessage({
+        id: '700000000000000813',
+        authorId: PEER_BOT_ID,
+        authorBot: true,
+        content: `<@${SELF_BOT_ID}> 新开场！今晚火锅还是烧烤？`,
+        createdTimestamp: now - 1_000,
+        mentionedUserIds: [{ id: SELF_BOT_ID, bot: true }],
+        fetchedChannelMessages: [prior1, prior2, missedBanner],
+      });
+      await handleMessageCreate(fakeClient, openerMsg.message, ctx);
+
+      expect(capturedInputs).toHaveLength(1);
+      expect(capturedInputs[0]?.peerTurnMeta).toEqual({
+        turnIndex: 2,
+        maxTurns: 4,
+        isFinalTurn: false,
+      });
+      expect(openerMsg.replyFn).toHaveBeenCalledTimes(1);
+      expect(warnSpy).not.toHaveBeenCalled();
     } finally {
       ctx.db.close();
     }

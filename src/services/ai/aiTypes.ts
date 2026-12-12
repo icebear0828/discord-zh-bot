@@ -104,6 +104,7 @@ export interface GenerateAiReplyInput {
   abortSignal?: AbortSignal;
   voiceMode?: AiReplyVoiceModeOptions;
   isPeerBotAuthor?: boolean;
+  isPeerTopicOpener?: boolean;
   peerTurnMeta?: AiPeerTurnMeta;
   trustedPeerBotIds?: string[];
   peerChatParticipants?: MentionParticipant[];

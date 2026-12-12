@@ -1,6 +1,7 @@
 import { PermissionFlagsBits } from 'discord.js';
 import { vi } from 'vitest';
 import { IMAGE_MODEL_V5_FULL } from '../../src/config/defaults.js';
+import type { AiPeerChatEnvConfig } from '../../src/config/env.js';
 import type { AppContext } from '../../src/core/context.js';
 import { createDatabase } from '../../src/db/database.js';
 import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
@@ -55,6 +56,7 @@ export interface TestContextOptions {
   readonly imageSleepFn?: (ms: number) => Promise<void>;
   readonly aiFetchFn?: typeof fetch;
   readonly aiPackStore?: AiPackStore;
+  readonly peerChatEnvDefaults?: AiPeerChatEnvConfig;
   readonly worldBossBridge?: RpgWorldBossBridge;
 }
 
@@ -164,11 +166,17 @@ export function createTestHarness(options?: TestContextOptions): TestHarness {
     options?.aiPackStore,
     imageService ? () => imageService.isConfigured() : undefined,
     timezone,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    options?.peerChatEnvDefaults,
   );
 
   const ctx: AppContext = {
     db,
     timezone,
+    ...(options?.peerChatEnvDefaults ? { peerChatEnvDefaults: options.peerChatEnvDefaults } : {}),
     repos: {
       guildConfig,
       profile,

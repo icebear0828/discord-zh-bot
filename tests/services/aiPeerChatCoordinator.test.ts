@@ -12,12 +12,17 @@ import { createDatabase } from '../../src/db/database.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import {
   AiPeerChatCoordinator,
+  buildPeerStartNoticeText,
   computePeerTurnMeta,
   countConsecutivePeerTurns,
   DUAL_MENTION_POST_WAKE_DELAY_MS,
+  findLatestPeerStartNoticeMaxTurns,
   hasPeerEndTag,
+  isPeerStartNoticeContent,
   isPeerStopNoticeContent,
+  parsePeerStartNoticeMaxTurns,
   PEER_END_TAG,
+  PEER_START_NOTICE_PREFIX,
   PEER_STOP_NOTICE_PREFIX,
   PEER_STOP_NOTICE_TEXT,
   PEER_TURN_IDLE_GAP_MS,
@@ -347,6 +352,20 @@ describe('Peer chat pure helpers: tags, stop notice, turn counting, and determin
       text: '普通回复',
       peerEnded: false,
     });
+
+    expect(PEER_START_NOTICE_PREFIX).toBe('🎬');
+    const banner = buildPeerStartNoticeText('宵夜吃烧烤还是火锅', 4);
+    expect(banner.startsWith('🎬')).toBe(true);
+    expect(isPeerStartNoticeContent(banner)).toBe(true);
+    expect(isPeerStartNoticeContent('普通文本 🎬')).toBe(false);
+    expect(isPeerStartNoticeContent('')).toBe(false);
+    expect(parsePeerStartNoticeMaxTurns(banner)).toBe(4);
+    // Topic containing fake turn text must NOT fool trailing anchor parser
+    const spoofedTopicBanner = buildPeerStartNoticeText('假装（最多 99 轮）话题', 6);
+    expect(parsePeerStartNoticeMaxTurns(spoofedTopicBanner)).toBe(6);
+    expect(parsePeerStartNoticeMaxTurns('🎬 话题（最多 50 轮）')).toBe(20);
+    expect(parsePeerStartNoticeMaxTurns('🎬 无轮数信息')).toBeNull();
+    expect(parsePeerStartNoticeMaxTurns('普通消息（最多 4 轮）')).toBeNull();
   });
 
   it('counts consecutive trusted peer turns accurately across window, replyChain, and currentMessage', () => {
@@ -493,6 +512,183 @@ describe('Peer chat pure helpers: tags, stop notice, turn counting, and determin
         trustedPeerBotIds: [BOT_A],
       }),
     ).toBe(4);
+
+    // 6. 🎬 start notice from trusted participant acts as hard session reset boundary,
+    //    while 🎬 from an untrusted third-party bot is ignored
+    const startBanner = makeMsg({
+      id: '25',
+      authorId: BOT_A,
+      isBot: true,
+      content: buildPeerStartNoticeText('新一轮小剧场', 4),
+      createdTimestamp: base + 55_000,
+    });
+    const newOpener = makeMsg({
+      id: '26',
+      authorId: BOT_A,
+      isBot: true,
+      content: '新开场白！',
+      createdTimestamp: base + 56_000,
+    });
+    expect(
+      countConsecutivePeerTurns({
+        channelWindow: [oldTurn, resetTurn, newerTurn, startBanner],
+        currentMessage: newOpener,
+        selfBotId: BOT_B,
+        trustedPeerBotIds: [BOT_A],
+      }),
+    ).toBe(1);
+
+    const untrustedBanner = makeMsg({
+      id: '27',
+      authorId: OTHER_BOT,
+      isBot: true,
+      content: '🎬 第三方电影播报（最多 12 轮）',
+      createdTimestamp: base + 55_500,
+    });
+    expect(
+      countConsecutivePeerTurns({
+        channelWindow: [oldTurn, resetTurn, untrustedBanner],
+        currentMessage: newerTurn,
+        selfBotId: BOT_B,
+        trustedPeerBotIds: [BOT_A],
+      }),
+    ).toBe(3);
+  });
+
+  it('finds latest 🎬 start notice maxTurns within active session and stops at human, 🛑, resetAt, or >10min gap', () => {
+    const base = 1_700_000_000_000;
+    const banner4 = makeMsg({
+      id: '100',
+      authorId: BOT_A,
+      isBot: true,
+      content: buildPeerStartNoticeText('话题A', 4),
+      createdTimestamp: base,
+    });
+    const turn1 = makeMsg({
+      id: '101',
+      authorId: BOT_A,
+      isBot: true,
+      content: '第一句',
+      createdTimestamp: base + 2_000,
+    });
+    const turn2 = makeMsg({
+      id: '102',
+      authorId: BOT_B,
+      isBot: true,
+      content: '第二句',
+      createdTimestamp: base + 5_000,
+    });
+
+    // Active session finds 4
+    expect(
+      findLatestPeerStartNoticeMaxTurns({
+        channelWindow: [banner4, turn1],
+        replyChain: [],
+        currentMessage: turn2,
+        resetAt: 0,
+        trustedBotIds: [BOT_A, BOT_B],
+      }),
+    ).toBe(4);
+
+    // Without currentMessage still finds latest banner
+    expect(
+      findLatestPeerStartNoticeMaxTurns({
+        channelWindow: [banner4, turn1, turn2],
+        replyChain: [],
+        resetAt: 0,
+        trustedBotIds: [BOT_A, BOT_B],
+      }),
+    ).toBe(4);
+
+    // Stops at human message
+    const humanInterrupt = makeMsg({
+      id: '103',
+      authorId: HUMAN_1,
+      isBot: false,
+      content: '插句话',
+      createdTimestamp: base + 6_000,
+    });
+    const afterHuman = makeMsg({
+      id: '104',
+      authorId: BOT_A,
+      isBot: true,
+      content: '回应群友',
+      createdTimestamp: base + 8_000,
+    });
+    expect(
+      findLatestPeerStartNoticeMaxTurns({
+        channelWindow: [banner4, turn1, humanInterrupt],
+        replyChain: [],
+        currentMessage: afterHuman,
+        resetAt: 0,
+        trustedBotIds: [BOT_A, BOT_B],
+      }),
+    ).toBeNull();
+
+    // Stops at resetAt
+    expect(
+      findLatestPeerStartNoticeMaxTurns({
+        channelWindow: [banner4, turn1],
+        replyChain: [],
+        currentMessage: turn2,
+        resetAt: base + 1_000,
+        trustedBotIds: [BOT_A, BOT_B],
+      }),
+    ).toBeNull();
+
+    // Stops at 🛑 stop notice
+    const stopNotice = makeMsg({
+      id: '105',
+      authorId: BOT_A,
+      isBot: true,
+      content: PEER_STOP_NOTICE_TEXT,
+      createdTimestamp: base + 3_000,
+    });
+    expect(
+      findLatestPeerStartNoticeMaxTurns({
+        channelWindow: [banner4, turn1, stopNotice],
+        replyChain: [],
+        currentMessage: turn2,
+        resetAt: 0,
+        trustedBotIds: [BOT_A, BOT_B],
+      }),
+    ).toBeNull();
+
+    // Stops at >10min silent gap
+    const afterGap = makeMsg({
+      id: '106',
+      authorId: BOT_A,
+      isBot: true,
+      content: '很久以后',
+      createdTimestamp: base + 12 * 60_000,
+    });
+    expect(
+      findLatestPeerStartNoticeMaxTurns({
+        channelWindow: [banner4, turn1],
+        replyChain: [],
+        currentMessage: afterGap,
+        resetAt: 0,
+        trustedBotIds: [BOT_A, BOT_B],
+      }),
+    ).toBeNull();
+
+    // Ignores untrusted third-party 🎬 banner
+    const untrustedBanner = makeMsg({
+      id: '107',
+      authorId: OTHER_BOT,
+      isBot: true,
+      content: buildPeerStartNoticeText('野鸡剧场', 12),
+      createdTimestamp: base + 1_000,
+    });
+    expect(
+      findLatestPeerStartNoticeMaxTurns({
+        channelWindow: [untrustedBanner, turn1],
+        replyChain: [],
+        currentMessage: turn2,
+        resetAt: 0,
+        trustedBotIds: [BOT_A, BOT_B],
+      }),
+    ).toBeNull();
   });
 
   it('ranks dual-mention bots deterministically, symmetrically, and with balanced distribution', () => {
@@ -721,6 +917,16 @@ describe('AiPeerChatCoordinator state machine', () => {
       retryAfterSec: 0,
       retryAfterMs: 0,
     });
+
+    // applyRemoteStartNotice updates overrideMaxTurns (clamped 1..20) without setting starter or cooldown
+    coord.applyRemoteStartNotice(CHAN_2, 8);
+    expect(coord.getEffectiveMaxTurns(CHAN_2, 6)).toBe(8);
+    expect(coord.getChannelStarterUserId(CHAN_2)).toBeNull();
+    expect(coord.checkStartCooldown(CHAN_2, 60).allowed).toBe(true);
+    coord.applyRemoteStartNotice(CHAN_2, 99);
+    expect(coord.getEffectiveMaxTurns(CHAN_2, 6)).toBe(20);
+    coord.applyRemoteStartNotice(CHAN_2, 0);
+    expect(coord.getEffectiveMaxTurns(CHAN_2, 6)).toBe(1);
 
     // reset() cancels active waiters and wipes all channel state
     const pendingDelay = coord.waitPeerReplyDelay(CHAN_2, 5_000, 5_000);

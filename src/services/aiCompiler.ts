@@ -178,6 +178,7 @@ export interface CompilePeerChatContext {
   peerChatEnabledInChannel?: boolean;
   peerChatParticipants?: ReadonlyArray<MentionParticipant>;
   isPeerBotAuthor?: boolean;
+  isPeerTopicOpener?: boolean;
   peerTurnMeta?: AiPeerTurnMeta;
 }
 
@@ -351,7 +352,11 @@ function renderSlotSection(
           ].join('\n'),
         );
       }
-      if (params.memoryEnabled && !params.peerChatContext?.isPeerBotAuthor) {
+      if (
+        params.memoryEnabled &&
+        !params.peerChatContext?.isPeerBotAuthor &&
+        !params.peerChatContext?.isPeerTopicOpener
+      ) {
         subSections.push(
           [
             '## 记忆规则',

@@ -377,6 +377,7 @@ export async function generateAiReplyOp(
     messageTimestamp: input.messageTimestamp,
     ...(engageArmorOnFirstAttempt ? { sanitizerMode: losslessSanitizerMode } : {}),
     isPeerBotAuthor: input.isPeerBotAuthor,
+    isPeerTopicOpener: input.isPeerTopicOpener,
     peerTurnMeta: input.peerTurnMeta,
     peerChatEnabledInChannel: input.peerChatEnabledInChannel,
     peerChatParticipants: input.peerChatParticipants,
@@ -430,6 +431,7 @@ export async function generateAiReplyOp(
       messageTimestamp: input.messageTimestamp,
       sanitizerMode: mode,
       isPeerBotAuthor: input.isPeerBotAuthor,
+      isPeerTopicOpener: input.isPeerTopicOpener,
       peerTurnMeta: input.peerTurnMeta,
       peerChatEnabledInChannel: input.peerChatEnabledInChannel,
       peerChatParticipants: input.peerChatParticipants,
@@ -473,6 +475,7 @@ export async function generateAiReplyOp(
     const hasSavableUserMemory =
       aiCfg.memoryEnabled &&
       !input.isPeerBotAuthor &&
+      !input.isPeerTopicOpener &&
       !selfie.hasPromptInjectionTag &&
       tags.some((t) => t.scopeHint === 'user');
     return {
@@ -945,7 +948,12 @@ export async function generateAiReplyOp(
     });
 
     let storedMemoryCount = 0;
-    if (aiCfg.memoryEnabled && !input.isPeerBotAuthor && !selfie.hasPromptInjectionTag) {
+    if (
+      aiCfg.memoryEnabled &&
+      !input.isPeerBotAuthor &&
+      !input.isPeerTopicOpener &&
+      !selfie.hasPromptInjectionTag
+    ) {
       for (const tag of tags) {
         // Auto-extracted memory tags are strictly confined to user scope;
         // reject natural-language attempts to inject guild/channel memories.
@@ -987,7 +995,8 @@ export async function generateAiReplyOp(
       2,
     );
     const peerEnded = Boolean(
-      input.peerTurnMeta?.isFinalTurn || (input.isPeerBotAuthor && modelRequestedPeerEnd),
+      !input.isPeerTopicOpener &&
+        (input.peerTurnMeta?.isFinalTurn || (input.isPeerBotAuthor && modelRequestedPeerEnd)),
     );
     let finalReplyText = resolvedMentions.text;
     let allowedMentionUserIds = resolvedMentions.allowedMentionUserIds;
