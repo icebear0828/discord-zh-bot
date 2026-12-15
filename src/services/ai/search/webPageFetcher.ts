@@ -431,6 +431,11 @@ export function extractReadableTextFromHtml(
 
   let cleaned = html
     .replace(/<!--[\s\S]*?-->/g, ' ')
+    // Strip self-closing noisy tags first so they never match paired or unclosed-EOF regexes.
+    .replace(
+      /<(?:script|style|noscript|svg|nav|footer|template|iframe)\b[^>]*\/\s*>/gi,
+      ' ',
+    )
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
     .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, ' ')
@@ -440,7 +445,10 @@ export function extractReadableTextFromHtml(
     .replace(/<template\b[^>]*>[\s\S]*?<\/template>/gi, ' ')
     .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, ' ')
     // Handle unclosed noisy blocks when response stream was cut mid-tag by byte cap.
-    .replace(/<(?:script|style|svg|noscript|nav|footer)\b[^>]*>[\s\S]*$/i, ' ')
+    .replace(
+      /<(?:script|style|noscript|svg|nav|footer|template|iframe)\b[^>]*>[\s\S]*$/i,
+      ' ',
+    )
     .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, ' ')
     .replace(/<(?:br|hr)\s*\/?>/gi, '\n')
     .replace(/<\/(?:p|div|li|h[1-6]|tr|section|article|blockquote|main|header|dd|dt)>/gi, '\n')

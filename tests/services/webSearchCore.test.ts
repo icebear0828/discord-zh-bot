@@ -522,6 +522,57 @@ describe('SSRF protection & webPageFetcher', () => {
     expect(multi[0]?.text).toContain('https://example.com/1');
     expect(multi[1]?.text).toContain('https://example.com/2');
   });
+
+  it('preserves main body across self-closing noisy tags while stripping paired and truncated unclosed noisy blocks', () => {
+    // Case 1: self-closing <svg /> before <main> without any later </svg>
+    const htmlWithSelfClosingSvg = `
+      <html>
+        <head><title>Self Closing Demo</title></head>
+        <body>
+          <header><svg class="icon" aria-hidden="true" /><iframe src="about:blank" /></header>
+          <main><p>重要正文内容必须完整保留。</p></main>
+        </body>
+      </html>
+    `;
+    const res1 = extractReadableTextFromHtml(htmlWithSelfClosingSvg, 1500);
+    expect(res1.title).toBe('Self Closing Demo');
+    expect(res1.text).toContain('重要正文内容必须完整保留。');
+
+    // Case 2: self-closing <svg /> before <main> AND a later paired <svg>...</svg> in <footer>
+    const htmlWithSelfClosingAndLaterPairedSvg = `
+      <html>
+        <body>
+          <header><svg class="logo" /></header>
+          <main><h1>新闻标题</h1><p>正文核心数据 2026 年增长 18%。</p></main>
+          <footer><svg><text>footer-badge</text></svg></footer>
+        </body>
+      </html>
+    `;
+    const res2 = extractReadableTextFromHtml(htmlWithSelfClosingAndLaterPairedSvg, 1500);
+    expect(res2.text).toContain('新闻标题');
+    expect(res2.text).toContain('正文核心数据 2026 年增长 18%。');
+    expect(res2.text).not.toContain('footer-badge');
+
+    // Case 3: paired tag whose attribute ends with '/' before quote must still strip full block
+    const htmlWithSlashInAttr = `
+      <main>
+        <svg data-href="https://example.com/"><text>hidden-svg</text></svg>
+        <p>可见段落</p>
+      </main>
+    `;
+    const res3 = extractReadableTextFromHtml(htmlWithSlashInAttr, 1500);
+    expect(res3.text).toContain('可见段落');
+    expect(res3.text).not.toContain('hidden-svg');
+
+    // Case 4: unclosed trailing <script> cut mid-stream by 512 KiB byte cap is still stripped
+    const htmlWithTruncatedScript = `
+      <main><p>前半段正文可读。</p></main>
+      <script>const leaked = "should_not_appear_after_truncation
+    `;
+    const res4 = extractReadableTextFromHtml(htmlWithTruncatedScript, 1500);
+    expect(res4.text).toContain('前半段正文可读。');
+    expect(res4.text).not.toContain('should_not_appear_after_truncation');
+  });
 });
 
 describe('SearxngSearchProvider', () => {
