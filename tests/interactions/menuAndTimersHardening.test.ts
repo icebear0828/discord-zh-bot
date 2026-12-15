@@ -21,6 +21,7 @@ import {
 } from '../../src/events/timers/voiceAndGiveawayTimers.js';
 import { runRedPacketTick } from '../../src/events/timers/redPacketAndLoanTimers.js';
 import {
+  SUPER_ADMIN_DENIED_FEEDBACK,
   checkModuleDisabled,
   deferModalForWrite,
   fetchSendableChannel,
@@ -140,10 +141,10 @@ describe('router error mapping, DM guard, and 15m token expiry degradation', () 
     expect(helperActor.isAdmin).toBe(true);
     expect(helperActor.isSuperAdmin).toBe(false);
 
-    // Uncached guild fetches member to restore roles & ManageGuild superAdmin
+    // Uncached guild fetches member to restore roles & Administrator superAdmin
     const fetchMember = vi.fn(async () => ({
       id: 'mgr1',
-      permissions: makePerms([PermissionFlagsBits.ManageGuild]),
+      permissions: makePerms([PermissionFlagsBits.Administrator]),
       roles: { cache: new Map([['r-vip', { id: 'r-vip' }]]) },
     }));
     const uncachedInteraction = {
@@ -158,6 +159,81 @@ describe('router error mapping, DM guard, and 15m token expiry degradation', () 
     expect(mgrActor.isAdmin).toBe(true);
     expect(mgrActor.isSuperAdmin).toBe(true);
     expect(mgrActor.roleIds).toEqual(['r-vip']);
+
+    // ManageGuild-only member (cached, uncached fetch, and uncached fallback) gets neither isAdmin nor isSuperAdmin
+    const cachedMgOnly = {
+      user: makeUser('official1'),
+      inCachedGuild: () => true,
+      member: {
+        id: 'official1',
+        permissions: makePerms([PermissionFlagsBits.ManageGuild]),
+        roles: { cache: new Map([['r-official', { id: 'r-official' }]]) },
+      },
+    } as unknown as MenuSupportedInteraction;
+    expect(isGuildSuperAdmin(cachedMgOnly, ctx, 'g1')).toBe(false);
+    const cachedMgActor = getActor(cachedMgOnly, ctx, 'g1');
+    expect(cachedMgActor.isAdmin).toBe(false);
+    expect(cachedMgActor.isSuperAdmin).toBe(false);
+    const resolvedCachedMgActor = await resolveActor(cachedMgOnly, ctx, 'g1');
+    expect(resolvedCachedMgActor.isAdmin).toBe(false);
+    expect(resolvedCachedMgActor.isSuperAdmin).toBe(false);
+
+    const uncachedMgFetch = {
+      user: makeUser('official2'),
+      inCachedGuild: () => false,
+      memberPermissions: makePerms([PermissionFlagsBits.ManageGuild]),
+      guild: {
+        members: {
+          fetch: vi.fn(async () => ({
+            id: 'official2',
+            permissions: makePerms([PermissionFlagsBits.ManageGuild]),
+            roles: { cache: new Map([['r-official', { id: 'r-official' }]]) },
+          })),
+        },
+      },
+    } as unknown as MenuSupportedInteraction;
+    expect(isGuildSuperAdmin(uncachedMgFetch, ctx, 'g1')).toBe(false);
+    expect(getActor(uncachedMgFetch, ctx, 'g1')).toMatchObject({
+      isAdmin: false,
+      isSuperAdmin: false,
+    });
+    expect(await resolveActor(uncachedMgFetch, ctx, 'g1')).toMatchObject({
+      isAdmin: false,
+      isSuperAdmin: false,
+    });
+
+    const uncachedMgFallback = {
+      user: makeUser('official3'),
+      inCachedGuild: () => false,
+      memberPermissions: makePerms([PermissionFlagsBits.ManageGuild]),
+      guild: null,
+    } as unknown as MenuSupportedInteraction;
+    expect(await resolveActor(uncachedMgFallback, ctx, 'g1')).toMatchObject({
+      isAdmin: false,
+      isSuperAdmin: false,
+    });
+
+    // adminRoleIds grants isAdmin=true, isSuperAdmin=false
+    ctx.repos.guildConfig.updateAdminRoles('g1', ['r-bot-mod']);
+    const roleAdminInteraction = {
+      user: makeUser('rolemod1'),
+      inCachedGuild: () => true,
+      member: {
+        id: 'rolemod1',
+        permissions: makePerms([PermissionFlagsBits.ManageGuild]),
+        roles: { cache: new Map([['r-bot-mod', { id: 'r-bot-mod' }]]) },
+      },
+    } as unknown as MenuSupportedInteraction;
+    expect(getActor(roleAdminInteraction, ctx, 'g1')).toMatchObject({
+      isAdmin: true,
+      isSuperAdmin: false,
+    });
+    expect(await resolveActor(roleAdminInteraction, ctx, 'g1')).toMatchObject({
+      isAdmin: true,
+      isSuperAdmin: false,
+    });
+
+    expect(SUPER_ADMIN_DENIED_FEEDBACK.text).not.toContain('管理服务器');
 
     // getActor supports ChatInputCommandInteraction directly
     const slashInteraction = {

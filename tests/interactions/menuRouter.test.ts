@@ -17,6 +17,10 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import { menuCommand } from '../../src/commands/general/menu.js';
 import { configCommand } from '../../src/commands/general/config.js';
+import {
+  ADMIN_DENIED_FEEDBACK,
+  SUPER_ADMIN_DENIED_FEEDBACK,
+} from '../../src/interactions/menuHelpers.js';
 import { routeInteraction } from '../../src/interactions/router.js';
 import {
   createTestCtx,
@@ -54,10 +58,11 @@ function makeMockMember(
   isAdmin = false,
   failRoleAdd = false,
   initialRoles: string[] = [],
+  manageGuild = false,
 ) {
   return createSharedMockMember(userId, {
     isAdmin,
-    manageGuild: false,
+    manageGuild,
     failRoleOps: failRoleAdd,
     roleIds: initialRoles,
   });
@@ -68,6 +73,8 @@ function createChatCommandMock(opts: {
   userId: string;
   mode?: string | null;
   isAdmin?: boolean;
+  manageGuild?: boolean;
+  roleIds?: string[];
   channel?: MockChannel;
   subcommand?: string;
   subcommandGroup?: string | null;
@@ -77,7 +84,13 @@ function createChatCommandMock(opts: {
   const reply = vi.fn(async (_payload: MockPayload) => undefined);
   const followUp = vi.fn(async (_payload: MockPayload) => undefined);
   const channel = opts.channel ?? makeMockChannel(true);
-  const member = makeMockMember(opts.userId, opts.isAdmin ?? false);
+  const member = makeMockMember(
+    opts.userId,
+    opts.isAdmin ?? false,
+    false,
+    opts.roleIds ?? [],
+    opts.manageGuild ?? false,
+  );
 
   const mock = {
     commandName: opts.commandName,
@@ -129,6 +142,8 @@ function createButtonMock(opts: {
   customId: string;
   userId: string;
   isAdmin?: boolean;
+  manageGuild?: boolean;
+  roleIds?: string[];
   channel?: MockChannel | null;
   fetchedChannel?: MockChannel | null;
   messageCustomIds?: string[];
@@ -165,7 +180,13 @@ function createButtonMock(opts: {
       },
     },
     user: makeMockUser({ id: opts.userId }),
-    member: makeMockMember(opts.userId, opts.isAdmin ?? false),
+    member: makeMockMember(
+      opts.userId,
+      opts.isAdmin ?? false,
+      false,
+      opts.roleIds ?? [],
+      opts.manageGuild ?? false,
+    ),
     replied: false,
     deferred: false,
     message: {
@@ -2961,14 +2982,49 @@ describe('menu router & multiplayer interaction flows', () => {
     expect(ctx.repos.profile.getOrCreate('g1', 'u1').coins).toBe(500);
     expect(ctx.repos.profile.getOrCreate('g1', 'u2').coins).toBe(0);
 
-    // ManageGuild super admin IS allowed to run add-admin-role
-    const mgAddRole = makeConfigCmd({
+    // ManageGuild-only member (not Administrator, not in adminUserIds/adminRoleIds) is DENIED on /config
+    const mgOnlyView = makeConfigCmd({
+      sub: 'view',
+      userId: 'official1',
+      hasManageGuild: true,
+    });
+    await configCommand.execute(mgOnlyView.interaction, ctx);
+    expect(mgOnlyView.reply).toHaveBeenCalledTimes(1);
+    const mgOnlyDesc = mgOnlyView.reply.mock.calls[0]![0].embeds?.[0]?.toJSON().description ?? '';
+    expect(mgOnlyView.reply.mock.calls[0]![0].embeds?.[0]?.toJSON().title).toContain('权限不足');
+    expect(mgOnlyDesc).not.toContain('管理服务器');
+
+    const mgOnlyAddRole = makeConfigCmd({
+      sub: 'add-admin-role',
+      userId: 'official1',
+      hasManageGuild: true,
+      targetRoleId: 'role-blocked',
+    });
+    await configCommand.execute(mgOnlyAddRole.interaction, ctx);
+    expect(ctx.repos.guildConfig.getOrCreate('g1').adminRoleIds).toEqual([]);
+
+    // Delegated adminUserIds member WITH ManageGuild is still denied on SuperAdmin subcommands
+    const mgAllowlistedAddRole = makeConfigCmd({
+      sub: 'add-admin-role',
+      userId: 'botadmin1',
+      hasManageGuild: true,
+      targetRoleId: 'role-blocked-2',
+    });
+    await configCommand.execute(mgAllowlistedAddRole.interaction, ctx);
+    expect(ctx.repos.guildConfig.getOrCreate('g1').adminRoleIds).toEqual([]);
+    const mgSuperDeniedDesc =
+      mgAllowlistedAddRole.reply.mock.calls[0]![0].embeds?.[0]?.toJSON().description ?? '';
+    expect(mgSuperDeniedDesc).toBe(SUPER_ADMIN_DENIED_FEEDBACK.text);
+    expect(mgSuperDeniedDesc).not.toContain('管理服务器');
+
+    // Administrator super admin IS allowed to run add-admin-role
+    const adminAddRole = makeConfigCmd({
       sub: 'add-admin-role',
       userId: 'super1',
-      hasManageGuild: true,
+      isGuildAdmin: true,
       targetRoleId: 'role-ok',
     });
-    await configCommand.execute(mgAddRole.interaction, ctx);
+    await configCommand.execute(adminAddRole.interaction, ctx);
     expect(ctx.repos.guildConfig.getOrCreate('g1').adminRoleIds).toEqual(['role-ok']);
 
     ctx.db.close();
@@ -3001,6 +3057,115 @@ describe('menu router & multiplayer interaction flows', () => {
       expect(sel.update).toHaveBeenCalledTimes(1);
       const desc = sel.update.mock.calls[0]![0].embeds?.[0]?.toJSON().description ?? '';
       expect(desc).toContain('该道具暂不支持在此直接使用。');
+    }
+
+    ctx.db.close();
+  });
+
+  it('hides admin menu and denies menu:nav:admin & menu:nav:admin_ai for ManageGuild-only members while allowing Administrator and DB allowlists', async () => {
+    const ctx = createTestCtx();
+    ctx.repos.guildConfig.updateAdminUsers('g1', ['cfg-admin-user']);
+    ctx.repos.guildConfig.updateAdminRoles('g1', ['cfg-admin-role']);
+
+    const extractButtonIds = (payload: MockPayload): string[] =>
+      (payload.components ?? []).flatMap((row) =>
+        row
+          .toJSON()
+          .components.flatMap((c) => ('custom_id' in c && typeof c.custom_id === 'string' ? [c.custom_id] : [])),
+      );
+
+    // 1. Member with ONLY ManageGuild (no Administrator, not in adminUserIds/adminRoleIds)
+    const mgMenuCmd = createChatCommandMock({
+      commandName: 'menu',
+      userId: 'u-official',
+      isAdmin: false,
+      manageGuild: true,
+      roleIds: ['role-official'],
+    });
+    await menuCommand.execute(mgMenuCmd.interaction, ctx);
+    expect(mgMenuCmd.reply).toHaveBeenCalledTimes(1);
+    expect(extractButtonIds(mgMenuCmd.reply.mock.calls[0]![0])).not.toContain('menu:nav:admin');
+
+    const mgOpenBtn = createButtonMock({
+      customId: 'menu:open',
+      userId: 'u-official',
+      isAdmin: false,
+      manageGuild: true,
+      roleIds: ['role-official'],
+    });
+    await routeInteraction(mgOpenBtn.interaction, ctx);
+    expect(mgOpenBtn.reply).toHaveBeenCalledTimes(1);
+    expect(extractButtonIds(mgOpenBtn.reply.mock.calls[0]![0])).not.toContain('menu:nav:admin');
+
+    for (const customId of ['menu:nav:admin', 'menu:nav:admin_ai']) {
+      const deniedBtn = createButtonMock({
+        customId,
+        userId: 'u-official',
+        isAdmin: false,
+        manageGuild: true,
+        roleIds: ['role-official'],
+      });
+      await routeInteraction(deniedBtn.interaction, ctx);
+      expect(deniedBtn.update, `${customId} must update with denial`).toHaveBeenCalledTimes(1);
+      const payload = deniedBtn.update.mock.calls[0]![0];
+      const embed = payload.embeds?.[0]?.toJSON();
+      expect(embed?.title ?? '').not.toContain('管理后台');
+      expect(embed?.description ?? '').toContain(ADMIN_DENIED_FEEDBACK.text);
+      expect(extractButtonIds(payload)).not.toContain('menu:nav:admin');
+    }
+
+    // 2. Member with Administrator sees and can enter admin overview
+    const adminMenuCmd = createChatCommandMock({
+      commandName: 'menu',
+      userId: 'u-guild-admin',
+      isAdmin: true,
+    });
+    await menuCommand.execute(adminMenuCmd.interaction, ctx);
+    expect(extractButtonIds(adminMenuCmd.reply.mock.calls[0]![0])).toContain('menu:nav:admin');
+
+    const adminNavBtn = createButtonMock({
+      customId: 'menu:nav:admin',
+      userId: 'u-guild-admin',
+      isAdmin: true,
+    });
+    await routeInteraction(adminNavBtn.interaction, ctx);
+    expect(adminNavBtn.update.mock.calls[0]![0].embeds?.[0]?.toJSON().title).toContain('管理后台总览');
+
+    // 3. Members in adminUserIds or adminRoleIds see admin overview, but cannot execute super-admin actions
+    for (const allowlisted of [
+      { userId: 'cfg-admin-user', roleIds: [] as string[] },
+      { userId: 'u-role-admin', roleIds: ['cfg-admin-role'] },
+    ]) {
+      const cmd = createChatCommandMock({
+        commandName: 'menu',
+        userId: allowlisted.userId,
+        isAdmin: false,
+        manageGuild: true,
+        roleIds: allowlisted.roleIds,
+      });
+      await menuCommand.execute(cmd.interaction, ctx);
+      expect(extractButtonIds(cmd.reply.mock.calls[0]![0])).toContain('menu:nav:admin');
+
+      const navBtn = createButtonMock({
+        customId: 'menu:nav:admin',
+        userId: allowlisted.userId,
+        isAdmin: false,
+        manageGuild: true,
+        roleIds: allowlisted.roleIds,
+      });
+      await routeInteraction(navBtn.interaction, ctx);
+      expect(navBtn.update.mock.calls[0]![0].embeds?.[0]?.toJSON().title).toContain('管理后台总览');
+
+      const resetEconBtn = createButtonMock({
+        customId: 'menu:admin:reset_econ',
+        userId: allowlisted.userId,
+        isAdmin: false,
+        manageGuild: true,
+        roleIds: allowlisted.roleIds,
+      });
+      await routeInteraction(resetEconBtn.interaction, ctx);
+      const deniedDesc = resetEconBtn.update.mock.calls[0]![0].embeds?.[0]?.toJSON().description ?? '';
+      expect(deniedDesc).toContain(SUPER_ADMIN_DENIED_FEEDBACK.text);
     }
 
     ctx.db.close();

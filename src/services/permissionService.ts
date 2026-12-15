@@ -3,7 +3,6 @@ import type { GuildConfig, ModuleKey } from '../config/defaults.js';
 
 interface AdminCheckInput {
   isGuildAdmin: boolean;
-  hasManageGuild: boolean;
   memberRoleIds: readonly string[];
   configuredAdminRoleIds: readonly string[];
   userId?: string;
@@ -23,7 +22,7 @@ interface MemberPermissionLike {
 }
 
 export function isBotAdmin(input: AdminCheckInput): boolean {
-  if (input.isGuildAdmin || input.hasManageGuild) {
+  if (input.isGuildAdmin) {
     return true;
   }
   if (input.userId && input.configuredAdminUserIds?.includes(input.userId)) {
@@ -45,7 +44,6 @@ export function isMemberBotAdmin(
   const roleCache = member?.roles?.cache;
   return isBotAdmin({
     isGuildAdmin: Boolean(perms?.has?.(PermissionFlagsBits.Administrator)),
-    hasManageGuild: Boolean(perms?.has?.(PermissionFlagsBits.ManageGuild)),
     memberRoleIds: typeof roleCache?.keys === 'function' ? [...roleCache.keys()] : [],
     configuredAdminRoleIds: cfg.adminRoleIds,
     userId: userId ?? member?.id,

@@ -14,11 +14,7 @@ import type { AppContext } from '../core/context.js';
 import { createErrorEmbed } from '../ui/embeds.js';
 
 export function checkMemberIsSuperAdmin(member: GuildMember): boolean {
-  const perms = member.permissions;
-  return (
-    perms.has(PermissionFlagsBits.Administrator) ||
-    perms.has(PermissionFlagsBits.ManageGuild)
-  );
+  return member.permissions.has(PermissionFlagsBits.Administrator);
 }
 
 export function checkMemberIsBotAdmin(member: GuildMember, cfg: GuildConfig): boolean {
@@ -84,7 +80,7 @@ export async function requireBotAdmin(
       embeds: [
         createErrorEmbed(
           '🔒 权限不足',
-          '需要服务器管理员、`管理服务器` 权限，或已配置的 Bot 管理员用户/身份组才能执行此操作。',
+          '需要服务器「管理员」权限，或已配置的 Bot 管理员用户/身份组才能执行此操作。',
         ),
       ],
       flags: MessageFlags.Ephemeral,

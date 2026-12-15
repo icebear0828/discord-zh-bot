@@ -49,17 +49,14 @@ export const ADMIN_DENIED_FEEDBACK: MenuFeedback = {
 
 export const SUPER_ADMIN_DENIED_FEEDBACK: MenuFeedback = {
   type: 'error',
-  text: '🔒 权限不足：该高危操作仅限拥有服务器「管理员」或「管理服务器」权限的超级管理员执行。',
+  text: '🔒 权限不足：该高危操作仅限拥有服务器「管理员」权限的超级管理员执行。',
 };
 
 function hasSuperAdminPerms(
   perms: { has(permission: bigint): boolean } | null | undefined,
 ): boolean {
   if (!perms) return false;
-  return (
-    perms.has(PermissionFlagsBits.Administrator) ||
-    perms.has(PermissionFlagsBits.ManageGuild)
-  );
+  return perms.has(PermissionFlagsBits.Administrator);
 }
 
 export function isGuildSuperAdmin(
