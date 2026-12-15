@@ -62,6 +62,7 @@ interface BuildTurnPromptBundleInput {
   activeProfiles: ReadonlyArray<AiUserProfile>;
   combinedHistory: LlmChatMessage[];
   finalUserMessageContent: string | LlmContentPart[];
+  webSearchContextBlock?: string | null;
   scanCorpusLower: string;
   messageTimestamp?: number;
   sanitizerMode?: InputSanitizerMode;
@@ -265,6 +266,62 @@ function loadNormalizedScopeMemories(params: {
   };
 }
 
+export function appendTailTextToUserContent(
+  content: string | LlmContentPart[],
+  tailText?: string | null,
+): string | LlmContentPart[] {
+  const trimmed = tailText?.trim();
+  if (!trimmed) {
+    return content;
+  }
+  if (typeof content === 'string') {
+    return `${content}\n\n${trimmed}`;
+  }
+  let lastTextIdx = -1;
+  for (let i = content.length - 1; i >= 0; i -= 1) {
+    if (content[i]?.type === 'text') {
+      lastTextIdx = i;
+      break;
+    }
+  }
+  if (lastTextIdx >= 0) {
+    return content.map((part, idx) =>
+      idx === lastTextIdx && part.type === 'text'
+        ? { type: 'text' as const, text: `${part.text}\n\n${trimmed}` }
+        : part,
+    );
+  }
+  return [...content, { type: 'text' as const, text: trimmed }];
+}
+
+export function hasTurnExplicitSelfieRequest(params: {
+  userId: string;
+  rawUserText: string;
+  selfieContextSource?: BuildTurnPromptBundleInput['selfieContextSource'];
+}): boolean {
+  const src = params.selfieContextSource;
+  const prevSameUserTurn = src
+    ? resolvePreviousSameUserTurnText({
+        userId: params.userId,
+        currentMessageId: src.currentMessageId,
+        botId: src.botId,
+        resetAt: src.resetAt,
+        replyChain: src.replyChain,
+        channelWindow: src.channelWindow,
+      })
+    : '';
+  const recentSelfieTurns = src
+    ? extractRecentSelfieContextTurns({
+        currentMessageId: src.currentMessageId,
+        botId: src.botId,
+        resetAt: src.resetAt,
+        replyChain: src.replyChain,
+        channelWindow: src.channelWindow,
+      })
+    : [];
+  return hasExplicitSelfieRequest(params.rawUserText, prevSameUserTurn, recentSelfieTurns);
+}
+
 export function buildTurnPromptBundle(
   deps: AiServiceRuntimeDeps,
   input: BuildTurnPromptBundleInput,
@@ -398,7 +455,10 @@ export function buildTurnPromptBundle(
     speakerDesc: input.speakerDesc,
     activeProfiles: input.activeProfiles,
     combinedHistory: input.combinedHistory,
-    finalUserMessageContent: input.finalUserMessageContent,
+    finalUserMessageContent: appendTailTextToUserContent(
+      input.finalUserMessageContent,
+      input.webSearchContextBlock,
+    ),
     scanCorpusLower: input.scanCorpusLower,
   });
 

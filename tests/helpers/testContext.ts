@@ -1,7 +1,7 @@
 import { PermissionFlagsBits } from 'discord.js';
 import { vi } from 'vitest';
 import { IMAGE_MODEL_V5_FULL } from '../../src/config/defaults.js';
-import type { AiPeerChatEnvConfig } from '../../src/config/env.js';
+import type { AiPeerChatEnvConfig, SearchEnvConfig } from '../../src/config/env.js';
 import type { AppContext } from '../../src/core/context.js';
 import { createDatabase } from '../../src/db/database.js';
 import { AiMemoryRepo } from '../../src/db/repositories/aiMemoryRepo.js';
@@ -22,6 +22,7 @@ import { ShopRepo } from '../../src/db/repositories/shopRepo.js';
 import { SocialPetRepo } from '../../src/db/repositories/socialPetRepo.js';
 import { WorldEventRepo } from '../../src/db/repositories/worldEventRepo.js';
 import type { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
+import type { WebSearchService } from '../../src/services/ai/search/webSearchService.js';
 import { AiService } from '../../src/services/aiService.js';
 import { BlackjackManager } from '../../src/services/blackjackService.js';
 import { ChaosService } from '../../src/services/chaosService.js';
@@ -57,6 +58,8 @@ export interface TestContextOptions {
   readonly aiFetchFn?: typeof fetch;
   readonly aiPackStore?: AiPackStore;
   readonly peerChatEnvDefaults?: AiPeerChatEnvConfig;
+  readonly webSearchService?: WebSearchService;
+  readonly searchEnv?: SearchEnvConfig;
   readonly worldBossBridge?: RpgWorldBossBridge;
 }
 
@@ -171,12 +174,14 @@ export function createTestHarness(options?: TestContextOptions): TestHarness {
     undefined,
     undefined,
     options?.peerChatEnvDefaults,
+    options?.webSearchService,
   );
 
   const ctx: AppContext = {
     db,
     timezone,
     ...(options?.peerChatEnvDefaults ? { peerChatEnvDefaults: options.peerChatEnvDefaults } : {}),
+    ...(options?.searchEnv ? { searchEnv: options.searchEnv } : {}),
     repos: {
       guildConfig,
       profile,

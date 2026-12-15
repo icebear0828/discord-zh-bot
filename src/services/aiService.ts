@@ -99,6 +99,7 @@ import {
   setGuildActivePresetOp,
 } from './ai/aiPackBindingOps.js';
 import { generateAiReplyOp } from './ai/aiReplyGenerator.js';
+import type { WebSearchService } from './ai/search/webSearchService.js';
 import {
   previewCompiledPromptAsyncOp,
   previewCompiledPromptOp,
@@ -162,6 +163,7 @@ export class AiService {
     stScriptStoreOverride?: AiStScriptStore,
     stScriptHostOverride?: AiStScriptHost,
     private readonly peerChatEnvDefaults?: AiPeerChatEnvConfig,
+    private readonly webSearchService?: WebSearchService,
   ) {
     if (ocPresetStoreOverride) {
       this.ocPresetStore = ocPresetStoreOverride;
@@ -194,6 +196,7 @@ export class AiService {
       ...(this.chatArchive ? { chatArchive: this.chatArchive } : {}),
       ...(this.isImageGenAvailable ? { isImageGenAvailable: this.isImageGenAvailable } : {}),
       ...(this.peerChatEnvDefaults ? { peerChatEnvDefaults: this.peerChatEnvDefaults } : {}),
+      ...(this.webSearchService ? { webSearchService: this.webSearchService } : {}),
       timezone: this.timezone,
       debugTraces: this.debugTraces,
     };
@@ -205,6 +208,10 @@ export class AiService {
 
   getPeerChatEnvDefaults(): AiPeerChatEnvConfig | undefined {
     return this.deps.peerChatEnvDefaults;
+  }
+
+  getWebSearchService(): WebSearchService | undefined {
+    return this.deps.webSearchService;
   }
 
   listOcProfiles(): AiOcProfile[] {

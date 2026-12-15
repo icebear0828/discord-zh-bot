@@ -31,6 +31,8 @@ import {
   type PeerTurnAbortHandle,
 } from '../services/ai/aiPeerChatCoordinator.js';
 import type { AiPeerTurnMeta, MentionParticipant } from '../services/ai/aiTypes.js';
+import type { WebSearchSourceRef } from '../services/ai/search/searchTypes.js';
+import { formatSearchSourcesFootnote } from '../services/ai/search/webSearchService.js';
 import {
   inferAttachmentImageMime,
   stripBotMention,
@@ -50,6 +52,47 @@ export const AI_CHANNEL_MAX_PENDING = 4;
 const AI_QUEUE_TASK_TTL_MS = 300_000;
 const AI_MAX_REPLY_CHAIN_DEPTH = 6;
 const AI_MAX_USER_INPUT_CHARS = 4_000;
+const DISCORD_MAX_MESSAGE_CHARS = 2_000;
+
+function buildBoundedSearchSourcesFootnote(
+  sources: ReadonlyArray<WebSearchSourceRef>,
+  maxLen: number,
+): string {
+  if (sources.length === 0 || maxLen <= 0) return '';
+  const fittingSources = sources.filter((source) => {
+    const single = formatSearchSourcesFootnote([source], 1);
+    return single.length > 0 && single.length <= maxLen;
+  });
+  if (fittingSources.length === 0) return '';
+  for (let limit = 3; limit >= 1; limit -= 1) {
+    const candidate = formatSearchSourcesFootnote(fittingSources, limit);
+    if (candidate && candidate.length <= maxLen) {
+      return candidate;
+    }
+  }
+  return '';
+}
+
+export function appendSearchSourcesFootnoteToChunks(
+  chunks: ReadonlyArray<string>,
+  sources: ReadonlyArray<WebSearchSourceRef>,
+  maxLen = DISCORD_MAX_MESSAGE_CHARS,
+): string[] {
+  const out = [...chunks];
+  const footnote = buildBoundedSearchSourcesFootnote(sources, maxLen);
+  if (!footnote) return out;
+  if (out.length === 0) {
+    return [footnote];
+  }
+  const lastIdx = out.length - 1;
+  const lastChunk = out[lastIdx]!;
+  if (lastChunk.length + 1 + footnote.length <= maxLen) {
+    out[lastIdx] = `${lastChunk}\n${footnote}`;
+  } else {
+    out.push(footnote);
+  }
+  return out;
+}
 
 interface QueuedAiTask {
   message: Message;
@@ -689,8 +732,17 @@ async function executeAiTask(task: QueuedAiTask): Promise<void> {
       return;
     }
 
+    const searchLogSegment = res.searchTrace?.searched
+      ? ` search=1(q=${
+          res.searchTrace.queries
+            .map((q) => q.replace(/\s+/g, ' ').trim())
+            .filter(Boolean)
+            .join('|')
+            .slice(0, 80) || (res.searchTrace.usedDirectUrl ? 'direct_url' : '-')
+        },ms=${res.searchTrace.latencyMs})`
+      : '';
     console.log(
-      `[ai:ok] model=${res.model}${res.fallbackUsed ? ' fallback=true' : ''} user=${userHandle}(${message.author.id}) guild=${guildId} channel=${message.channelId} tokens=${res.usage.promptTokens}+${res.usage.completionTokens}=${res.usage.totalTokens}${res.usage.estimated ? '(est)' : ''} cost=$${res.usage.costUsd.toFixed(6)} latency=${res.usage.latencyMs}ms attempts=${res.attempts}`,
+      `[ai:ok] model=${res.model}${res.fallbackUsed ? ' fallback=true' : ''} user=${userHandle}(${message.author.id}) guild=${guildId} channel=${message.channelId} tokens=${res.usage.promptTokens}+${res.usage.completionTokens}=${res.usage.totalTokens}${res.usage.estimated ? '(est)' : ''} cost=$${res.usage.costUsd.toFixed(6)} latency=${res.usage.latencyMs}ms attempts=${res.attempts}${searchLogSegment}`,
     );
 
     let selfieAttachment: AttachmentBuilder | null = null;
@@ -753,15 +805,22 @@ async function executeAiTask(task: QueuedAiTask): Promise<void> {
       return;
     }
 
-    const outgoingChunks = [...res.chunks];
+    let outgoingChunks = [...res.chunks];
     if (selfieFallbackNotice && outgoingChunks.length > 0) {
       const lastIdx = outgoingChunks.length - 1;
       const lastChunk = outgoingChunks[lastIdx]!;
-      if (lastChunk.length + selfieFallbackNotice.length <= 2000) {
+      if (lastChunk.length + selfieFallbackNotice.length <= DISCORD_MAX_MESSAGE_CHARS) {
         outgoingChunks[lastIdx] = `${lastChunk}${selfieFallbackNotice}`;
       } else {
         outgoingChunks.push(selfieFallbackNotice.trim());
       }
+    }
+    if (!isPeerBotAuthor && res.searchSources && res.searchSources.length > 0) {
+      outgoingChunks = appendSearchSourcesFootnoteToChunks(
+        outgoingChunks,
+        res.searchSources,
+        DISCORD_MAX_MESSAGE_CHARS,
+      );
     }
 
     const shouldEndWithoutReply = Boolean(res.peerEnded || peerTurnMeta?.isFinalTurn);

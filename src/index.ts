@@ -36,6 +36,8 @@ import { SocialPetService } from './services/socialPetService.js';
 import { LlmClient } from './services/llmClient.js';
 import { AiPackStore } from './services/ai/packs/packDiskStore.js';
 import { AiPeerChatCoordinator } from './services/ai/aiPeerChatCoordinator.js';
+import { SearxngSearchProvider } from './services/ai/search/searxngProvider.js';
+import { WebSearchService } from './services/ai/search/webSearchService.js';
 import { AiChatArchiveWriter, AiService } from './services/aiService.js';
 import { ImageClient } from './services/imageClient.js';
 import { DefaultImagePromptProcessor } from './services/imagePromptProcessor.js';
@@ -101,6 +103,21 @@ function main(): void {
     timezone: env.timezone,
   });
   void chatArchiveWriter.init();
+  const searchProvider =
+    env.search?.enabled && env.search.baseUrl
+      ? new SearxngSearchProvider({
+          baseUrl: env.search.baseUrl,
+          defaultMaxResults: env.search.maxResults,
+          defaultTimeoutMs: env.search.timeoutMs,
+        })
+      : undefined;
+  const webSearchService =
+    env.search?.enabled && env.search.baseUrl && searchProvider
+      ? new WebSearchService(env.search, {
+          llmClient,
+          provider: searchProvider,
+        })
+      : undefined;
   const aiService = new AiService(
     guildConfigRepo,
     aiMemoryRepo,
@@ -114,6 +131,7 @@ function main(): void {
     undefined,
     undefined,
     env.peerChat,
+    webSearchService,
   );
   const peerChatCoordinator = new AiPeerChatCoordinator({
     ...(env.peerChat ? { envDefaults: env.peerChat } : {}),
@@ -186,6 +204,7 @@ function main(): void {
     db,
     timezone: env.timezone,
     ...(env.peerChat ? { peerChatEnvDefaults: env.peerChat } : {}),
+    ...(env.search ? { searchEnv: env.search } : {}),
     repos: {
       guildConfig: guildConfigRepo,
       profile: profileRepo,

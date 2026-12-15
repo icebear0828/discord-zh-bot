@@ -432,6 +432,15 @@ export async function executeAiDebugGroup(
               `• **预设 / 角色卡**：\`${trace.presetId}@v${trace.presetVersion}\` + \`${trace.cardId}@v${trace.cardVersion}\`（**${trace.personaName}**）`,
               `• **实际模型**：\`${trace.model}\` ｜ **命中词条**：${trace.triggeredLorebookIds.length > 0 ? trace.triggeredLorebookIds.map((x) => `\`${x}\``).join('、') : '无'}`,
               `• **传输插件**：档位 \`${trace.pluginProfile ?? 'default'}\`${trace.stScriptUsed ? ` ｜ 🔌 ST脚本 \`${trace.stScriptUsed}\`` : ''}${trace.pluginTrace && trace.pluginTrace.some((s) => s.applied) ? ` ｜ ${trace.pluginTrace.filter((s) => s.applied).map((s) => `\`${s.pluginId}\``).join('→')}` : ''}`,
+              ...(trace.searchTrace
+                ? [
+                    `• **联网搜索**：${
+                      trace.searchTrace.searched
+                        ? `✅ 已检索（${trace.searchTrace.latencyMs}ms${trace.searchTrace.cacheHit ? ', 缓存' : ''}${trace.searchTrace.usedDirectUrl ? ', 抓链' : ''}${trace.searchTrace.queries.length > 0 ? `, q=${truncateText(trace.searchTrace.queries.join(' | '), 80)}` : ''}）`
+                        : `⏭️ 跳过（${trace.searchTrace.skippedReason ?? 'not_needed'}）`
+                    }`,
+                  ]
+                : []),
               '',
               '**🧠 剥离出的 CoT 思维链**',
               cotPreview,

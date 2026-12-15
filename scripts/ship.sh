@@ -123,10 +123,10 @@ VERIFY_OUT="$(ssh "$DEPLOY_SSH_HOST" "
       SEARCH_ACTIVE='true'
     fi
     if [[ \"\$SEARCH_ACTIVE\" == 'true' ]]; then
-      SEARCH_PROBE_BASE=\"\${SEARCH_BASE_URL_RAW:-http://127.0.0.1:18766}\"
-      if curl -fsS --noproxy '127.0.0.1,localhost' --max-time 4 \"\${SEARCH_PROBE_BASE}/healthz\" >/dev/null 2>&1; then
+      SEARCH_PROBE_BASE=\"\${SEARCH_BASE_URL_RAW:-http://localhost:18766}\"
+      if curl -4 -fsS --noproxy '*' --max-time 4 \"\${SEARCH_PROBE_BASE}/healthz\" >/dev/null 2>&1; then
         SEARXNG_STATUS='healthy'
-      elif curl -fsS --noproxy '127.0.0.1,localhost' --max-time 4 \"\${SEARCH_PROBE_BASE}/search?q=ping&format=json\" 2>/dev/null | grep -q '\"results\"'; then
+      elif curl -4 -fsS --noproxy '*' --max-time 4 \"\${SEARCH_PROBE_BASE}/search?q=ping&format=json\" 2>/dev/null | grep -q '\"results\"'; then
         SEARXNG_STATUS='healthy'
       else
         SEARXNG_STATUS='degraded'

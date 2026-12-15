@@ -18,6 +18,8 @@ import type { AiStScriptHost } from './plugins/stScriptHost/stScriptHost.js';
 import type { AiStScriptStore } from './plugins/stScriptHost/stScriptStore.js';
 import type { AiOcPresetStore } from './selfie/selfiePresetStore.js';
 import type { CompiledOcSelfiePrompt } from './selfie/selfieTypesAndDefaults.js';
+import type { WebSearchSourceRef } from './search/searchTypes.js';
+import type { WebSearchService } from './search/webSearchService.js';
 
 export const MAX_AI_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_AI_IMAGES_PER_MESSAGE = 4;
@@ -120,6 +122,15 @@ export interface AiReplyUsageInfo {
   latencyMs: number;
 }
 
+export interface AiSearchDebugTrace {
+  searched: boolean;
+  usedDirectUrl: boolean;
+  queries: string[];
+  latencyMs: number;
+  cacheHit: boolean;
+  skippedReason?: string;
+}
+
 export type GenerateAiReplyResult =
   | {
       ok: true;
@@ -129,6 +140,8 @@ export type GenerateAiReplyResult =
       allowedMentionUserIds: string[];
       storedMemoryCount: number;
       selfiePrompt?: CompiledOcSelfiePrompt;
+      searchSources?: WebSearchSourceRef[];
+      searchTrace?: AiSearchDebugTrace;
       peerEnded?: boolean;
       model: string;
       fallbackUsed?: boolean;
@@ -169,6 +182,7 @@ export interface ChannelDebugTrace {
   pluginProfile?: AiPluginProfileId;
   pluginTrace?: AiPluginStepTrace[];
   stScriptUsed?: string | null;
+  searchTrace?: AiSearchDebugTrace;
   timestamp: number;
 }
 
@@ -233,6 +247,7 @@ export interface AiServiceRuntimeDeps {
   chatArchive?: AiChatArchiveWriter;
   isImageGenAvailable?: () => boolean;
   peerChatEnvDefaults?: AiPeerChatEnvConfig;
+  webSearchService?: WebSearchService;
   timezone: string;
   debugTraces: Map<string, ChannelDebugTrace>;
 }

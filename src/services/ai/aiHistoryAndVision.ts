@@ -33,6 +33,8 @@ import {
   loadImagePartsWithMeta,
   type LoadedImagePartEntry,
 } from './aiVisionLoader.js';
+import type { WebSearchRecentTurn } from './search/searchTypes.js';
+import { stripSearchSourcesFootnote } from './search/webSearchService.js';
 
 export {
   inferAttachmentImageMime,
@@ -67,7 +69,9 @@ export function isBotSystemNoticeContent(rawText: string): boolean {
 
 export function sanitizeBotContextContent(rawText: string): string | null {
   const withoutPeerEnd = stripPeerEndTag(rawText).text;
-  const withoutFootnote = withoutPeerEnd.replace(SELFIE_FALLBACK_FOOTNOTE_RE, '').trim();
+  const withoutFootnote = stripSearchSourcesFootnote(
+    stripSearchSourcesFootnote(withoutPeerEnd).replace(SELFIE_FALLBACK_FOOTNOTE_RE, ''),
+  ).trim();
   if (!withoutFootnote) return null;
   if (isBotSystemNoticeContent(withoutFootnote)) return null;
   if (isSafetyRefusalReply(withoutFootnote)) return null;
@@ -286,9 +290,35 @@ interface PreparedReplyTurnContext {
   speakerDesc: string;
   activeProfiles: AiUserProfile[];
   combinedHistory: LlmChatMessage[];
+  recentSearchContext: WebSearchRecentTurn[];
   userMessageContent: string | LlmContentPart[];
   scanCorpusLower: string;
   mentionParticipants: MentionParticipant[];
+}
+
+function extractCompactRecentSearchTurns(
+  history: ReadonlyArray<LlmChatMessage>,
+  maxTurns = 3,
+): WebSearchRecentTurn[] {
+  const turns: WebSearchRecentTurn[] = [];
+  for (const msg of history) {
+    if (msg.role !== 'user' && msg.role !== 'assistant') continue;
+    const rawText =
+      typeof msg.content === 'string'
+        ? msg.content
+        : Array.isArray(msg.content)
+          ? msg.content
+              .filter((part) => part.type === 'text')
+              .map((part) => part.text)
+              .join(' ')
+          : '';
+    const normalized = rawText.replace(/\s+/g, ' ').trim();
+    if (!normalized) continue;
+    const compact = normalized.length > 200 ? normalized.slice(-200).trim() : normalized;
+    if (!compact) continue;
+    turns.push({ role: msg.role, text: compact });
+  }
+  return turns.slice(-maxTurns);
 }
 
 export async function prepareReplyTurnContext(params: {
@@ -682,6 +712,7 @@ export async function prepareReplyTurnContext(params: {
     speakerDesc,
     activeProfiles,
     combinedHistory,
+    recentSearchContext: extractCompactRecentSearchTurns(history, 3),
     userMessageContent,
     scanCorpusLower: scanTextsForLorebook.join('\n'),
     mentionParticipants,

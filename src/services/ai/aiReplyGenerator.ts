@@ -1,6 +1,8 @@
 import {
   resolveEffectiveArmorMode,
   resolveEffectivePluginSettings,
+  resolveEffectiveWebSearchEnabled,
+  sanitizeAiWebSearchConfig,
 } from '../../config/defaults.js';
 import { stripCotBlocks } from '../aiCompiler.js';
 import type { AiRegexRule } from '../aiRegex.js';
@@ -42,12 +44,17 @@ import {
   buildRefusalSoftLandingMessages,
   calculateUsageCostUsd,
   computeReplyUsage,
+  containsPromptInjectionMemoryTag,
   isFreeTierAiModel,
   isLikelyLeadingRefusalPrefix,
   isPotentiallyIncompleteRefusalPrefix,
   isSafetyRefusalReply,
 } from './aiSafetyAndTokens.js';
-import { buildTurnPromptBundle, resolveTurnBaseConfig } from './aiSystemPromptBuilder.js';
+import {
+  buildTurnPromptBundle,
+  hasTurnExplicitSelfieRequest,
+  resolveTurnBaseConfig,
+} from './aiSystemPromptBuilder.js';
 import {
   cleanAiOutput,
   downgradeOutgoingPeerMentions,
@@ -61,6 +68,7 @@ import {
   EMPTY_AI_SELFIE_ONLY_FALLBACK,
   MAX_DEBUG_TRACES,
   type AiReplyVoiceModeOptions,
+  type AiSearchDebugTrace,
   type AiServiceRuntimeDeps,
   type ChannelDebugTrace,
   type ExtractedMemoryTag,
@@ -68,6 +76,7 @@ import {
   type GenerateAiReplyResult,
   type RawContextMessage,
 } from './aiTypes.js';
+import type { WebSearchSourceRef, WebSearchTurnResult } from './search/searchTypes.js';
 
 interface CleanedCompletionResult {
   cotStripped: { cleaned: string; extractedCot: string };
@@ -358,6 +367,83 @@ export async function generateAiReplyOp(
     };
   }
   const { rawUserText } = turnCtx;
+  const selfieContextSource = {
+    currentMessageId: input.messageId,
+    botId,
+    resetAt,
+    replyChain: input.replyChain,
+    channelWindow: input.channelWindow,
+  };
+
+  let searchRes: WebSearchTurnResult | null = null;
+  let searchTrace: AiSearchDebugTrace | undefined;
+  if (deps.webSearchService?.isEnabled()) {
+    let skippedReason: string | undefined;
+    if (input.isPeerBotAuthor || input.isPeerTopicOpener) {
+      skippedReason = 'peer_bot';
+    } else if (!resolveEffectiveWebSearchEnabled(aiCfg, input.channelId)) {
+      skippedReason = 'channel_disabled';
+    } else if (containsPromptInjectionMemoryTag(rawUserText)) {
+      skippedReason = 'prompt_injection';
+    } else if (
+      hasTurnExplicitSelfieRequest({
+        userId: input.userId,
+        rawUserText,
+        selfieContextSource,
+      })
+    ) {
+      skippedReason = 'selfie_request';
+    }
+
+    if (skippedReason) {
+      searchTrace = {
+        searched: false,
+        usedDirectUrl: false,
+        queries: [],
+        latencyMs: 0,
+        cacheHit: false,
+        skippedReason,
+      };
+    } else {
+      try {
+        searchRes = await deps.webSearchService.runTurn({
+          rawUserText,
+          recentContext: turnCtx.recentSearchContext,
+          timezone: deps.timezone,
+          ...(input.messageTimestamp !== undefined ? { nowMs: input.messageTimestamp } : {}),
+          voiceMode: Boolean(input.voiceMode?.enabled),
+          ...(input.abortSignal ? { signal: input.abortSignal } : {}),
+        });
+        searchTrace = {
+          searched: searchRes.searched,
+          usedDirectUrl: searchRes.usedDirectUrl,
+          queries: [...searchRes.queries],
+          latencyMs: searchRes.latencyMs,
+          cacheHit: searchRes.cacheHit,
+          ...(searchRes.skippedReason ? { skippedReason: searchRes.skippedReason } : {}),
+        };
+      } catch {
+        searchRes = null;
+        searchTrace = {
+          searched: false,
+          usedDirectUrl: false,
+          queries: [],
+          latencyMs: 0,
+          cacheHit: false,
+          skippedReason: 'unexpected_error',
+        };
+      }
+    }
+  }
+  if (input.abortSignal?.aborted) {
+    return {
+      ok: false,
+      errorCode: 'aborted',
+      errorMessage: 'AI 回复已被中止。',
+      errorDetail: 'LLM request aborted by caller signal',
+    };
+  }
+  const searchContextBlock = searchRes?.searched ? searchRes.contextBlock : null;
 
   const bundle = buildTurnPromptBundle(deps, {
     guildId: input.guildId,
@@ -373,6 +459,7 @@ export async function generateAiReplyOp(
       turnCtx.userMessageContent,
       input.voiceMode,
     ),
+    webSearchContextBlock: searchContextBlock,
     scanCorpusLower: turnCtx.scanCorpusLower,
     messageTimestamp: input.messageTimestamp,
     ...(engageArmorOnFirstAttempt ? { sanitizerMode: losslessSanitizerMode } : {}),
@@ -381,13 +468,7 @@ export async function generateAiReplyOp(
     peerTurnMeta: input.peerTurnMeta,
     peerChatEnabledInChannel: input.peerChatEnabledInChannel,
     peerChatParticipants: input.peerChatParticipants,
-    selfieContextSource: {
-      currentMessageId: input.messageId,
-      botId,
-      resetAt,
-      replyChain: input.replyChain,
-      channelWindow: input.channelWindow,
-    },
+    selfieContextSource,
     preResolved: baseConfig,
   });
 
@@ -427,6 +508,7 @@ export async function generateAiReplyOp(
         modeTurnCtx.userMessageContent,
         input.voiceMode,
       ),
+      webSearchContextBlock: searchContextBlock,
       scanCorpusLower: modeTurnCtx.scanCorpusLower,
       messageTimestamp: input.messageTimestamp,
       sanitizerMode: mode,
@@ -435,13 +517,7 @@ export async function generateAiReplyOp(
       peerTurnMeta: input.peerTurnMeta,
       peerChatEnabledInChannel: input.peerChatEnabledInChannel,
       peerChatParticipants: input.peerChatParticipants,
-      selfieContextSource: {
-        currentMessageId: input.messageId,
-        botId,
-        resetAt,
-        replyChain: input.replyChain,
-        channelWindow: input.channelWindow,
-      },
+      selfieContextSource,
       preResolved: baseConfig,
     });
     return modeBundle.compiled.messages;
@@ -944,6 +1020,7 @@ export async function generateAiReplyOp(
       pluginProfile: effectivePluginSettings.profile,
       pluginTrace: lastPluginTrace,
       stScriptUsed: lastStScriptUsed,
+      ...(searchTrace ? { searchTrace } : {}),
       timestamp: Date.now(),
     });
 
@@ -1083,6 +1160,15 @@ export async function generateAiReplyOp(
       }
     }
 
+    const showSearchSources = sanitizeAiWebSearchConfig(aiCfg.webSearch).showSources;
+    const searchSources: WebSearchSourceRef[] | undefined =
+      searchRes?.searched &&
+      searchRes.sources.length > 0 &&
+      showSearchSources &&
+      !input.voiceMode?.enabled
+        ? searchRes.sources
+        : undefined;
+
     return {
       ok: true,
       replyText: finalReplyText,
@@ -1091,6 +1177,8 @@ export async function generateAiReplyOp(
       allowedMentionUserIds,
       storedMemoryCount,
       ...(compiledSelfiePrompt ? { selfiePrompt: compiledSelfiePrompt } : {}),
+      ...(searchSources ? { searchSources } : {}),
+      ...(searchTrace ? { searchTrace } : {}),
       ...(peerEnded ? { peerEnded: true } : {}),
       model: response.model,
       ...(fallbackUsed ? { fallbackUsed: true } : {}),
