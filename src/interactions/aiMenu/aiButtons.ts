@@ -4,11 +4,13 @@ import {
   DEFAULT_AI_CONFIG,
   DEFAULT_AI_PEER_CHAT_CONFIG,
   DEFAULT_AI_SELFIE_CONFIG,
+  DEFAULT_AI_WEB_SEARCH_CONFIG,
   DEFAULT_CUSTOM_OC_CONFIG,
   formatAiArmorModeShortLabel,
   formatImageModelShortLabel,
   IMAGE_MODEL_V45_FULL,
   resolveEffectivePeerChatConfig,
+  sanitizeAiWebSearchConfig,
 } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
 import { listOcOutfits } from '../../services/ai/selfie/selfieOutfitsAndOotd.js';
@@ -52,7 +54,8 @@ export async function tryHandleAiMenuButton(
       | 'profiles'
       | 'selfie'
       | 'plugins'
-      | 'peer' =
+      | 'peer'
+      | 'search' =
       tabRaw === 'channels'
         ? 'channels'
         : tabRaw === 'regex'
@@ -67,7 +70,9 @@ export async function tryHandleAiMenuButton(
                   ? 'plugins'
                   : tabRaw === 'peer'
                     ? 'peer'
-                    : 'basic';
+                    : tabRaw === 'search'
+                      ? 'search'
+                      : 'basic';
     const parsedPage = parts[4] ? Number.parseInt(parts[4], 10) : 1;
     const safePage = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
     await interaction.update(
@@ -161,6 +166,9 @@ export async function tryHandleAiMenuButton(
       'ai_peer_toggle',
       'ai_peer_toggle_selfie',
       'ai_peer_clear_bots',
+      'ai_search_toggle',
+      'ai_search_toggle_sources',
+      'ai_search_clear_channels',
     ]);
     if (!action || !handled.has(action)) {
       return false;
@@ -410,6 +418,11 @@ export async function tryHandleAiMenuButton(
           allowedChannelIds: [],
           ignoredChannelIds: [],
         },
+        webSearch: {
+          ...DEFAULT_AI_WEB_SEARCH_CONFIG,
+          allowedChannelIds: [],
+          ignoredChannelIds: [],
+        },
         freeChatChannelIds: [],
         allowedChannelIds: [],
         ignoredChannelIds: [],
@@ -604,6 +617,89 @@ export async function tryHandleAiMenuButton(
           {
             type: 'success',
             text: '已清空信任同伴 Bot 白名单。',
+          },
+        ),
+      );
+      return true;
+    }
+
+    if (
+      action === 'ai_search_toggle' ||
+      action === 'ai_search_toggle_sources' ||
+      action === 'ai_search_clear_channels'
+    ) {
+      const currentSearch = sanitizeAiWebSearchConfig(cfg.ai.webSearch);
+
+      if (action === 'ai_search_toggle') {
+        const nextEnabled = !currentSearch.enabled;
+        ctx.repos.guildConfig.updateAi(guildId, {
+          ...cfg.ai,
+          webSearch: {
+            ...currentSearch,
+            enabled: nextEnabled,
+          },
+        });
+        const sidecarReady = Boolean(ctx.searchEnv?.enabled && ctx.searchEnv.baseUrl);
+        const sidecarHint =
+          nextEnabled && !sidecarReady
+            ? '（提示：当前 `.env` 侧车未启用或未配置 `SEARCH_BASE_URL`，需配置并启动侧车后生效）'
+            : '';
+        await interaction.update(
+          buildMenuMessage(
+            ctx,
+            guildId,
+            actor,
+            { page: 'admin_ai', tab: 'search' },
+            {
+              type: 'success',
+              text: `本服 AI 联网搜索已切换为：**${nextEnabled ? '开启' : '关闭'}**${sidecarHint}。`,
+            },
+          ),
+        );
+        return true;
+      }
+
+      if (action === 'ai_search_toggle_sources') {
+        const nextShowSources = !currentSearch.showSources;
+        ctx.repos.guildConfig.updateAi(guildId, {
+          ...cfg.ai,
+          webSearch: {
+            ...currentSearch,
+            showSources: nextShowSources,
+          },
+        });
+        await interaction.update(
+          buildMenuMessage(
+            ctx,
+            guildId,
+            actor,
+            { page: 'admin_ai', tab: 'search' },
+            {
+              type: 'success',
+              text: `联网搜索回复末尾参考来源小字已切换为：**${nextShowSources ? '显示' : '隐藏'}**。`,
+            },
+          ),
+        );
+        return true;
+      }
+
+      ctx.repos.guildConfig.updateAi(guildId, {
+        ...cfg.ai,
+        webSearch: {
+          ...currentSearch,
+          allowedChannelIds: [],
+          ignoredChannelIds: [],
+        },
+      });
+      await interaction.update(
+        buildMenuMessage(
+          ctx,
+          guildId,
+          actor,
+          { page: 'admin_ai', tab: 'search' },
+          {
+            type: 'success',
+            text: '已清空联网搜索的白名单与屏蔽频道限制（恢复跟随 AI 频道范围，自动跟图频道仍默认关闭）。',
           },
         ),
       );

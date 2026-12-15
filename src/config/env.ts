@@ -14,6 +14,17 @@ const DEFAULT_IMAGE_MODEL = 'nai/nai-diffusion-5-full';
 const DEFAULT_IMAGE_TIMEOUT_MS = 90_000;
 const DEFAULT_IMAGE_MAX_RETRIES = 2;
 
+export const DEFAULT_SEARCH_ROUTER_MODEL = 'paid/gemini-3.5-flash-lite';
+export const DEFAULT_SEARCH_TIMEOUT_MS = 6_000;
+export const DEFAULT_SEARCH_MAX_RESULTS = 6;
+export const DEFAULT_SEARCH_MAX_FETCH_PAGES = 2;
+const MIN_SEARCH_TIMEOUT_MS = 2_000;
+const MAX_SEARCH_TIMEOUT_MS = 30_000;
+const MIN_SEARCH_MAX_RESULTS = 1;
+const MAX_SEARCH_MAX_RESULTS = 12;
+const MIN_SEARCH_MAX_FETCH_PAGES = 0;
+const MAX_SEARCH_MAX_FETCH_PAGES = 4;
+
 const PEER_BOT_SNOWFLAKE_RE = /^\d{15,22}$/;
 const MAX_ENV_PEER_BOT_IDS = 10;
 const MIN_ENV_PEER_MAX_TURNS = 1;
@@ -55,6 +66,15 @@ export interface AiPeerChatEnvConfig {
   maxConsecutiveTurns?: number;
 }
 
+export interface SearchEnvConfig {
+  enabled: boolean;
+  baseUrl: string;
+  routerModel: string;
+  timeoutMs: number;
+  maxResults: number;
+  maxFetchPages: number;
+}
+
 export interface AppEnv {
   discordToken: string;
   discordClientId: string;
@@ -67,6 +87,7 @@ export interface AppEnv {
   music?: MusicEnvConfig;
   voiceChat?: VoiceChatEnvConfig;
   peerChat?: AiPeerChatEnvConfig;
+  search?: SearchEnvConfig;
 }
 
 function parseIntInBounds(
@@ -256,6 +277,35 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
         }
       : undefined;
 
+  const searchEnabledRaw = source.SEARCH_ENABLED?.trim();
+  const searchBaseUrlRaw = source.SEARCH_BASE_URL?.trim();
+  const search: SearchEnvConfig | undefined =
+    searchEnabledRaw || searchBaseUrlRaw
+      ? {
+          enabled: parseBooleanEnv(searchEnabledRaw, Boolean(searchBaseUrlRaw)),
+          baseUrl: searchBaseUrlRaw ? searchBaseUrlRaw.replace(/\/+$/, '') : '',
+          routerModel: source.SEARCH_ROUTER_MODEL?.trim() || DEFAULT_SEARCH_ROUTER_MODEL,
+          timeoutMs: parseIntInBounds(
+            source.SEARCH_TIMEOUT_MS,
+            DEFAULT_SEARCH_TIMEOUT_MS,
+            MIN_SEARCH_TIMEOUT_MS,
+            MAX_SEARCH_TIMEOUT_MS,
+          ),
+          maxResults: parseIntInBounds(
+            source.SEARCH_MAX_RESULTS,
+            DEFAULT_SEARCH_MAX_RESULTS,
+            MIN_SEARCH_MAX_RESULTS,
+            MAX_SEARCH_MAX_RESULTS,
+          ),
+          maxFetchPages: parseIntInBounds(
+            source.SEARCH_MAX_FETCH_PAGES,
+            DEFAULT_SEARCH_MAX_FETCH_PAGES,
+            MIN_SEARCH_MAX_FETCH_PAGES,
+            MAX_SEARCH_MAX_FETCH_PAGES,
+          ),
+        }
+      : undefined;
+
   return {
     discordToken,
     discordClientId,
@@ -268,6 +318,7 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
     ...(music ? { music } : {}),
     ...(voiceChat ? { voiceChat } : {}),
     ...(peerChat ? { peerChat } : {}),
+    ...(search ? { search } : {}),
   };
 }
 

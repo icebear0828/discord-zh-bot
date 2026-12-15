@@ -5,6 +5,7 @@ import type {
 import {
   AI_PEER_CHAT_MAX_BOT_IDS,
   resolveEffectivePeerChatConfig,
+  sanitizeAiWebSearchConfig,
 } from '../../config/defaults.js';
 import type { AppContext } from '../../core/context.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
@@ -31,7 +32,9 @@ export async function tryHandleAiMenuChannelSelect(
     target !== 'admin_ai_ignore' &&
     target !== 'admin_ai_selfie_auto' &&
     target !== 'admin_ai_peer_allowed' &&
-    target !== 'admin_ai_peer_ignore'
+    target !== 'admin_ai_peer_ignore' &&
+    target !== 'admin_ai_search_allowed' &&
+    target !== 'admin_ai_search_ignore'
   ) {
     return false;
   }
@@ -140,6 +143,37 @@ export async function tryHandleAiMenuChannelSelect(
             : channelIds.length > 0
               ? `已更新双 Bot 互聊独立屏蔽频道：${channelIds.map((id) => `<#${id}>`).join('、')}`
               : '已清空双 Bot 互聊独立屏蔽频道列表。',
+        },
+      ),
+    );
+    return true;
+  }
+
+  if (target === 'admin_ai_search_allowed' || target === 'admin_ai_search_ignore') {
+    const currentSearch = sanitizeAiWebSearchConfig(cfg.ai.webSearch);
+    const isAllowed = target === 'admin_ai_search_allowed';
+    ctx.repos.guildConfig.updateAi(guildId, {
+      ...cfg.ai,
+      webSearch: {
+        ...currentSearch,
+        ...(isAllowed ? { allowedChannelIds: channelIds } : { ignoredChannelIds: channelIds }),
+      },
+    });
+    await interaction.update(
+      buildMenuMessage(
+        ctx,
+        guildId,
+        actor,
+        { page: 'admin_ai', tab: 'search' },
+        {
+          type: 'success',
+          text: isAllowed
+            ? channelIds.length > 0
+              ? `已更新联网搜索白名单频道：${channelIds.map((id) => `<#${id}>`).join('、')}`
+              : '已清空联网搜索白名单频道（恢复跟随 AI 允许频道范围）。'
+            : channelIds.length > 0
+              ? `已更新联网搜索屏蔽频道：${channelIds.map((id) => `<#${id}>`).join('、')}`
+              : '已清空联网搜索屏蔽频道列表。',
         },
       ),
     );

@@ -19,6 +19,7 @@ import {
   createDefaultGuildConfig,
   DEFAULT_AI_CONFIG,
   DEFAULT_AI_PEER_CHAT_CONFIG,
+  DEFAULT_AI_WEB_SEARCH_CONFIG,
   DEFAULT_CREDIT_LOAN_CONFIG,
   DEFAULT_ECONOMY_CONFIG,
   DEFAULT_GAMES_CONFIG,
@@ -30,6 +31,7 @@ import {
   isValidAiArmorMode,
   MAX_IMAGE_STEPS,
   sanitizeAiPeerChatConfig,
+  sanitizeAiWebSearchConfig,
   VALID_IMAGE_ASPECT_RATIOS,
   type AiArmorMode,
   type AiChannelOverride,
@@ -115,6 +117,13 @@ function sanitizeChannelOverrides(raw: unknown): Record<string, AiChannelOverrid
     const rawPlugins = val['plugins'];
     const plugins =
       rawPlugins === null ? null : normalizeAiPluginPatch(rawPlugins);
+    const rawWebSearchEnabled = val['webSearchEnabled'];
+    const webSearchEnabled: boolean | null | undefined =
+      typeof rawWebSearchEnabled === 'boolean'
+        ? rawWebSearchEnabled
+        : rawWebSearchEnabled === null
+          ? null
+          : undefined;
 
     if (
       presetId ||
@@ -122,7 +131,8 @@ function sanitizeChannelOverrides(raw: unknown): Record<string, AiChannelOverrid
       modelOverride !== undefined ||
       fallbackModel !== undefined ||
       armorMode !== undefined ||
-      plugins !== undefined
+      plugins !== undefined ||
+      webSearchEnabled !== undefined
     ) {
       result[channelId] = {
         ...(presetId ? { presetId } : {}),
@@ -131,6 +141,7 @@ function sanitizeChannelOverrides(raw: unknown): Record<string, AiChannelOverrid
         ...(fallbackModel !== undefined ? { fallbackModel } : {}),
         ...(armorMode !== undefined ? { armorMode } : {}),
         ...(plugins !== undefined ? { plugins } : {}),
+        ...(webSearchEnabled !== undefined ? { webSearchEnabled } : {}),
       };
     }
   }
@@ -297,6 +308,11 @@ export class GuildConfigRepo {
               allowedChannelIds: [],
               ignoredChannelIds: [],
             },
+            webSearch: {
+              ...DEFAULT_AI_WEB_SEARCH_CONFIG,
+              allowedChannelIds: [],
+              ignoredChannelIds: [],
+            },
             freeChatChannelIds: [],
             allowedChannelIds: [],
             ignoredChannelIds: [],
@@ -347,6 +363,7 @@ export class GuildConfigRepo {
             userProfiles: parsedProfiles,
             selfie: sanitizeStoredAiSelfieConfig(rawAiObj['selfie']),
             peerChat: sanitizeAiPeerChatConfig(rawAiObj['peerChat']),
+            webSearch: sanitizeAiWebSearchConfig(rawAiObj['webSearch']),
             freeChatChannelIds: Array.isArray(aiRaw.freeChatChannelIds)
               ? aiRaw.freeChatChannelIds.filter((id): id is string => typeof id === 'string')
               : [],
@@ -464,6 +481,7 @@ export class GuildConfigRepo {
     const sanitized: AiConfig = {
       ...ai,
       peerChat: sanitizeAiPeerChatConfig(ai.peerChat),
+      webSearch: sanitizeAiWebSearchConfig(ai.webSearch),
     };
     this.db
       .prepare(

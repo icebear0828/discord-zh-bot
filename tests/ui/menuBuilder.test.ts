@@ -279,6 +279,7 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
       { page: 'admin_ai', tab: 'selfie' },
       { page: 'admin_ai', tab: 'plugins' },
       { page: 'admin_ai', tab: 'peer' },
+      { page: 'admin_ai', tab: 'search' },
       { page: 'admin_image', tab: 'basic' },
       { page: 'admin_image', tab: 'channels' },
       { page: 'admin_credit_rpg' },
@@ -781,6 +782,24 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
     );
     assertDiscordMessageLimits(populatedPeerTab, 'admin_ai:peer:populated');
     expect(populatedPeerTab.components).toHaveLength(5);
+
+    ctx.repos.guildConfig.updateAi('g1', {
+      ...ctx.repos.guildConfig.getOrCreate('g1').ai,
+      webSearch: {
+        enabled: true,
+        showSources: true,
+        allowedChannelIds: ['910000000000000001'],
+        ignoredChannelIds: ['910000000000000002'],
+      },
+    });
+    const populatedSearchTab = buildMenuMessage(
+      ctx,
+      'g1',
+      { ...ACTOR, isAdmin: true },
+      { page: 'admin_ai', tab: 'search' },
+    );
+    assertDiscordMessageLimits(populatedSearchTab, 'admin_ai:search:populated');
+    expect(populatedSearchTab.components).toHaveLength(4);
 
     ctx.db.close();
   });

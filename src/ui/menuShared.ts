@@ -83,7 +83,16 @@ export type MenuView =
   | { page: 'admin_ops' }
   | {
       page: 'admin_ai';
-      tab?: 'basic' | 'channels' | 'regex' | 'usage' | 'profiles' | 'selfie' | 'plugins' | 'peer';
+      tab?:
+        | 'basic'
+        | 'channels'
+        | 'regex'
+        | 'usage'
+        | 'profiles'
+        | 'selfie'
+        | 'plugins'
+        | 'peer'
+        | 'search';
       regexPage?: number;
       profilePage?: number;
     }

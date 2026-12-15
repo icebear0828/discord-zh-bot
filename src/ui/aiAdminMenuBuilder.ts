@@ -27,6 +27,7 @@ import { MAX_AI_REGEX_RULES, type AiRegexRuleScope } from '../services/aiRegex.j
 import type { AppContext } from '../core/context.js';
 import { buildAdminAiPeerTab } from './aiAdminPeerTabBuilder.js';
 import { buildAdminAiPluginsTab } from './aiAdminPluginsTabBuilder.js';
+import { buildAdminAiSearchTab } from './aiAdminSearchTabBuilder.js';
 import { summarizeAiPluginSettings } from '../services/ai/plugins/pluginConfig.js';
 import { COLORS } from './embeds.js';
 import {
@@ -77,7 +78,8 @@ export function buildAdminAiView(
     | 'profiles'
     | 'selfie'
     | 'plugins'
-    | 'peer' = 'basic',
+    | 'peer'
+    | 'search' = 'basic',
   regexPage = 1,
   profilePage = 1,
 ): BuiltMenuMessage {
@@ -86,6 +88,9 @@ export function buildAdminAiView(
   }
   if (tab === 'peer') {
     return buildAdminAiPeerTab(ctx, guildId, actor, feedback);
+  }
+  if (tab === 'search') {
+    return buildAdminAiSearchTab(ctx, guildId, actor, feedback);
   }
   const cfg = ctx.repos.guildConfig.getOrCreate(guildId);
   const ai = cfg.ai;
@@ -596,6 +601,10 @@ export function buildAdminAiView(
   const peerSummary = effectivePeer.enabled
     ? `✅ 开（${effectivePeer.peerBotIds.length} 位同伴 ｜ 上限 ${effectivePeer.maxConsecutiveTurns} 轮 ｜ 延迟 ${effectivePeer.minReplyDelayMs}~${effectivePeer.maxReplyDelayMs}ms）`
     : `⛔ 关（白名单 ${effectivePeer.peerBotIds.length} 位同伴）`;
+  const searchReady = Boolean(ctx.searchEnv?.enabled && ctx.searchEnv.baseUrl);
+  const searchSummary = ai.webSearch.enabled
+    ? `${searchReady ? '✅ 开' : '🟡 待侧车就绪'}（来源小字 ${ai.webSearch.showSources ? '显' : '隐'}）`
+    : '⛔ 关';
   const channelOverrideCount = Object.keys(ai.channelOverrides ?? {}).length;
   const packCards = ctx.services.ai.listCards();
 
@@ -607,6 +616,7 @@ export function buildAdminAiView(
     `💬 **上下文与记忆**：滑窗 **${ai.contextWindowMessages}** 条 ｜ 记忆抽取 ${ai.memoryEnabled ? `✅ 开（每域上限 ${ai.maxMemoriesPerScope} 条）` : '⛔ 关'} ｜ 图片识图 ${ai.visionEnabled ? '✅ 开' : '⛔ 关'}`,
     `📸 **聊天自设生图**：${ai.selfie.enabled ? `✅ 开（**${truncateText(activeOc.name, 18)}** · **${truncateText(activeOutfit.name, 18)}** ｜ 冷却 ${ai.selfie.cooldownSec}s）` : '⛔ 已关闭'}`,
     `🤝 **双 Bot 同伴互聊**：${peerSummary}`,
+    `🌐 **联网搜索**：${searchSummary}`,
     `🔧 **正则与 M2 破甲**：启用 **${enabledRegexCount}/${ai.regexRules.length}** 条规则 ｜ ⚡ 破甲 **${formatAiArmorModeShortLabel(ai.armorMode)}** ｜ 反八股 ${ai.antiClichePromptEnabled ? '✅ 开' : '⛔ 关'}`,
     `🧩 **传输插件管线**：档位 \`${pluginState.guildPlugins.profile}\`（${summarizeAiPluginSettings(pluginState.guildPlugins)}）`,
     `👤 **人物关系档案**：已绑定 **${ai.userProfiles.length}/${MAX_AI_USER_PROFILES}** 人`,
@@ -709,6 +719,7 @@ export function buildAdminAiView(
       ),
       buttonRow(
         makeButton('menu:nav:admin_ai:peer', '🤝 同伴互聊', ButtonStyle.Primary),
+        makeButton('menu:nav:admin_ai:search', '🌐 联网搜索', ButtonStyle.Primary),
         makeButton('menu:nav:admin_ai:basic', '🎭 人设与参数', ButtonStyle.Primary),
         makeButton('menu:nav:admin', '⬅️ 管理后台', ButtonStyle.Secondary),
         makeButton('menu:nav:home', '🏠 主菜单', ButtonStyle.Secondary),

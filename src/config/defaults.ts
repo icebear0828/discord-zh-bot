@@ -434,6 +434,80 @@ export function isPeerChatAllowedInChannel(
   return true;
 }
 
+export interface AiWebSearchConfig {
+  enabled: boolean;
+  showSources: boolean;
+  allowedChannelIds: string[];
+  ignoredChannelIds: string[];
+}
+
+export const DEFAULT_AI_WEB_SEARCH_CONFIG: AiWebSearchConfig = {
+  enabled: true,
+  showSources: true,
+  allowedChannelIds: [],
+  ignoredChannelIds: [],
+};
+
+export function sanitizeAiWebSearchConfig(raw: unknown): AiWebSearchConfig {
+  if (!isRecord(raw)) {
+    return {
+      ...DEFAULT_AI_WEB_SEARCH_CONFIG,
+      allowedChannelIds: [],
+      ignoredChannelIds: [],
+    };
+  }
+  return {
+    enabled:
+      typeof raw['enabled'] === 'boolean'
+        ? raw['enabled']
+        : DEFAULT_AI_WEB_SEARCH_CONFIG.enabled,
+    showSources:
+      typeof raw['showSources'] === 'boolean'
+        ? raw['showSources']
+        : DEFAULT_AI_WEB_SEARCH_CONFIG.showSources,
+    allowedChannelIds: sanitizePeerChannelIdList(raw['allowedChannelIds']),
+    ignoredChannelIds: sanitizePeerChannelIdList(raw['ignoredChannelIds']),
+  };
+}
+
+export function resolveEffectiveWebSearchEnabled(
+  aiCfg: Pick<AiConfig, 'webSearch' | 'channelOverrides' | 'selfie'>,
+  channelId?: string,
+): boolean {
+  if (channelId) {
+    const chOverride = aiCfg.channelOverrides?.[channelId];
+    if (chOverride && typeof chOverride.webSearchEnabled === 'boolean') {
+      return chOverride.webSearchEnabled;
+    }
+  }
+
+  const webSearch = sanitizeAiWebSearchConfig(aiCfg.webSearch);
+  if (!webSearch.enabled) {
+    return false;
+  }
+
+  if (!channelId) {
+    return true;
+  }
+
+  if (aiCfg.selfie?.autoChannelIds?.includes(channelId)) {
+    return false;
+  }
+
+  if (webSearch.ignoredChannelIds.includes(channelId)) {
+    return false;
+  }
+
+  if (
+    webSearch.allowedChannelIds.length > 0 &&
+    !webSearch.allowedChannelIds.includes(channelId)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
 export interface AiChannelOverride {
   presetId?: string;
   cardId?: string;
@@ -441,6 +515,7 @@ export interface AiChannelOverride {
   fallbackModel?: string | null;
   armorMode?: AiArmorMode | null;
   plugins?: AiPluginPatch | null;
+  webSearchEnabled?: boolean | null;
 }
 
 export interface AiConfig {
@@ -470,6 +545,7 @@ export interface AiConfig {
   userProfiles: AiUserProfile[];
   selfie: AiSelfieConfig;
   peerChat: AiPeerChatConfig;
+  webSearch: AiWebSearchConfig;
   freeChatChannelIds: string[];
   allowedChannelIds: string[];
   ignoredChannelIds: string[];
@@ -773,6 +849,11 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
     allowedChannelIds: [],
     ignoredChannelIds: [],
   },
+  webSearch: {
+    ...DEFAULT_AI_WEB_SEARCH_CONFIG,
+    allowedChannelIds: [],
+    ignoredChannelIds: [],
+  },
   freeChatChannelIds: [],
   allowedChannelIds: [],
   ignoredChannelIds: [],
@@ -826,6 +907,11 @@ export function createDefaultGuildConfig(guildId: string, nowMs = Date.now()): G
       peerChat: {
         ...DEFAULT_AI_PEER_CHAT_CONFIG,
         peerBotIds: [],
+        allowedChannelIds: [],
+        ignoredChannelIds: [],
+      },
+      webSearch: {
+        ...DEFAULT_AI_WEB_SEARCH_CONFIG,
         allowedChannelIds: [],
         ignoredChannelIds: [],
       },

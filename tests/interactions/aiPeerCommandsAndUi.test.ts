@@ -842,6 +842,7 @@ describe('/ai peer slash commands and admin_ai:peer UI', () => {
     expect(chRow4Ids).toEqual(['menu:admin:ai_toggle_allowed_here', 'menu:admin:ai_clear_allowed']);
     expect(chRow5Ids).toEqual([
       'menu:nav:admin_ai:peer',
+      'menu:nav:admin_ai:search',
       'menu:nav:admin_ai:basic',
       'menu:nav:admin',
       'menu:nav:home',
