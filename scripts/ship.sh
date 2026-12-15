@@ -112,6 +112,27 @@ VERIFY_OUT="$(ssh "$DEPLOY_SSH_HOST" "
   if systemctl list-unit-files 'zh-stt.service' --no-legend --no-pager | grep -q '^zh-stt\.service'; then
     STT_STATUS=\$(systemctl is-active zh-stt.service || true)
   fi
+  SEARXNG_STATUS='disabled'
+  if [[ -f '${DEPLOY_REMOTE_DIR}/.env' ]]; then
+    SEARCH_ENABLED_RAW=\$(awk '/^[[:space:]]*SEARCH_ENABLED[[:space:]]*=/ { sub(/^[^=]*=/, \"\"); sub(/[[:space:]]*#.*\$/, \"\"); gsub(/[\r\042\047]/, \"\"); gsub(/^[[:space:]]+|[[:space:]]+\$/, \"\"); val=tolower(\$0) } END { print val }' '${DEPLOY_REMOTE_DIR}/.env')
+    SEARCH_BASE_URL_RAW=\$(awk '/^[[:space:]]*SEARCH_BASE_URL[[:space:]]*=/ { sub(/^[^=]*=/, \"\"); sub(/[[:space:]]+#.*\$/, \"\"); gsub(/[\r\042\047]/, \"\"); gsub(/^[[:space:]]+|[[:space:]]+\$/, \"\"); sub(/\/+\$/, \"\"); val=\$0 } END { print val }' '${DEPLOY_REMOTE_DIR}/.env')
+    SEARCH_ACTIVE='false'
+    if [[ \"\$SEARCH_ENABLED_RAW\" == 'false' || \"\$SEARCH_ENABLED_RAW\" == '0' || \"\$SEARCH_ENABLED_RAW\" == 'no' || \"\$SEARCH_ENABLED_RAW\" == 'off' ]]; then
+      SEARCH_ACTIVE='false'
+    elif [[ \"\$SEARCH_ENABLED_RAW\" == 'true' || \"\$SEARCH_ENABLED_RAW\" == '1' || \"\$SEARCH_ENABLED_RAW\" == 'yes' || \"\$SEARCH_ENABLED_RAW\" == 'on' || -n \"\$SEARCH_BASE_URL_RAW\" ]]; then
+      SEARCH_ACTIVE='true'
+    fi
+    if [[ \"\$SEARCH_ACTIVE\" == 'true' ]]; then
+      SEARCH_PROBE_BASE=\"\${SEARCH_BASE_URL_RAW:-http://127.0.0.1:18766}\"
+      if curl -fsS --noproxy '127.0.0.1,localhost' --max-time 4 \"\${SEARCH_PROBE_BASE}/healthz\" >/dev/null 2>&1; then
+        SEARXNG_STATUS='healthy'
+      elif curl -fsS --noproxy '127.0.0.1,localhost' --max-time 4 \"\${SEARCH_PROBE_BASE}/search?q=ping&format=json\" 2>/dev/null | grep -q '\"results\"'; then
+        SEARXNG_STATUS='healthy'
+      else
+        SEARXNG_STATUS='degraded'
+      fi
+    fi
+  fi
   REMOTE_SHA=\$(su - ${DEPLOY_REMOTE_USER} -c 'git -C ${DEPLOY_REMOTE_DIR} rev-parse HEAD')
   BUILD_JSON=\$(cat ${DEPLOY_REMOTE_DIR}/dist/build-info.json)
   REMOTE_OC_HASH=''
@@ -127,7 +148,7 @@ VERIFY_OUT="$(ssh "$DEPLOY_SSH_HOST" "
     REMOTE_VOICE_HASH=\$(sha256sum '${DEPLOY_REMOTE_DIR}/data/voice-chat.json' | cut -c1-8)
   fi
   BOOT_LOG=\$(journalctl -u ${DEPLOY_SERVICE} -n 25 --no-pager | grep -E '\\[boot\\]|\\[bot\\]' | tail -n 2 || true)
-  printf 'STATUS=%s\nEXTRA_STATUSES=%s\nSTT_STATUS=%s\nREMOTE_SHA=%s\nREMOTE_OC_HASH=%s\nREMOTE_POSES_HASH=%s\nREMOTE_VOICE_HASH=%s\nBUILD_JSON=%s\nBOOT_LOG=%s\n' \"\$STATUS\" \"\${EXTRA_STATUSES:-none}\" \"\$STT_STATUS\" \"\$REMOTE_SHA\" \"\$REMOTE_OC_HASH\" \"\$REMOTE_POSES_HASH\" \"\$REMOTE_VOICE_HASH\" \"\$(echo \"\$BUILD_JSON\" | tr -d '\n')\" \"\$BOOT_LOG\"
+  printf 'STATUS=%s\nEXTRA_STATUSES=%s\nSTT_STATUS=%s\nSEARXNG_STATUS=%s\nREMOTE_SHA=%s\nREMOTE_OC_HASH=%s\nREMOTE_POSES_HASH=%s\nREMOTE_VOICE_HASH=%s\nBUILD_JSON=%s\nBOOT_LOG=%s\n' \"\$STATUS\" \"\${EXTRA_STATUSES:-none}\" \"\$STT_STATUS\" \"\$SEARXNG_STATUS\" \"\$REMOTE_SHA\" \"\$REMOTE_OC_HASH\" \"\$REMOTE_POSES_HASH\" \"\$REMOTE_VOICE_HASH\" \"\$(echo \"\$BUILD_JSON\" | tr -d '\n')\" \"\$BOOT_LOG\"
 ")"
 
 echo "$VERIFY_OUT"
@@ -157,4 +178,11 @@ if [[ -n "$LOCAL_VOICE_HASH" ]] && ! grep -q "^REMOTE_VOICE_HASH=${LOCAL_VOICE_H
   exit 1
 fi
 
-echo "✅ [ship] Live in production: commit ${LOCAL_SHORT} (OC hash: ${LOCAL_OC_HASH:-none}, poses hash: ${LOCAL_POSES_HASH:-none}, voice hash: ${LOCAL_VOICE_HASH:-none})"
+SEARXNG_STATUS="$(grep '^SEARXNG_STATUS=' <<<"$VERIFY_OUT" | head -n 1 | cut -d= -f2- || true)"
+if [[ "$SEARXNG_STATUS" == "degraded" ]]; then
+  echo "⚠️ [ship] SearXNG sidecar is degraded (bot stays active with graceful fallback; check 'docker logs zh-searxng')" >&2
+elif [[ "$SEARXNG_STATUS" == "disabled" ]]; then
+  echo "ℹ️ [ship] SearXNG sidecar is disabled in remote .env (skipping health check)"
+fi
+
+echo "✅ [ship] Live in production: commit ${LOCAL_SHORT} (OC hash: ${LOCAL_OC_HASH:-none}, poses hash: ${LOCAL_POSES_HASH:-none}, voice hash: ${LOCAL_VOICE_HASH:-none}, searxng: ${SEARXNG_STATUS:-unknown})"

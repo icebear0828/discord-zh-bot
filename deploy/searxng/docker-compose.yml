@@ -1,0 +1,40 @@
+services:
+  searxng:
+    image: docker.io/searxng/searxng:latest
+    container_name: zh-searxng
+    restart: unless-stopped
+    ports:
+      # Localhost-only binding; never expose SearXNG publicly on 0.0.0.0.
+      - "127.0.0.1:${SEARXNG_PORT:-18766}:8080"
+    environment:
+      - SEARXNG_BASE_URL=http://127.0.0.1:${SEARXNG_PORT:-18766}/
+      # settings.yml is mounted read-only; disable entrypoint chown -R on /etc/searxng.
+      - FORCE_OWNERSHIP=false
+      - TZ=${TIMEZONE:-Asia/Shanghai}
+    volumes:
+      - ${SEARXNG_CONFIG_DIR:-/opt/zh-searxng}/settings.yml:/etc/searxng/settings.yml:ro
+      - searxng-cache:/var/cache/searxng
+    mem_limit: 512m
+    cap_drop:
+      - ALL
+    cap_add:
+      # Standard capabilities required by official SearXNG entrypoint to initialize
+      # runtime config files and drop privileges to searxng (UID/GID 977).
+      - CHOWN
+      - SETGID
+      - SETUID
+      - DAC_OVERRIDE
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "4", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  searxng-cache:
