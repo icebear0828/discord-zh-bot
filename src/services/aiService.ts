@@ -99,6 +99,7 @@ import {
   setGuildActivePresetOp,
 } from './ai/aiPackBindingOps.js';
 import { generateAiReplyOp } from './ai/aiReplyGenerator.js';
+import type { AiMemoryExtractor } from './ai/aiMemoryExtractor.js';
 import type { WebSearchService } from './ai/search/webSearchService.js';
 import {
   previewCompiledPromptAsyncOp,
@@ -164,6 +165,7 @@ export class AiService {
     stScriptHostOverride?: AiStScriptHost,
     private readonly peerChatEnvDefaults?: AiPeerChatEnvConfig,
     private readonly webSearchService?: WebSearchService,
+    private readonly memoryExtractor?: AiMemoryExtractor,
   ) {
     if (ocPresetStoreOverride) {
       this.ocPresetStore = ocPresetStoreOverride;
@@ -197,13 +199,17 @@ export class AiService {
       ...(this.isImageGenAvailable ? { isImageGenAvailable: this.isImageGenAvailable } : {}),
       ...(this.peerChatEnvDefaults ? { peerChatEnvDefaults: this.peerChatEnvDefaults } : {}),
       ...(this.webSearchService ? { webSearchService: this.webSearchService } : {}),
+      ...(this.memoryExtractor ? { memoryExtractor: this.memoryExtractor } : {}),
       timezone: this.timezone,
       debugTraces: this.debugTraces,
     };
   }
 
   async dispose(): Promise<void> {
-    await this.stScriptHost.dispose();
+    await Promise.allSettled([
+      this.stScriptHost.dispose(),
+      this.flushPendingMemoryExtractions(),
+    ]);
   }
 
   getPeerChatEnvDefaults(): AiPeerChatEnvConfig | undefined {
@@ -212,6 +218,14 @@ export class AiService {
 
   getWebSearchService(): WebSearchService | undefined {
     return this.deps.webSearchService;
+  }
+
+  getMemoryExtractor(): AiMemoryExtractor | undefined {
+    return this.deps.memoryExtractor;
+  }
+
+  async flushPendingMemoryExtractions(): Promise<void> {
+    await this.deps.memoryExtractor?.flushPending();
   }
 
   listOcProfiles(): AiOcProfile[] {

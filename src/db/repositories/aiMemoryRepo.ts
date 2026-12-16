@@ -3,6 +3,18 @@ import type Database from 'better-sqlite3';
 export type AiMemoryScopeType = 'user' | 'channel' | 'guild';
 type AiUsageStatus = 'ok' | 'error';
 
+export const PINNED_MEMORY_CATEGORIES = ['address', 'boundary'] as const;
+export const DEFAULT_MAX_PINNED_MEMORIES_PER_SCOPE = 10;
+export const DEFAULT_MAX_MEMORIES_PER_SCOPE = 50;
+
+export function isPinnedMemoryCategory(category: string): boolean {
+  const normalized = category.trim().toLowerCase();
+  return (PINNED_MEMORY_CATEGORIES as readonly string[]).includes(normalized);
+}
+
+const SQL_IS_PINNED = `LOWER(category) IN ('address', 'boundary')`;
+const SQL_IS_REGULAR = `LOWER(category) NOT IN ('address', 'boundary')`;
+
 const MAX_AI_USAGE_LOGS_PER_GUILD = 5000;
 
 const FREE_TIER_AI_MODEL_PREFIXES = [
@@ -193,7 +205,12 @@ function mapUsageLogRow(row: AiUsageLogRow): AiUsageLogRecord {
 
 function normalizeCategory(raw: string): string {
   const cleaned = raw.trim().replace(/[^\p{L}\p{N}_-]/gu, '').slice(0, 24);
-  return cleaned || 'general';
+  if (!cleaned) return 'general';
+  const lower = cleaned.toLowerCase();
+  if (isPinnedMemoryCategory(lower)) {
+    return lower;
+  }
+  return cleaned;
 }
 
 function normalizeContent(raw: string): string {
@@ -203,6 +220,73 @@ function normalizeContent(raw: string): string {
 export class AiMemoryRepo {
   constructor(private readonly db: Database.Database) {}
 
+  private pruneScopePool(params: {
+    guildId: string;
+    scopeType: AiMemoryScopeType;
+    scopeId: string;
+    pinned: boolean;
+    limit: number;
+    protectId?: number;
+  }): void {
+    const safeLimit = Math.floor(params.limit);
+    if (safeLimit <= 0) return;
+    const poolCondition = params.pinned ? SQL_IS_PINNED : SQL_IS_REGULAR;
+
+    if (params.protectId !== undefined) {
+      const keepOthers = Math.max(0, safeLimit - 1);
+      this.db
+        .prepare(
+          `DELETE FROM ai_memories
+           WHERE guild_id = ? AND scope_type = ? AND scope_id = ?
+             AND ${poolCondition}
+             AND id != ?
+             AND id NOT IN (
+               SELECT id FROM ai_memories
+               WHERE guild_id = ? AND scope_type = ? AND scope_id = ?
+                 AND ${poolCondition}
+                 AND id != ?
+               ORDER BY id DESC
+               LIMIT ?
+             )`,
+        )
+        .run(
+          params.guildId,
+          params.scopeType,
+          params.scopeId,
+          params.protectId,
+          params.guildId,
+          params.scopeType,
+          params.scopeId,
+          params.protectId,
+          keepOthers,
+        );
+      return;
+    }
+
+    this.db
+      .prepare(
+        `DELETE FROM ai_memories
+         WHERE guild_id = ? AND scope_type = ? AND scope_id = ?
+           AND ${poolCondition}
+           AND id NOT IN (
+             SELECT id FROM ai_memories
+             WHERE guild_id = ? AND scope_type = ? AND scope_id = ?
+               AND ${poolCondition}
+             ORDER BY id DESC
+             LIMIT ?
+           )`,
+      )
+      .run(
+        params.guildId,
+        params.scopeType,
+        params.scopeId,
+        params.guildId,
+        params.scopeType,
+        params.scopeId,
+        safeLimit,
+      );
+  }
+
   addMemory(input: {
     guildId: string;
     scopeType: AiMemoryScopeType;
@@ -211,6 +295,7 @@ export class AiMemoryRepo {
     content: string;
     createdBy: string;
     maxPerScope?: number;
+    maxPinnedPerScope?: number;
     nowMs?: number;
   }): AiMemoryRecord {
     const category = normalizeCategory(input.category);
@@ -219,7 +304,9 @@ export class AiMemoryRepo {
       throw new Error('记忆内容不能为空');
     }
     const now = input.nowMs ?? Date.now();
-    const maxPerScope = input.maxPerScope ?? 30;
+    const maxPerScope = input.maxPerScope ?? DEFAULT_MAX_MEMORIES_PER_SCOPE;
+    const maxPinnedPerScope = input.maxPinnedPerScope ?? DEFAULT_MAX_PINNED_MEMORIES_PER_SCOPE;
+    const isPinned = isPinnedMemoryCategory(category);
 
     return this.db.transaction(() => {
       const existing = this.db
@@ -231,11 +318,22 @@ export class AiMemoryRepo {
         .get(input.guildId, input.scopeType, input.scopeId, content) as AiMemoryRow | undefined;
 
       if (existing) {
+        const wasPinned = isPinnedMemoryCategory(existing.category);
         this.db
           .prepare(
             `UPDATE ai_memories SET category = ?, created_at = ?, created_by = ? WHERE id = ?`,
           )
           .run(category, now, input.createdBy, existing.id);
+        if (wasPinned !== isPinned) {
+          this.pruneScopePool({
+            guildId: input.guildId,
+            scopeType: input.scopeType,
+            scopeId: input.scopeId,
+            pinned: isPinned,
+            limit: isPinned ? maxPinnedPerScope : maxPerScope,
+            protectId: existing.id,
+          });
+        }
         const updated = this.db
           .prepare('SELECT * FROM ai_memories WHERE id = ?')
           .get(existing.id) as AiMemoryRow;
@@ -258,33 +356,78 @@ export class AiMemoryRepo {
           now,
         );
 
-      if (maxPerScope > 0) {
-        this.db
-          .prepare(
-            `DELETE FROM ai_memories
-             WHERE guild_id = ? AND scope_type = ? AND scope_id = ?
-               AND id NOT IN (
-                 SELECT id FROM ai_memories
-                 WHERE guild_id = ? AND scope_type = ? AND scope_id = ?
-                 ORDER BY id DESC
-                 LIMIT ?
-               )`,
-          )
-          .run(
-            input.guildId,
-            input.scopeType,
-            input.scopeId,
-            input.guildId,
-            input.scopeType,
-            input.scopeId,
-            maxPerScope,
-          );
-      }
+      const insertedId = Number(info.lastInsertRowid);
+      this.pruneScopePool({
+        guildId: input.guildId,
+        scopeType: input.scopeType,
+        scopeId: input.scopeId,
+        pinned: isPinned,
+        limit: isPinned ? maxPinnedPerScope : maxPerScope,
+        protectId: insertedId,
+      });
 
       const inserted = this.db
         .prepare('SELECT * FROM ai_memories WHERE id = ?')
-        .get(Number(info.lastInsertRowid)) as AiMemoryRow;
+        .get(insertedId) as AiMemoryRow;
       return mapMemoryRow(inserted);
+    })();
+  }
+
+  updateMemory(input: {
+    guildId: string;
+    id: number;
+    category?: string;
+    content: string;
+    updatedBy?: string;
+    nowMs?: number;
+    maxPerScope?: number;
+    maxPinnedPerScope?: number;
+  }): AiMemoryRecord | null {
+    const content = normalizeContent(input.content);
+    if (!content) {
+      throw new Error('记忆内容不能为空');
+    }
+    const now = input.nowMs ?? Date.now();
+    const maxPerScope = input.maxPerScope ?? DEFAULT_MAX_MEMORIES_PER_SCOPE;
+    const maxPinnedPerScope = input.maxPinnedPerScope ?? DEFAULT_MAX_PINNED_MEMORIES_PER_SCOPE;
+
+    return this.db.transaction(() => {
+      const existing = this.db
+        .prepare('SELECT * FROM ai_memories WHERE guild_id = ? AND id = ?')
+        .get(input.guildId, input.id) as AiMemoryRow | undefined;
+      if (!existing) {
+        return null;
+      }
+
+      const nextCategory =
+        input.category !== undefined ? normalizeCategory(input.category) : existing.category;
+      const nextCreatedBy = input.updatedBy !== undefined ? input.updatedBy : existing.created_by;
+      const wasPinned = isPinnedMemoryCategory(existing.category);
+      const isNowPinned = isPinnedMemoryCategory(nextCategory);
+
+      this.db
+        .prepare(
+          `UPDATE ai_memories
+           SET category = ?, content = ?, created_by = ?, created_at = ?
+           WHERE guild_id = ? AND id = ?`,
+        )
+        .run(nextCategory, content, nextCreatedBy, now, input.guildId, input.id);
+
+      if (wasPinned !== isNowPinned) {
+        this.pruneScopePool({
+          guildId: existing.guild_id,
+          scopeType: existing.scope_type,
+          scopeId: existing.scope_id,
+          pinned: isNowPinned,
+          limit: isNowPinned ? maxPinnedPerScope : maxPerScope,
+          protectId: existing.id,
+        });
+      }
+
+      const updated = this.db
+        .prepare('SELECT * FROM ai_memories WHERE guild_id = ? AND id = ?')
+        .get(input.guildId, input.id) as AiMemoryRow;
+      return mapMemoryRow(updated);
     })();
   }
 
@@ -292,14 +435,14 @@ export class AiMemoryRepo {
     guildId: string,
     scopeType: AiMemoryScopeType,
     scopeId: string,
-    limit = 30,
+    limit = DEFAULT_MAX_MEMORIES_PER_SCOPE,
   ): AiMemoryRecord[] {
     const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
     const rows = this.db
       .prepare(
         `SELECT * FROM ai_memories
          WHERE guild_id = ? AND scope_type = ? AND scope_id = ?
-         ORDER BY id DESC
+         ORDER BY CASE WHEN ${SQL_IS_PINNED} THEN 0 ELSE 1 END ASC, id DESC
          LIMIT ?`,
       )
       .all(guildId, scopeType, scopeId, safeLimit) as AiMemoryRow[];
@@ -310,9 +453,30 @@ export class AiMemoryRepo {
     guildId: string,
     scopeType: AiMemoryScopeType,
     scopeId: string,
-    limit = 30,
+    limit = DEFAULT_MAX_MEMORIES_PER_SCOPE,
   ): AiMemoryRecord[] {
-    return this.listMemories(guildId, scopeType, scopeId, limit).reverse();
+    const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+    const pinnedRows = this.db
+      .prepare(
+        `SELECT * FROM ai_memories
+         WHERE guild_id = ? AND scope_type = ? AND scope_id = ?
+           AND ${SQL_IS_PINNED}
+         ORDER BY id DESC
+         LIMIT ?`,
+      )
+      .all(guildId, scopeType, scopeId, DEFAULT_MAX_PINNED_MEMORIES_PER_SCOPE) as AiMemoryRow[];
+
+    const regularRows = this.db
+      .prepare(
+        `SELECT * FROM ai_memories
+         WHERE guild_id = ? AND scope_type = ? AND scope_id = ?
+           AND ${SQL_IS_REGULAR}
+         ORDER BY id DESC
+         LIMIT ?`,
+      )
+      .all(guildId, scopeType, scopeId, safeLimit) as AiMemoryRow[];
+
+    return [...pinnedRows.reverse().map(mapMemoryRow), ...regularRows.reverse().map(mapMemoryRow)];
   }
 
   getById(guildId: string, id: number): AiMemoryRecord | null {

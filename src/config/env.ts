@@ -25,6 +25,11 @@ const MAX_SEARCH_MAX_RESULTS = 12;
 const MIN_SEARCH_MAX_FETCH_PAGES = 0;
 const MAX_SEARCH_MAX_FETCH_PAGES = 4;
 
+export const DEFAULT_MEMORY_EXTRACTOR_MODEL = 'paid/gemini-3.5-flash-lite';
+export const DEFAULT_MEMORY_EXTRACTOR_TIMEOUT_MS = 8_000;
+const MIN_MEMORY_EXTRACTOR_TIMEOUT_MS = 2_000;
+const MAX_MEMORY_EXTRACTOR_TIMEOUT_MS = 30_000;
+
 const PEER_BOT_SNOWFLAKE_RE = /^\d{15,22}$/;
 const MAX_ENV_PEER_BOT_IDS = 10;
 const MIN_ENV_PEER_MAX_TURNS = 1;
@@ -75,6 +80,12 @@ export interface SearchEnvConfig {
   maxFetchPages: number;
 }
 
+export interface AiMemoryExtractorEnvConfig {
+  enabled: boolean;
+  model: string;
+  timeoutMs: number;
+}
+
 export interface AppEnv {
   discordToken: string;
   discordClientId: string;
@@ -88,6 +99,7 @@ export interface AppEnv {
   voiceChat?: VoiceChatEnvConfig;
   peerChat?: AiPeerChatEnvConfig;
   search?: SearchEnvConfig;
+  memoryExtractor?: AiMemoryExtractorEnvConfig;
 }
 
 function parseIntInBounds(
@@ -306,6 +318,23 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
         }
       : undefined;
 
+  const memoryExtractorEnabledRaw = source.MEMORY_EXTRACTOR_ENABLED?.trim();
+  const memoryExtractorModelRaw = source.MEMORY_EXTRACTOR_MODEL?.trim();
+  const memoryExtractorTimeoutRaw = source.MEMORY_EXTRACTOR_TIMEOUT_MS?.trim();
+  const memoryExtractor: AiMemoryExtractorEnvConfig | undefined =
+    llm || memoryExtractorEnabledRaw || memoryExtractorModelRaw || memoryExtractorTimeoutRaw
+      ? {
+          enabled: parseBooleanEnv(memoryExtractorEnabledRaw, Boolean(llm)),
+          model: memoryExtractorModelRaw || DEFAULT_MEMORY_EXTRACTOR_MODEL,
+          timeoutMs: parseIntInBounds(
+            memoryExtractorTimeoutRaw,
+            DEFAULT_MEMORY_EXTRACTOR_TIMEOUT_MS,
+            MIN_MEMORY_EXTRACTOR_TIMEOUT_MS,
+            MAX_MEMORY_EXTRACTOR_TIMEOUT_MS,
+          ),
+        }
+      : undefined;
+
   return {
     discordToken,
     discordClientId,
@@ -319,6 +348,7 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
     ...(voiceChat ? { voiceChat } : {}),
     ...(peerChat ? { peerChat } : {}),
     ...(search ? { search } : {}),
+    ...(memoryExtractor ? { memoryExtractor } : {}),
   };
 }
 

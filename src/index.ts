@@ -1,6 +1,11 @@
 import path from 'node:path';
 import { Client, GatewayIntentBits } from 'discord.js';
-import { DEFAULT_VOICE_CHAT_CONFIG_PATH, loadEnv } from './config/env.js';
+import {
+  DEFAULT_MEMORY_EXTRACTOR_MODEL,
+  DEFAULT_MEMORY_EXTRACTOR_TIMEOUT_MS,
+  DEFAULT_VOICE_CHAT_CONFIG_PATH,
+  loadEnv,
+} from './config/env.js';
 import { formatBuildBadge } from './config/buildInfo.js';
 import { createDatabase } from './db/database.js';
 import { GuildConfigRepo } from './db/repositories/guildConfigRepo.js';
@@ -35,6 +40,7 @@ import { WorldEventService } from './services/worldEventService.js';
 import { SocialPetService } from './services/socialPetService.js';
 import { LlmClient } from './services/llmClient.js';
 import { AiPackStore } from './services/ai/packs/packDiskStore.js';
+import { AiMemoryExtractor } from './services/ai/aiMemoryExtractor.js';
 import { AiPeerChatCoordinator } from './services/ai/aiPeerChatCoordinator.js';
 import { SearxngSearchProvider } from './services/ai/search/searxngProvider.js';
 import { WebSearchService } from './services/ai/search/webSearchService.js';
@@ -118,6 +124,18 @@ function main(): void {
           provider: searchProvider,
         })
       : undefined;
+  const memoryExtractor =
+    env.llm && env.memoryExtractor?.enabled !== false
+      ? new AiMemoryExtractor({
+          config: env.memoryExtractor ?? {
+            enabled: true,
+            model: DEFAULT_MEMORY_EXTRACTOR_MODEL,
+            timeoutMs: DEFAULT_MEMORY_EXTRACTOR_TIMEOUT_MS,
+          },
+          llmClient,
+          aiMemoryRepo,
+        })
+      : undefined;
   const aiService = new AiService(
     guildConfigRepo,
     aiMemoryRepo,
@@ -132,6 +150,7 @@ function main(): void {
     undefined,
     env.peerChat,
     webSearchService,
+    memoryExtractor,
   );
   const peerChatCoordinator = new AiPeerChatCoordinator({
     ...(env.peerChat ? { envDefaults: env.peerChat } : {}),

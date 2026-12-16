@@ -5,7 +5,11 @@ import {
 } from 'discord.js';
 import type { GuildConfig } from '../../../config/defaults.js';
 import type { AppContext } from '../../../core/context.js';
-import type { AiMemoryRecord, AiMemoryScopeType } from '../../../db/repositories/aiMemoryRepo.js';
+import {
+  isPinnedMemoryCategory,
+  type AiMemoryRecord,
+  type AiMemoryScopeType,
+} from '../../../db/repositories/aiMemoryRepo.js';
 import {
   createErrorEmbed,
   createInfoEmbed,
@@ -44,7 +48,8 @@ export function formatMemoryListDescription(
 
   for (let i = 0; i < items.length; i++) {
     const m = items[i]!;
-    const line = `• \`#${m.id}\` **[${m.category}]** ${m.content}`;
+    const pinPrefix = isPinnedMemoryCategory(m.category) ? '📌 ' : '';
+    const line = `• \`#${m.id}\` ${pinPrefix}**[${m.category}]** ${m.content}`;
     const remainingAfterThis = items.length - (i + 1);
     const footerReserve =
       remainingAfterThis > 0
@@ -174,7 +179,7 @@ export async function executeAiMemoryGroup(
   const scopeId = resolveScopeId(scope, guildId, interaction.channelId, member.id);
 
   if (sub === 'list') {
-    const items = ctx.services.ai.listMemories(guildId, scope, scopeId, 30);
+    const items = ctx.services.ai.listMemories(guildId, scope, scopeId, 60);
     const description = formatMemoryListDescription(items, 4096);
 
     await interaction.reply({

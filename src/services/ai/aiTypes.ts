@@ -13,6 +13,7 @@ import type { AiPackStore } from './packs/packDiskStore.js';
 import type { CharacterCardPack, PresetPack } from './packs/packTypesAndBuiltins.js';
 import type { AiChatArchiveWriter } from './aiChatArchive.js';
 import type { AiInputSanitizerStore } from './aiInputSanitizer.js';
+import type { AiMemoryExtractor } from './aiMemoryExtractor.js';
 import type { AiPluginProfileId, AiPluginStepTrace } from './plugins/pluginTypes.js';
 import type { AiStScriptHost } from './plugins/stScriptHost/stScriptHost.js';
 import type { AiStScriptStore } from './plugins/stScriptHost/stScriptStore.js';
@@ -248,6 +249,7 @@ export interface AiServiceRuntimeDeps {
   isImageGenAvailable?: () => boolean;
   peerChatEnvDefaults?: AiPeerChatEnvConfig;
   webSearchService?: WebSearchService;
+  memoryExtractor?: AiMemoryExtractor;
   timezone: string;
   debugTraces: Map<string, ChannelDebugTrace>;
 }

@@ -39,6 +39,7 @@ import type { PresetCotStripConfig } from './packs/packTypesAndBuiltins.js';
 import { listBuiltinOcPoses } from './selfie/selfiePresetStore.js';
 import { resolveTurnSelfiePromptOp } from './selfie/selfieShotPlanner.js';
 import { prepareReplyTurnContext } from './aiHistoryAndVision.js';
+import type { MemoryExtractorSpeakerRelation } from './aiMemoryExtractor.js';
 import { hasPeerEndTag } from './aiPeerChatCoordinator.js';
 import {
   buildRefusalSoftLandingMessages,
@@ -1158,6 +1159,39 @@ export async function generateAiReplyOp(
       } catch {
         // Best-effort chat archive persistence
       }
+    }
+
+    if (
+      aiCfg.memoryEnabled &&
+      !input.isPeerBotAuthor &&
+      !input.isPeerTopicOpener &&
+      !selfie.hasPromptInjectionTag &&
+      cleanedText.length > 0 &&
+      !isSafetyRefusalReply(cleanedText) &&
+      !isSafetyRefusalReply(finalReplyText) &&
+      deps.memoryExtractor?.isEnabled()
+    ) {
+      const currentSpeakerProfile = aiCfg.userProfiles.find((p) => p.userId === input.userId);
+      const speakerRelation: MemoryExtractorSpeakerRelation =
+        currentSpeakerProfile?.relation ?? 'normal';
+      void deps.memoryExtractor.extractAndApply({
+        guildId: input.guildId,
+        channelId: input.channelId,
+        userId: input.userId,
+        userName: turnCtx.effectiveUserName,
+        speakerRelation,
+        rawUserText,
+        assistantReply: cleanedText,
+        recentContext: turnCtx.recentSearchContext.slice(-2),
+        personaName: resolved.card.personaName,
+        maxMemoriesPerScope: aiCfg.maxMemoriesPerScope,
+        inputSanitizerEnabled,
+        sanitizerStore: deps.inputSanitizerStore,
+        regexRules: effectiveRegexRules,
+        inputPricePer1MUsd: aiCfg.inputPricePer1MUsd,
+        outputPricePer1MUsd: aiCfg.outputPricePer1MUsd,
+        nowMs: Date.now(),
+      });
     }
 
     const showSearchSources = sanitizeAiWebSearchConfig(aiCfg.webSearch).showSources;

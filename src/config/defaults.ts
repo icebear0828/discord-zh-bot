@@ -829,7 +829,7 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   temperature: 0.85,
   maxTokens: 4096,
   contextWindowMessages: 20,
-  maxMemoriesPerScope: 30,
+  maxMemoriesPerScope: 50,
   memoryEnabled: true,
   visionEnabled: true,
   inputPricePer1MUsd: 0,

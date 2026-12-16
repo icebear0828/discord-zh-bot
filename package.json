@@ -13,6 +13,7 @@
     "deploy-commands": "tsx src/deploy-commands.ts",
     "e2e": "tsx scripts/e2e/e2e-check.ts",
     "e2e:llm": "tsx scripts/e2e/e2e-llm.ts",
+    "e2e:memory": "tsx scripts/e2e/e2e-memory.ts",
     "e2e:search": "tsx scripts/e2e/e2e-search.ts",
     "e2e:image": "tsx scripts/e2e/e2e-image.ts",
     "e2e:img2img": "tsx scripts/e2e/e2e-img2img.ts",

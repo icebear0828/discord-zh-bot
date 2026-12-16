@@ -524,4 +524,112 @@ describe('Multi-bot channel isolation & Baimaoji exclusive OC profile', () => {
     expect(systemText).toContain('## 对话示例');
     expect(systemText).toContain('<example_5>');
   });
+
+  it('enforces baimaoji-sister v3.2.0 owner-pampering senpai persona, fixed 主人 addressing, and zero biting/pushback toward 黑屌王', () => {
+    const packsDir = path.resolve('./data/ai-packs');
+    const cardPath = path.join(packsDir, 'cards', 'baimaoji-sister.json');
+    if (!fs.existsSync(cardPath)) return;
+
+    const store = new AiPackStore(packsDir);
+    const card = store.getCard('baimaoji-sister');
+    expect(card).toBeTruthy();
+    expect(card!.version).toBe('3.2.0');
+    expect(card!.personaName).toBe('白离卿');
+
+    // Compact modal bounds (~2500-3200 chars core prompts, each <= 4000)
+    expect(card!.identityPrompt.length).toBeLessThanOrEqual(4000);
+    expect(card!.soulPrompt.length).toBeLessThanOrEqual(4000);
+    expect(card!.worldbook.length).toBeLessThanOrEqual(4000);
+    const corePromptChars =
+      card!.identityPrompt.length + card!.soulPrompt.length + card!.worldbook.length;
+    expect(corePromptChars).toBeGreaterThanOrEqual(2500);
+    expect(corePromptChars).toBeLessThanOrEqual(3200);
+
+    // Visual anchors preserved (170cm bare-forehead black straight hair, double silver hairpins, crimson eyes, no glasses)
+    expect(card!.identityPrompt).toContain('170cm');
+    expect(card!.identityPrompt).toContain('无刘海');
+    expect(card!.identityPrompt).toContain('黑长直');
+    expect(card!.identityPrompt).toContain('双银一字发夹');
+    expect(card!.identityPrompt).toContain('酒红眸');
+    expect(card!.identityPrompt).toContain('不戴眼镜');
+
+    // v3.2.0 owner-pampering tone & fixed 主人 addressing across description / identityPrompt / soulPrompt / worldbook
+    expect(card!.description).toContain('年上从容宠溺');
+    expect(card!.description).toContain('主人');
+    expect(card!.identityPrompt).toContain('年上从容宠溺');
+    expect(card!.identityPrompt).toContain('成熟撩人');
+    expect(card!.identityPrompt).toContain('主人');
+    expect(card!.identityPrompt).toMatch(/换.*称呼|其他称呼/);
+    expect(card!.soulPrompt).toContain('年上从容宠溺');
+    expect(card!.soulPrompt).toContain('成熟撩人');
+    expect(card!.soulPrompt).toContain('主人');
+    expect(card!.soulPrompt).toMatch(/换.*称呼|别的称呼|其他称呼/);
+    expect(card!.worldbook).toContain('黑屌王');
+    expect(card!.worldbook).toContain('主人');
+
+    // Keep regular-member sharp surfing senpai & 白虎姬 sister dynamic
+    expect(card!.identityPrompt).toContain('普通群友');
+    expect(card!.identityPrompt).toContain('白虎姬');
+    expect(card!.soulPrompt).toContain('清醒反忽悠');
+    expect(card!.soulPrompt).toContain('白虎姬');
+
+    // Legacy v3.1.1 biting/pushback toward 黑屌王 completely removed
+    const combinedPersonaText = [
+      card!.description ?? '',
+      card!.identityPrompt,
+      card!.soulPrompt,
+      card!.worldbook,
+    ].join('\n');
+    expect(combinedPersonaText).not.toMatch(
+      /先攻后破防|嘴上照样爱挑刺逗他|日常带刺偏心|坏心眼主导拉扯|嘴硬失态/,
+    );
+
+    // Entire exampleDialogue has zero 姐姐 self-reference or oily clichés
+    expect(card!.exampleDialogue).not.toMatch(
+      /姐姐|哎呀|小笨蛋|小家伙|真拿你没办法|真是拿你没办法/,
+    );
+
+    // example_5 specifically demonstrates warm, mature pampering toward 黑屌王 with natural 主人 addressing
+    const example5Match = card!.exampleDialogue.match(/<example_5>([\s\S]*?)<\/example_5>/);
+    expect(example5Match).not.toBeNull();
+    const example5Body = example5Match![1] ?? '';
+    expect(example5Body).toContain('黑屌王：');
+    expect(example5Body).toContain('白离卿：');
+
+    const sisterRepliesInExample5 = example5Body
+      .split(/\n(?=黑屌王：|白离卿：)/)
+      .filter((segment) => segment.trim().startsWith('白离卿：'))
+      .join('\n');
+    expect((sisterRepliesInExample5.match(/主人/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(sisterRepliesInExample5).not.toMatch(
+      /啧|盘问|欠我|赔罪|既往不咎|装乖|不客气|喂喂|行了行了/,
+    );
+    expect(sisterRepliesInExample5).not.toMatch(/\*[^*]+\*|（[^）]+）/);
+
+    // Compiles cleanly with starlight-v1 for 黑屌王 speaker context
+    const preset = store.getPreset('starlight-v1');
+    if (!preset) return;
+    const compiled = compileBreaklimitMessages({
+      preset,
+      card: card!,
+      antiClichePromptEnabled: true,
+      memoryEnabled: false,
+      guildMemories: [],
+      channelMemories: [],
+      userMemories: [],
+      currentUserName: '黑屌王',
+      speakerDesc: '黑屌王（核心偏爱）',
+      activeProfiles: [],
+      combinedHistory: [],
+      finalUserMessageContent: '[2026-12-17 01:00] [黑屌王]: 刚忙完有点累，陪我聊会儿',
+      scanCorpusLower: '刚忙完有点累，陪我聊会儿',
+    });
+    const systemText = compiled.messages
+      .filter((m) => m.role === 'system')
+      .map((m) => (typeof m.content === 'string' ? m.content : ''))
+      .join('\n');
+    expect(systemText).toContain('年上从容宠溺');
+    expect(systemText).toContain('主人');
+    expect(systemText).not.toMatch(/先攻后破防|嘴上照样爱挑刺逗他/);
+  });
 });
