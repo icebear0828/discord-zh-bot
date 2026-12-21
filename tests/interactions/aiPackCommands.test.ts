@@ -2,18 +2,25 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  ComponentType,
   MessageFlags,
   PermissionFlagsBits,
   type APIEmbed,
   type AttachmentBuilder,
+  type ButtonInteraction,
   type ChatInputCommandInteraction,
+  type Interaction,
+  type StringSelectMenuInteraction,
 } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { aiCommand } from '../../src/commands/ai/ai.js';
 import type { AppContext } from '../../src/core/context.js';
+import { routeInteraction } from '../../src/interactions/router.js';
 import { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
+import { createBuiltinDefaultPreset } from '../../src/services/ai/packs/packTypesAndBuiltins.js';
 import { LlmClient } from '../../src/services/llmClient.js';
-import { createTestCtx } from '../helpers/testContext.js';
+import { buildMenuMessage } from '../../src/ui/menuBuilder.js';
+import { createTestCtx, makeMockMember, makeMockUser } from '../helpers/testContext.js';
 
 interface ReplyPayload {
   embeds?: ReadonlyArray<{ toJSON(): APIEmbed }>;
@@ -391,6 +398,310 @@ describe('/ai preset, card & debug slash commands', () => {
     });
     await aiCommand.execute(useCardGuild.interaction, ctx);
     expect(ctx.repos.guildConfig.getOrCreate('g1').ai.activeCardId).toBe('rinne');
+
+    ctx.db.close();
+  });
+
+  it('supports /ai preset|card history, diff (snapshot & peer), targeted rollback, non-clobbering forceId import, and admin_ai:packs UI', async () => {
+    const store = new AiPackStore(tmpDir);
+    store.ensureInitialized();
+
+    const basePreset = createBuiltinDefaultPreset();
+    store.savePreset(
+      {
+        ...basePreset,
+        id: 'starlight-v1',
+        name: '星光基线',
+        version: '1.0.0',
+        prompts: [
+          {
+            id: 'main',
+            name: '主指令',
+            enabled: true,
+            role: 'system',
+            position: 'top',
+            content: '原始基线提示词内容。'.repeat(12),
+          },
+          ...basePreset.prompts,
+        ],
+      },
+      1000,
+    );
+    store.savePreset(
+      {
+        ...basePreset,
+        id: 'starlight-v1',
+        name: '星光迭代版',
+        version: '1.1.0',
+        changelog: '精简主指令体积',
+        targetModels: ['pg/gemini-helium'],
+        prompts: [
+          {
+            id: 'main',
+            name: '主指令',
+            enabled: true,
+            role: 'system',
+            position: 'top',
+            content: '精简后的提示词。',
+          },
+          ...basePreset.prompts,
+        ],
+      },
+      2000,
+    );
+
+    const mockFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          ...basePreset,
+          id: 'starlight-v1',
+          name: '独立分支预设',
+          version: '1.0.0',
+          parentId: 'starlight-v1',
+          targetModels: ['pg/gemini-helium'],
+          changelog: '克隆为独立分支',
+        }),
+        { status: 200 },
+      );
+
+    const ctx = createPackTestCtx(store, mockFetch);
+
+    // 1. Import native preset JSON carrying id:'starlight-v1' with explicit id:'starlight-slim' must NOT clobber 'starlight-v1'
+    const impFork = makeCmdInteraction({
+      userId: 'admin1',
+      isAdmin: true,
+      group: 'preset',
+      sub: 'import',
+      strings: { id: 'starlight-slim', activate: 'none' },
+      attachment: { name: 'starlight-v1.json', size: 1024, url: 'https://cdn.discord.local/slim.json' },
+    });
+    await aiCommand.execute(impFork.interaction, ctx);
+    expect(store.getPreset('starlight-slim')?.name).toBe('独立分支预设');
+    expect(store.getPreset('starlight-v1')?.version).toBe('1.1.0');
+    expect(store.listHistory('preset', 'starlight-v1')).toHaveLength(1);
+
+    // 2. /ai preset history shows metadata, hash, and numbered snapshots
+    const histCmd = makeCmdInteraction({
+      userId: 'admin1',
+      isAdmin: true,
+      group: 'preset',
+      sub: 'history',
+      strings: { id: 'starlight-v1' },
+    });
+    await aiCommand.execute(histCmd.interaction, ctx);
+    const histPayload = (histCmd.reply.mock.calls[0] as unknown as [ReplyPayload])[0];
+    expect(histPayload.embeds?.[0]?.toJSON().title).toContain('starlight-v1');
+    expect(histPayload.embeds?.[0]?.toJSON().description).toContain('#1');
+    expect(histPayload.embeds?.[0]?.toJSON().description).toContain('v1.0.0');
+    expect(histPayload.embeds?.[0]?.toJSON().description).toContain('pg/gemini-helium');
+
+    // 3. /ai preset diff against snapshot (#1 default) and against peer preset ('starlight-v1')
+    const diffSnapCmd = makeCmdInteraction({
+      userId: 'admin1',
+      isAdmin: true,
+      group: 'preset',
+      sub: 'diff',
+      strings: { id: 'starlight-v1' },
+    });
+    await aiCommand.execute(diffSnapCmd.interaction, ctx);
+    const diffSnapPayload = (diffSnapCmd.reply.mock.calls[0] as unknown as [ReplyPayload])[0];
+    expect(diffSnapPayload.embeds?.[0]?.toJSON().description).toContain('main');
+    expect(diffSnapPayload.files?.length).toBe(1);
+
+    const diffPeerCmd = makeCmdInteraction({
+      userId: 'admin1',
+      isAdmin: true,
+      group: 'preset',
+      sub: 'diff',
+      strings: { id: 'starlight-slim', against: 'starlight-v1' },
+    });
+    await aiCommand.execute(diffPeerCmd.interaction, ctx);
+    const diffPeerPayload = (diffPeerCmd.reply.mock.calls[0] as unknown as [ReplyPayload])[0];
+    expect(diffPeerPayload.embeds?.[0]?.toJSON().description).toContain('starlight-v1');
+
+    // 4. /ai preset rollback with explicit target:'v1.0.0'
+    const rbCmd = makeCmdInteraction({
+      userId: 'admin1',
+      isAdmin: true,
+      group: 'preset',
+      sub: 'rollback',
+      strings: { id: 'starlight-v1', target: 'v1.0.0' },
+    });
+    await aiCommand.execute(rbCmd.interaction, ctx);
+    expect(store.getPreset('starlight-v1')?.version).toBe('1.0.0');
+
+    // 5. Admin UI tab admin_ai:packs — navigate, switch preset, select snapshot diff preview, confirm rollback, reload, non-admin guard
+    const makeBtn = (customId: string, isAdmin: boolean) => {
+      const update = vi.fn(async () => undefined);
+      const interaction = {
+        customId,
+        guildId: 'g1',
+        channelId: 'c_lab',
+        guild: { id: 'g1', name: '测试服' },
+        user: makeMockUser({ id: isAdmin ? 'admin1' : 'u1' }),
+        member: makeMockMember(isAdmin ? 'admin1' : 'u1', { isAdmin }),
+        inCachedGuild: () => true,
+        isChatInputCommand: () => false,
+        isButton: () => true,
+        isStringSelectMenu: () => false,
+        isUserSelectMenu: () => false,
+        isRoleSelectMenu: () => false,
+        isChannelSelectMenu: () => false,
+        isModalSubmit: () => false,
+        isRepliable: () => true,
+        update,
+        reply: vi.fn(async () => undefined),
+      } as unknown as ButtonInteraction & Interaction;
+      return { interaction, update };
+    };
+
+    const makeSel = (customId: string, values: string[], isAdmin: boolean) => {
+      const update = vi.fn(async () => undefined);
+      const interaction = {
+        customId,
+        guildId: 'g1',
+        channelId: 'c_lab',
+        guild: { id: 'g1', name: '测试服' },
+        values,
+        user: makeMockUser({ id: isAdmin ? 'admin1' : 'u1' }),
+        member: makeMockMember(isAdmin ? 'admin1' : 'u1', { isAdmin }),
+        inCachedGuild: () => true,
+        isChatInputCommand: () => false,
+        isButton: () => false,
+        isStringSelectMenu: () => true,
+        isUserSelectMenu: () => false,
+        isRoleSelectMenu: () => false,
+        isChannelSelectMenu: () => false,
+        isModalSubmit: () => false,
+        isRepliable: () => true,
+        update,
+        reply: vi.fn(async () => undefined),
+      } as unknown as StringSelectMenuInteraction & Interaction;
+      return { interaction, update };
+    };
+
+    const deniedPacksNav = makeBtn('menu:nav:admin_ai:packs', false);
+    await routeInteraction(deniedPacksNav.interaction, ctx);
+    expect(
+      (deniedPacksNav.update.mock.calls[0] as unknown as [ReplyPayload])[0].embeds?.[0]?.toJSON().description,
+    ).toContain('权限不足');
+
+    const deniedSwitchPreset = makeSel('menu:admin_ai_packs_preset', ['starlight-v1'], false);
+    await routeInteraction(deniedSwitchPreset.interaction, ctx);
+    expect(
+      (deniedSwitchPreset.update.mock.calls[0] as unknown as [ReplyPayload])[0].embeds?.[0]?.toJSON().description,
+    ).toContain('权限不足');
+
+    const deniedRollbackBtn = makeBtn('menu:admin:ai_packs_rollback_confirm:1', false);
+    await routeInteraction(deniedRollbackBtn.interaction, ctx);
+    expect(
+      (deniedRollbackBtn.update.mock.calls[0] as unknown as [ReplyPayload])[0].embeds?.[0]?.toJSON().description,
+    ).toContain('权限不足');
+
+    const navFromSelect = makeSel('menu:admin_ai_preset', ['nav:packs'], true);
+    await routeInteraction(navFromSelect.interaction, ctx);
+    expect(
+      (navFromSelect.update.mock.calls[0] as unknown as [ReplyPayload])[0].embeds?.[0]?.toJSON().title,
+    ).toContain('预设切换');
+
+    const switchPreset = makeSel('menu:admin_ai_packs_preset', ['starlight-v1'], true);
+    await routeInteraction(switchPreset.interaction, ctx);
+    expect(ctx.repos.guildConfig.getOrCreate('g1').ai.activePresetId).toBe('starlight-v1');
+
+    // Pin previewed snapshot by contentHash so an intervening save cannot cause TOCTOU rollback of wrong version
+    const targetEntry = store.listHistory('preset', 'starlight-v1')[0]!;
+    const pickSnap = makeSel('menu:admin_ai_packs_snapshot', [`snap:${targetEntry.contentHash}`], true);
+    await routeInteraction(pickSnap.interaction, ctx);
+    expect(
+      (pickSnap.update.mock.calls[0] as unknown as [ReplyPayload])[0].embeds?.[0]?.toJSON().description,
+    ).toContain('预演对比');
+
+    // Intervening write shifts positional #1 -> #2 before admin clicks confirm
+    store.savePreset(
+      {
+        ...basePreset,
+        id: 'starlight-v1',
+        name: '并发插入版本',
+        version: '1.2.0',
+      },
+      9999,
+    );
+
+    const confirmRb = makeBtn(`menu:admin:ai_packs_rollback_confirm:${targetEntry.contentHash}`, true);
+    await routeInteraction(confirmRb.interaction, ctx);
+    expect(store.getPreset('starlight-v1')?.version).toBe(targetEntry.version);
+    expect(store.getPreset('starlight-v1')?.name).toBe('星光迭代版');
+
+    const reloadBtn = makeBtn('menu:admin:ai_packs_reload', true);
+    await routeInteraction(reloadBtn.interaction, ctx);
+    expect(
+      (reloadBtn.update.mock.calls[0] as unknown as [ReplyPayload])[0].embeds?.[0]?.toJSON().description,
+    ).toContain('重新扫描磁盘仓库');
+
+    // Duplicate contentHash in history (v1 -> v2 -> rollback(v1) -> v3) must render unique select option values and <=1 default
+    store.savePreset({ ...basePreset, id: 'dup-hash', name: 'V1', version: '1.0.0' }, 10_000);
+    store.savePreset({ ...basePreset, id: 'dup-hash', name: 'V2', version: '1.1.0' }, 11_000);
+    store.rollbackPreset('dup-hash', '#1', 12_000);
+    store.savePreset({ ...basePreset, id: 'dup-hash', name: 'V3', version: '1.2.0' }, 13_000);
+    const dupHistory = store.listHistory('preset', 'dup-hash');
+    expect(dupHistory.length).toBeGreaterThanOrEqual(3);
+    const repeatedHash = dupHistory[0]!.contentHash;
+    expect(dupHistory.filter((h) => h.contentHash === repeatedHash).length).toBe(2);
+
+    ctx.services.ai.setGuildActivePreset('g1', 'dup-hash');
+    const dupView = buildMenuMessage(
+      ctx,
+      'g1',
+      { id: 'admin1', displayName: 'Admin', avatarUrl: 'https://cdn.discordapp.com/embed/avatars/0.png', isAdmin: true },
+      { page: 'admin_ai', tab: 'packs', packTargetSnapshot: repeatedHash },
+    );
+    const snapRow = dupView.components[1]!.toJSON().components[0]!;
+    expect(snapRow.type).toBe(ComponentType.StringSelect);
+    if (snapRow.type === ComponentType.StringSelect) {
+      const vals = snapRow.options.map((o) => o.value);
+      expect(new Set(vals).size).toBe(vals.length);
+      expect(snapRow.options.filter((o) => o.default === true)).toHaveLength(1);
+    }
+
+    // 6. Symmetric /ai card history, diff, and targeted rollback
+    const baseCard = store.getCard('community')!;
+    store.saveCard({ ...baseCard, id: 'card-ver', version: '1.0.0', identityPrompt: '旧版人设' }, 3000);
+    store.saveCard({ ...baseCard, id: 'card-ver', version: '1.1.0', identityPrompt: '新版扩写人设' }, 4000);
+
+    const cardHistCmd = makeCmdInteraction({
+      userId: 'admin1',
+      isAdmin: true,
+      group: 'card',
+      sub: 'history',
+      strings: { id: 'card-ver' },
+    });
+    await aiCommand.execute(cardHistCmd.interaction, ctx);
+    expect(
+      (cardHistCmd.reply.mock.calls[0] as unknown as [ReplyPayload])[0].embeds?.[0]?.toJSON().description,
+    ).toContain('v1.0.0');
+
+    const cardDiffCmd = makeCmdInteraction({
+      userId: 'admin1',
+      isAdmin: true,
+      group: 'card',
+      sub: 'diff',
+      strings: { id: 'card-ver' },
+    });
+    await aiCommand.execute(cardDiffCmd.interaction, ctx);
+    expect(
+      (cardDiffCmd.reply.mock.calls[0] as unknown as [ReplyPayload])[0].embeds?.[0]?.toJSON().description,
+    ).toContain('identityPrompt');
+
+    const cardRbCmd = makeCmdInteraction({
+      userId: 'admin1',
+      isAdmin: true,
+      group: 'card',
+      sub: 'rollback',
+      strings: { id: 'card-ver', target: '#1' },
+    });
+    await aiCommand.execute(cardRbCmd.interaction, ctx);
+    expect(store.getCard('card-ver')?.version).toBe('1.0.0');
+    expect(store.getCard('card-ver')?.identityPrompt).toBe('旧版人设');
 
     ctx.db.close();
   });

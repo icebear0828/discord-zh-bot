@@ -338,7 +338,8 @@ describe('OC selfie Slice 2: Sidecar Shot Planner, anti-crop guardrails, selecti
         .join('\n');
       expect(sysPrompt).not.toContain('[SELFIE:');
       expect(sysPrompt).not.toContain('"nsfw"');
-      expect(capturedBodies[1]!.max_tokens).toBeLessThanOrEqual(1024);
+      // Budget >= 2048 so models with hidden reasoning tokens (e.g. gemini-helium) do not truncate JSON
+      expect(capturedBodies[1]!.max_tokens).toBe(2048);
 
       if (res.ok) {
         expect(res.selfiePrompt).toBeDefined();

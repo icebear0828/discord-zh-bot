@@ -3,12 +3,58 @@ import { commands } from '../../src/commands/registry.js';
 
 const DISCORD_NAME_REGEX = /^[-_\u02BC\p{L}\p{N}\p{sc=Deva}\p{sc=Thai}]{1,32}$/u;
 
+interface JsonChoiceLike {
+  name: string;
+  value: string | number;
+  name_localizations?: Record<string, string>;
+}
+
 interface JsonOptionLike {
   name: string;
   description: string;
   name_localizations?: Record<string, string>;
   description_localizations?: Record<string, string>;
+  choices?: JsonChoiceLike[];
   options?: JsonOptionLike[];
+}
+
+function countCommandChars(node: JsonOptionLike, useZhCn: boolean): number {
+  const name = useZhCn ? (node.name_localizations?.['zh-CN'] ?? node.name) : node.name;
+  const desc = useZhCn
+    ? (node.description_localizations?.['zh-CN'] ?? node.description)
+    : node.description;
+  let total = name.length + desc.length;
+  for (const ch of node.choices ?? []) {
+    const chName = useZhCn ? (ch.name_localizations?.['zh-CN'] ?? ch.name) : ch.name;
+    total += chName.length + String(ch.value).length;
+  }
+  for (const child of node.options ?? []) {
+    total += countCommandChars(child, useZhCn);
+  }
+  return total;
+}
+
+function countCommandMaxPerFieldChars(node: JsonOptionLike): number {
+  const maxName = Math.max(
+    node.name.length,
+    ...Object.values(node.name_localizations ?? {}).map((s) => s.length),
+  );
+  const maxDesc = Math.max(
+    node.description.length,
+    ...Object.values(node.description_localizations ?? {}).map((s) => s.length),
+  );
+  let total = maxName + maxDesc;
+  for (const ch of node.choices ?? []) {
+    const maxChoiceName = Math.max(
+      ch.name.length,
+      ...Object.values(ch.name_localizations ?? {}).map((s) => s.length),
+    );
+    total += maxChoiceName + String(ch.value).length;
+  }
+  for (const child of node.options ?? []) {
+    total += countCommandMaxPerFieldChars(child);
+  }
+  return total;
 }
 
 function validateNode(node: JsonOptionLike, path: string): void {
@@ -46,6 +92,18 @@ describe('command registry localization & Discord constraints', () => {
       }
 
       validateNode(json, json.name);
+      expect(
+        countCommandChars(json, false),
+        `${json.name} default combined char count must be <= 4000`,
+      ).toBeLessThanOrEqual(4000);
+      expect(
+        countCommandChars(json, true),
+        `${json.name} zh-CN combined char count must be <= 4000`,
+      ).toBeLessThanOrEqual(4000);
+      expect(
+        countCommandMaxPerFieldChars(json),
+        `${json.name} worst-case max-per-field combined char count must be <= 4000`,
+      ).toBeLessThanOrEqual(4000);
     }
 
     expect(names.has('menu')).toBe(true);

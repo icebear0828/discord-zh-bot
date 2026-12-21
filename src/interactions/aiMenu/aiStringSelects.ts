@@ -5,6 +5,7 @@ import { listOcOutfits } from '../../services/ai/selfie/selfieOutfitsAndOotd.js'
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import type { MenuActor } from '../../ui/menuShared.js';
 import { ADMIN_DENIED_FEEDBACK } from '../menuHelpers.js';
+import { tryHandleAiPacksStringSelect } from './aiPacksMenuActions.js';
 import { tryHandleAiPluginStringSelect } from './aiPluginMenuActions.js';
 
 export async function tryHandleAiMenuStringSelect(
@@ -15,6 +16,9 @@ export async function tryHandleAiMenuStringSelect(
   parts: readonly string[],
 ): Promise<boolean> {
   if (await tryHandleAiPluginStringSelect(interaction, ctx, guildId, actor, parts)) {
+    return true;
+  }
+  if (await tryHandleAiPacksStringSelect(interaction, ctx, guildId, actor, parts)) {
     return true;
   }
 
@@ -288,6 +292,12 @@ export async function tryHandleAiMenuStringSelect(
   }
 
   const rawSelected = interaction.values[0];
+  if (rawSelected === 'nav:packs') {
+    await interaction.update(
+      buildMenuMessage(ctx, guildId, actor, { page: 'admin_ai', tab: 'packs' }),
+    );
+    return true;
+  }
   if (rawSelected?.startsWith('card:')) {
     const cardId = rawSelected.slice('card:'.length);
     const res = ctx.services.ai.setGuildActiveCard(guildId, cardId);

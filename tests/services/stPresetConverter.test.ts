@@ -487,4 +487,36 @@ describe('stPresetConverter (Native & SillyTavern preset/card importer)', () => 
       { label: '双向别名', scope: 'both', enabled: false },
     ]);
   });
+
+  it('preserves optional version metadata on native import, honors forceId, and keeps SillyTavern export clean', () => {
+    const nativeWithMeta: PresetPack = {
+      ...createBuiltinDefaultPreset(),
+      id: 'starlight-v1',
+      name: '星光精简候选',
+      version: '1.1.0',
+      parentId: 'default-chat',
+      targetModels: ['pg/gemini-helium', 'paid/gemini-4-carbon'],
+      changelog: '精简冗余护栏',
+      tags: ['slim', 'helium'],
+      updatedAt: '2026-12-21',
+    };
+
+    const imported = importPresetFromUnknownJson(nativeWithMeta, { forceId: 'starlight-helium' });
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+
+    expect(imported.pack.id).toBe('starlight-helium');
+    expect(imported.pack.parentId).toBe('default-chat');
+    expect(imported.pack.targetModels).toEqual(['pg/gemini-helium', 'paid/gemini-4-carbon']);
+    expect(imported.pack.changelog).toBe('精简冗余护栏');
+    expect(imported.pack.tags).toEqual(['slim', 'helium']);
+    expect(imported.pack.updatedAt).toBe('2026-12-21');
+
+    // Standard ST export does not leak bot-only lineage fields
+    const stExport = exportPresetToSillyTavernJson(imported.pack);
+    expect('parentId' in stExport).toBe(false);
+    expect('targetModels' in stExport).toBe(false);
+    expect('changelog' in stExport).toBe(false);
+    expect(stExport.chat_completion_source).toBe('custom');
+  });
 });

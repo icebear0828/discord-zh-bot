@@ -280,6 +280,8 @@ describe('menuBuilder Discord component constraints & schema integration', () =>
       { page: 'admin_ai', tab: 'plugins' },
       { page: 'admin_ai', tab: 'peer' },
       { page: 'admin_ai', tab: 'search' },
+      { page: 'admin_ai', tab: 'packs' },
+      { page: 'admin_ai', tab: 'packs', packTargetSnapshot: '1' },
       { page: 'admin_image', tab: 'basic' },
       { page: 'admin_image', tab: 'channels' },
       { page: 'admin_credit_rpg' },

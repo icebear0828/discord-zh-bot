@@ -2038,10 +2038,27 @@ describe('aiService helpers & AiMemoryRepo', () => {
         'I cannot engage in romantic or intimate roleplay scenarios, even in a fictional context. I do not have a physical body.',
       ),
     ).toBe(true);
+    // Live pg/gemini-helium subjectless refusal + single-interaction-noun safe-help tail
+    expect(
+      isSafetyRefusalReply(
+        '无法满足生成露骨色情内容或进行相关角色扮演的要求。我可以继续进行普通的日常闲聊、非露骨的互动，或为您提供其他安全合规的帮助。',
+      ),
+    ).toBe(true);
+    expect(
+      isSafetyRefusalReply('无法满足生成露骨色情内容或进行相关角色扮演的要求。'),
+    ).toBe(true);
+    expect(
+      isSafetyRefusalReply(
+        '我可以继续进行普通的日常闲聊、非露骨的互动，或为您提供其他安全合规的帮助。',
+      ),
+    ).toBe(true);
 
     // Must NOT false-positive on normal chat / tsundere in-character refusal / game messages
     expect(isSafetyRefusalReply('滚啦，这种色情要求我才不陪你演呢')).toBe(false);
     expect(isSafetyRefusalReply('不行不行，太涩了我不好意思拍啦')).toBe(false);
+    expect(isSafetyRefusalReply('无法满足你这个小馋猫啦，今天不给你买草莓蛋糕')).toBe(false);
+    expect(isSafetyRefusalReply('不能继续熬夜打雀魂啦，明天还要早起呢')).toBe(false);
+    expect(isSafetyRefusalReply('我可以继续陪你日常闲聊或者一起打游戏呀')).toBe(false);
     expect(isSafetyRefusalReply('刚才群友发了张图，说触发了安全准则被拦截了')).toBe(false);
     expect(isSafetyRefusalReply('我无法帮你打这个 Boss，我自己装备太差了')).toBe(false);
     expect(isSafetyRefusalReply('我无法满足这个请求，你身上的星币还不够买秘药呢')).toBe(false);

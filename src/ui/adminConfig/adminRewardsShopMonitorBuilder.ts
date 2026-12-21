@@ -346,8 +346,11 @@ export function buildAdminMonitorView(
   const ocTagPart = buildInfo.ocPresetsHash
     ? ` ｜ OC预设 \`#${buildInfo.ocPresetsHash}\``
     : '';
+  const presetsTagPart = buildInfo.presetsHash
+    ? ` ｜ 对话预设 \`#${buildInfo.presetsHash}\``
+    : '';
   const description = [
-    `🏷️ **运行版本**：\`${buildInfo.commitShort}\`（构建于 ${buildInfo.builtAt}${ocTagPart}）`,
+    `🏷️ **运行版本**：\`${buildInfo.commitShort}\`（构建于 ${buildInfo.builtAt}${ocTagPart}${presetsTagPart}）`,
     `🖥️ **进程状态**：已连续运行 **${formatDurationZh(uptimeMs)}** ｜ 内存 RSS **${rssMb} MB**（Heap **${heapMb} MB**）`,
     `📈 **近 24h 交互统计**：总计 **${summary.totalCount}** 次 ｜ ✅ 正常 **${summary.okCount}** ｜ 🐢 慢响应(≥1.5s) **${summary.slowCount}** ｜ ⚠️ 未响应 **${summary.unhandledCount}** ｜ ❌ 报错 **${summary.errorCount}**（异常率 **${issueRate}%**）`,
     `⏱️ **延迟指标**：平均耗时 **${summary.avgDurationMs}ms** ｜ 峰值耗时 **${summary.maxDurationMs}ms**`,

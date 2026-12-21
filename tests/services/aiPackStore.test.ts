@@ -7,6 +7,8 @@ import { createDatabase } from '../../src/db/database.js';
 import { GuildConfigRepo } from '../../src/db/repositories/guildConfigRepo.js';
 import {
   clearChannelOverrideOp,
+  diffCardsOp,
+  diffPresetsOp,
   exportCardOp,
   exportPresetOp,
   importCardJsonOp,
@@ -18,15 +20,20 @@ import {
   resolveEffectiveBindingOp,
   rollbackCardOp,
   rollbackPresetOp,
+  saveCustomPersonaOp,
   setChannelOverrideOp,
   setGuildActiveCardOp,
   setGuildActivePresetOp,
 } from '../../src/services/ai/aiPackBindingOps.js';
 import { AiPackStore } from '../../src/services/ai/packs/packDiskStore.js';
 import {
+  bumpPatchVersion,
+  compareSemver,
+  computePackContentHash,
   createBuiltinDefaultCard,
   createBuiltinDefaultPreset,
   DEFAULT_PACK_PRESET_ID,
+  MAX_PACK_HISTORY_PER_ID,
   type CharacterCardPack,
   type PresetPack,
 } from '../../src/services/ai/packs/packTypesAndBuiltins.js';
@@ -314,6 +321,287 @@ describe('AiPackStore (disk-backed Git-friendly preset & card store)', () => {
         error: '当前环境未挂载磁盘角色卡仓库（AiPackStore）。',
       });
       expect(setGuildActivePresetOp(noStoreDeps, 'g1', DEFAULT_PACK_PRESET_ID).ok).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('normalizes optional version/lineage metadata and keeps semver & content hash deterministic', () => {
+    const store = new AiPackStore(tmpDir);
+    store.ensureInitialized();
+
+    const preset: PresetPack = {
+      ...createBuiltinDefaultPreset(),
+      id: 'starlight-slim',
+      name: '星光精简版',
+      version: '1.0.0',
+      parentId: 'starlight-v1',
+      targetModels: ['pg/gemini-helium', 'paid/gemini-4-carbon', 'pg/gemini-helium'],
+      changelog: '精简 75% 冗余提示词块',
+      tags: ['slim', 'helium', 'slim'],
+      updatedAt: '2026-12-21',
+    };
+    const res = store.savePreset(preset, 1000);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.pack.parentId).toBe('starlight-v1');
+    expect(res.pack.targetModels).toEqual(['pg/gemini-helium', 'paid/gemini-4-carbon']);
+    expect(res.pack.changelog).toBe('精简 75% 冗余提示词块');
+    expect(res.pack.tags).toEqual(['slim', 'helium']);
+    expect(res.pack.updatedAt).toBe('2026-12-21');
+
+    // Invalid or self-referencing parentId is silently stripped
+    const selfParent = store.savePreset({ ...preset, id: 'self-ref', parentId: 'self-ref' }, 1100);
+    expect(selfParent.ok).toBe(true);
+    if (selfParent.ok) expect(selfParent.pack.parentId).toBeUndefined();
+
+    const badParent = store.savePreset({ ...preset, id: 'bad-ref', parentId: '../evil' }, 1200);
+    expect(badParent.ok).toBe(true);
+    if (badParent.ok) expect(badParent.pack.parentId).toBeUndefined();
+
+    expect(computePackContentHash(res.pack)).toMatch(/^[0-9a-f]{8}$/);
+    expect(bumpPatchVersion('1.0.0')).toBe('1.0.1');
+    expect(bumpPatchVersion('v2.3.9')).toBe('2.3.10');
+    expect(bumpPatchVersion('1.2')).toBe('1.2.1');
+    expect(compareSemver('1.2.0', '1.10.0')).toBeLessThan(0);
+    expect(compareSemver('2.0.0', '1.99.9')).toBeGreaterThan(0);
+  });
+
+  it('prunes history chronologically (not lexicographically), avoids same-ms collisions, and supports targeted rollback selectors', () => {
+    const store = new AiPackStore(tmpDir);
+    store.ensureInitialized();
+
+    const base = createBuiltinDefaultPreset();
+    // Write > MAX_PACK_HISTORY_PER_ID versions with versions whose lexicographic order contradicts chronological order
+    // (e.g. 2.0.0 early, 1.10.0 mid, 1.0.0 late after a downgrade)
+    const versions = [
+      '2.0.0', '2.1.0', '1.9.0', '1.8.0', '1.7.0',
+      '1.6.0', '1.5.0', '1.4.0', '1.3.0', '1.2.0',
+      '1.1.0', '1.10.0', '1.11.0', '1.12.0', '1.13.0',
+      '1.14.0', '1.15.0', '1.16.0', '1.17.0', '1.18.0',
+      '1.0.0', '1.0.1', '1.0.2', '0.9.0',
+    ];
+    for (let i = 0; i < versions.length; i++) {
+      const ver = versions[i]!;
+      const saved = store.savePreset(
+        {
+          ...base,
+          id: 'chrono-test',
+          name: `版本 ${ver}`,
+          version: ver,
+          changelog: `第 ${i + 1} 次变更`,
+          prompts: [
+            ...base.prompts,
+            {
+              id: 'extra_note',
+              name: '附加块',
+              enabled: true,
+              role: 'system',
+              position: 'top',
+              content: `正文内容-${i}-${ver}`,
+            },
+          ],
+        },
+        10_000 + i * 1000,
+      );
+      expect(saved.ok).toBe(true);
+    }
+
+    const hist = store.listHistory('preset', 'chrono-test');
+    expect(hist).toHaveLength(MAX_PACK_HISTORY_PER_ID);
+    // Newest archived is versions[length - 2] = '1.0.2'; oldest 3 ('2.0.0', '2.1.0', '1.9.0') must have been pruned
+    expect(hist[0]?.version).toBe('1.0.2');
+    expect(hist[0]?.changelog).toBe(`第 ${versions.length - 1} 次变更`);
+    expect(hist[0]?.contentHash).toMatch(/^[0-9a-f]{8}$/);
+    expect(hist[0]?.totalChars).toBeGreaterThan(0);
+    expect(hist.some((h) => h.version === '2.0.0')).toBe(false);
+    expect(hist.some((h) => h.version === '1.0.0')).toBe(true);
+    expect(hist.some((h) => h.version === '1.10.0')).toBe(true);
+
+    // Same-ms saves with different contents produce distinct files (no overwrite)
+    expect(
+      store.savePreset({ ...base, id: 'ms-test', name: 'A', version: '1.0.0' }, 50_000).ok,
+    ).toBe(true);
+    expect(
+      store.savePreset({ ...base, id: 'ms-test', name: 'B', version: '1.0.0' }, 50_000).ok,
+    ).toBe(true);
+    expect(
+      store.savePreset({ ...base, id: 'ms-test', name: 'C', version: '1.0.0' }, 50_000).ok,
+    ).toBe(true);
+    const msHist = store.listHistory('preset', 'ms-test');
+    expect(msHist).toHaveLength(2);
+    expect(new Set(msHist.map((h) => h.fileName)).size).toBe(2);
+
+    // Legacy filename format (<id>@<ver>-<ts>.json) is parsed cleanly alongside new format
+    const legacySnap = { ...base, id: 'ms-test', name: 'Legacy', version: '0.5.0' };
+    fs.writeFileSync(
+      path.join(tmpDir, '.history', 'presets', 'ms-test@0.5.0-1000.json'),
+      `${JSON.stringify(legacySnap, null, 2)}\n`,
+      'utf8',
+    );
+    const withLegacy = store.listHistory('preset', 'ms-test');
+    expect(withLegacy.some((h) => h.version === '0.5.0' && h.savedAt === 1000)).toBe(true);
+
+    // Targeted rollback by #index, version string, and content hash prefix
+    const byVer = store.rollbackPreset('ms-test', 'v0.5.0', 60_000);
+    expect(byVer.ok).toBe(true);
+    if (byVer.ok) {
+      expect(byVer.restored.name).toBe('Legacy');
+      expect(byVer.restoredFrom.version).toBe('0.5.0');
+    }
+
+    const histAfterVer = store.listHistory('preset', 'ms-test');
+    const cEntry = histAfterVer.find((h) => h.fileName.includes('1.0.0') && h.savedAt === 60_000);
+    expect(cEntry).toBeDefined();
+    const byHash = store.rollbackPreset('ms-test', cEntry!.contentHash, 70_000);
+    expect(byHash.ok).toBe(true);
+    if (byHash.ok) {
+      expect(byHash.restored.name).toBe('C');
+    }
+
+    const byIdx = store.rollbackPreset('ms-test', '#1', 80_000);
+    expect(byIdx.ok).toBe(true);
+    if (byIdx.ok) {
+      expect(byIdx.restored.name).toBe('Legacy');
+    }
+
+    // All-digit 6..8 char content hash selector must NOT be intercepted as an out-of-range index
+    let allDigitPack: PresetPack | null = null;
+    let allDigitHash = '';
+    for (let n = 0; n < 5000; n++) {
+      const cand: PresetPack = {
+        ...base,
+        id: 'digit-hash',
+        name: `全数字哈希测试-${n}`,
+        version: '1.0.0',
+      };
+      const h = computePackContentHash(cand);
+      if (/^\d{8}$/.test(h)) {
+        allDigitPack = cand;
+        allDigitHash = h;
+        break;
+      }
+    }
+    expect(allDigitPack).not.toBeNull();
+    expect(store.savePreset(allDigitPack!, 90_000).ok).toBe(true);
+    expect(
+      store.savePreset({ ...allDigitPack!, name: '覆盖后版本', version: '1.1.0' }, 91_000).ok,
+    ).toBe(true);
+    expect(store.resolveHistoryEntry('preset', 'digit-hash', allDigitHash)).toMatchObject({
+      ok: true,
+      entry: { contentHash: allDigitHash },
+    });
+    expect(store.resolveHistoryEntry('preset', 'digit-hash', `#${allDigitHash.slice(0, 6)}`)).toMatchObject({
+      ok: true,
+      entry: { contentHash: allDigitHash },
+    });
+    const rbDigitHash = store.rollbackPreset('digit-hash', allDigitHash, 92_000);
+    expect(rbDigitHash.ok).toBe(true);
+    if (rbDigitHash.ok) {
+      expect(rbDigitHash.restored.name).toBe(allDigitPack!.name);
+    }
+  });
+
+  it('diffs presets & cards (snapshot vs peer), respects forceId on import without clobbering source, and auto-bumps custom persona patch version', () => {
+    const store = new AiPackStore(tmpDir);
+    store.ensureInitialized();
+    const db = createDatabase(':memory:');
+    const guildConfigRepo = new GuildConfigRepo(db);
+    const llmClient = new LlmClient({
+      baseUrl: 'https://gateway.local/v1',
+      apiKey: 'sk-test',
+      model: 'demo-model',
+      timeoutMs: 10_000,
+    });
+    const deps = { guildConfigRepo, llmClient, packStore: store };
+
+    try {
+      const basePreset: PresetPack = {
+        ...createBuiltinDefaultPreset(),
+        id: 'starlight-base',
+        name: '基线预设',
+        version: '1.0.0',
+        prompts: [
+          {
+            id: 'main',
+            name: '主系统指令',
+            enabled: true,
+            role: 'system',
+            position: 'top',
+            content: '这是一段非常长的基础提示词内容。'.repeat(10),
+          },
+          ...createBuiltinDefaultPreset().prompts,
+        ],
+      };
+      expect(store.savePreset(basePreset, 1000).ok).toBe(true);
+
+      // Import JSON carrying id:'starlight-base' with forceId:'starlight-fork' must NOT clobber 'starlight-base'
+      const forkPayload: PresetPack = {
+        ...basePreset,
+        name: '精简分支',
+        version: '1.0.0',
+        parentId: 'starlight-base',
+        targetModels: ['pg/gemini-helium'],
+        prompts: [
+          {
+            id: 'main',
+            name: '主系统指令',
+            enabled: true,
+            role: 'system',
+            position: 'top',
+            content: '极简指令。',
+          },
+          ...createBuiltinDefaultPreset().prompts,
+        ],
+      };
+      const impFork = importPresetJsonOp(deps, JSON.stringify(forkPayload), {
+        forceId: 'starlight-fork',
+      });
+      expect(impFork.ok).toBe(true);
+      if (impFork.ok) {
+        expect(impFork.pack.id).toBe('starlight-fork');
+      }
+      // Original 'starlight-base' remains untouched with 0 history snapshots
+      expect(store.getPreset('starlight-base')?.name).toBe('基线预设');
+      expect(store.listHistory('preset', 'starlight-base')).toHaveLength(0);
+
+      // Diff fork against peer preset 'starlight-base'
+      const peerDiff = diffPresetsOp(deps, 'starlight-fork', 'starlight-base');
+      expect(peerDiff.ok).toBe(true);
+      if (peerDiff.ok) {
+        expect(peerDiff.diff.identical).toBe(false);
+        expect(peerDiff.diff.totalCharDelta).toBeLessThan(0);
+        expect(peerDiff.diff.blockDiffs.some((b) => b.id === 'main' && b.status === 'modified')).toBe(true);
+        expect(peerDiff.markdown).toContain('starlight-base');
+        expect(peerDiff.markdown).toContain('starlight-fork');
+      }
+
+      // saveCustomPersonaOp auto-bumps patch version on content edit while preserving lorebook/regex
+      const first = saveCustomPersonaOp(deps, '123456789', {
+        personaName: '白虎姬',
+        identityPrompt: '身份 v1',
+        soulPrompt: '风格 v1',
+        worldbook: '世界书 v1',
+      });
+      expect(first.activeCardId).toBe('custom-guild-456789');
+      expect(store.getCard('custom-guild-456789')?.version).toBe('1.0.0');
+
+      const second = saveCustomPersonaOp(deps, '123456789', {
+        personaName: '白虎姬',
+        identityPrompt: '身份 v2 扩写内容',
+        soulPrompt: '风格 v1',
+        worldbook: '世界书 v1',
+      });
+      expect(second.activeCardId).toBe('custom-guild-456789');
+      expect(store.getCard('custom-guild-456789')?.version).toBe('1.0.1');
+
+      const cardDiff = diffCardsOp(deps, 'custom-guild-456789');
+      expect(cardDiff.ok).toBe(true);
+      if (cardDiff.ok) {
+        expect(cardDiff.diff.identical).toBe(false);
+        expect(cardDiff.diff.fieldChanges.some((f) => f.field === 'identityPrompt')).toBe(true);
+      }
     } finally {
       db.close();
     }

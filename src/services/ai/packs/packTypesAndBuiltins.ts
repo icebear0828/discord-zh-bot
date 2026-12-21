@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { AI_PERSONA_PRESETS, DEFAULT_AI_CONFIG } from '../../../config/defaults.js';
 import type { AiRegexRule } from '../../aiRegex.js';
 
@@ -47,7 +48,15 @@ interface PresetPrefillConfig {
   keepInReply?: boolean;
 }
 
-export interface PresetPack {
+export interface PackVersionMeta {
+  parentId?: string;
+  targetModels?: string[];
+  changelog?: string;
+  tags?: string[];
+  updatedAt?: string;
+}
+
+export interface PresetPack extends PackVersionMeta {
   schemaVersion: 1;
   kind?: 'preset';
   id: string;
@@ -76,7 +85,7 @@ export interface LorebookEntry {
   content: string;
 }
 
-export interface CharacterCardPack {
+export interface CharacterCardPack extends PackVersionMeta {
   schemaVersion: 1;
   kind?: 'card';
   id: string;
@@ -99,6 +108,24 @@ export interface PackHistoryEntry {
   id: string;
   version: string;
   savedAt: number;
+  contentHash: string;
+  blockCount: number;
+  totalChars: number;
+  changelog?: string;
+}
+
+export interface PresetPackStats {
+  blockCount: number;
+  enabledBlockCount: number;
+  totalChars: number;
+  regexCount: number;
+}
+
+export interface CardPackStats {
+  loreCount: number;
+  enabledLoreCount: number;
+  totalChars: number;
+  regexCount: number;
 }
 
 export const DEFAULT_PACK_PRESET_ID = 'default-chat';
@@ -121,6 +148,86 @@ export const VALID_SLOTS: ReadonlySet<string> = new Set<PresetPromptSlot>([
 
 export function isValidPackId(id: string): boolean {
   return VALID_PACK_ID_RE.test(id.trim());
+}
+
+export function computePackContentHash(pack: PresetPack | CharacterCardPack): string {
+  return createHash('sha256').update(JSON.stringify(pack), 'utf8').digest('hex').slice(0, 8);
+}
+
+export function computePresetStats(pack: PresetPack): PresetPackStats {
+  let enabledBlockCount = 0;
+  let totalChars = 0;
+  for (const b of pack.prompts) {
+    if (b.enabled) enabledBlockCount++;
+    if (b.enabled && b.content) {
+      totalChars += b.content.length;
+    }
+  }
+  return {
+    blockCount: pack.prompts.length,
+    enabledBlockCount,
+    totalChars,
+    regexCount: pack.regexRules.length,
+  };
+}
+
+export function computeCardStats(pack: CharacterCardPack): CardPackStats {
+  let enabledLoreCount = 0;
+  let totalChars =
+    pack.identityPrompt.length +
+    pack.soulPrompt.length +
+    pack.exampleDialogue.length +
+    (pack.postHistoryInstructions?.length ?? 0) +
+    pack.worldbook.length;
+  for (const e of pack.lorebookEntries) {
+    if (e.enabled) {
+      enabledLoreCount++;
+      totalChars += e.content.length;
+    }
+  }
+  return {
+    loreCount: pack.lorebookEntries.length,
+    enabledLoreCount,
+    totalChars,
+    regexCount: pack.regexRules.length,
+  };
+}
+
+export function bumpPatchVersion(version: string): string {
+  const trimmed = version.trim().replace(/^v/i, '');
+  const m = /^(\d+)\.(\d+)\.(\d+)(.*)$/.exec(trimmed);
+  if (m) {
+    const major = Number.parseInt(m[1]!, 10);
+    const minor = Number.parseInt(m[2]!, 10);
+    const patch = Number.parseInt(m[3]!, 10);
+    return `${major}.${minor}.${patch + 1}`;
+  }
+  const m2 = /^(\d+)\.(\d+)$/.exec(trimmed);
+  if (m2) {
+    return `${m2[1]}.${m2[2]}.1`;
+  }
+  return trimmed ? `${trimmed.slice(0, 28)}.1` : '1.0.1';
+}
+
+export function compareSemver(a: string, b: string): number {
+  const parse = (v: string): [number, number, number] | null => {
+    const m = /^v?(\d+)\.(\d+)(?:\.(\d+))?/.exec(v.trim());
+    if (!m) return null;
+    return [
+      Number.parseInt(m[1]!, 10),
+      Number.parseInt(m[2]!, 10),
+      m[3] ? Number.parseInt(m[3], 10) : 0,
+    ];
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  if (pa && pb) {
+    for (let i = 0; i < 3; i++) {
+      if (pa[i]! !== pb[i]!) return pa[i]! - pb[i]!;
+    }
+    return 0;
+  }
+  return a.localeCompare(b);
 }
 
 export function slugifyPackId(raw: string, fallback = 'custom-pack'): string {

@@ -36,17 +36,25 @@ describe('deployment automation & git hook guardrails', () => {
     }
   });
 
-  it('guards data/ai-packs/oc-poses.json against git tracking and syncs/verifies its hash in ship.sh', () => {
+  it('guards data/ai-packs/oc-poses.json against git tracking, dynamically syncs presets with remote history archival, and verifies hashes in ship.sh', () => {
     const shipContent = fs.readFileSync(path.join(ROOT, 'scripts/ship.sh'), 'utf-8');
     const prePushContent = fs.readFileSync(path.join(ROOT, '.githooks/pre-push'), 'utf-8');
 
     expect(shipContent).toContain('TRACKED_FORBIDDEN');
     expect(shipContent).toContain('data/ai-packs/oc-poses.json');
     expect(shipContent).toContain(
-      'for pack_file in oc-presets.json oc-poses.json input-sanitizer.json presets/qwen-rp-chat.json presets/starlight-v1.json cards/baimaoji-sister.json; do',
+      'for pack_file in oc-presets.json oc-poses.json input-sanitizer.json cards/baimaoji-sister.json; do',
     );
+    expect(shipContent).toContain("find data/ai-packs/presets -maxdepth 1 -type f -name '*.json'");
+    expect(shipContent).toContain('.history/presets');
+    expect(shipContent).not.toContain("TMP='\\${DEST}.tmp'");
+    expect(shipContent).toContain('[[ \\"\\$TS_MS\\" =~ ^[0-9]+$ ]]');
     expect(shipContent).toContain('LOCAL_POSES_HASH');
     expect(shipContent).toContain('REMOTE_POSES_HASH');
+    expect(shipContent).toContain('LOCAL_PRESETS_HASH');
+    expect(shipContent).toContain('REMOTE_PRESETS_HASH');
+    expect(shipContent).toContain('LOCAL_SANITIZER_HASH');
+    expect(shipContent).toContain('REMOTE_SANITIZER_HASH');
 
     expect(prePushContent).toContain('TRACKED_FORBIDDEN');
     expect(prePushContent).toContain('data/ai-packs/oc-poses.json');

@@ -17,6 +17,7 @@ import {
 import {
   buildM2ArmoredRequest,
   GEMINI_SKIP_THOUGHT_SIG,
+  isGemini4ModernModel,
   isM2CompatibleModel,
   M2_INPUT_TOOL_NAME,
   M2_OUTPUT_TOOL_FIELD,
@@ -211,9 +212,35 @@ describe('M2 topology demotion and synthetic dual-tool transport', () => {
   it('omits synthetic assistant.tool_calls (fetch_latest_draft_input) on paid/vertex Gemini models and merges multi-turn history without consecutive user roles', () => {
     expect(supportsSyntheticInputTool('pg/gemini-4-argon')).toBe(true);
     expect(supportsSyntheticInputTool('pg/gemini-4-carbon')).toBe(true);
+    expect(supportsSyntheticInputTool('pg/gemini-helium')).toBe(true);
     expect(supportsSyntheticInputTool('paid/gemini-4-argon')).toBe(false);
+    expect(supportsSyntheticInputTool('paid/gemini-helium')).toBe(false);
+    expect(supportsSyntheticInputTool('paid/gemini-4-helium')).toBe(false);
+    expect(supportsSyntheticInputTool('gemini-helium')).toBe(false);
+    expect(supportsSyntheticInputTool('gemini-4-helium')).toBe(false);
     expect(supportsSyntheticInputTool('vertex/gemini-3-pro')).toBe(false);
     expect(supportsSyntheticInputTool('google/gemini-2.5-pro')).toBe(false);
+    expect(supportsSyntheticInputTool('agy/gemini-helium-medium')).toBe(false);
+
+    // gemini-helium / gemini-4-helium recognized as Gemini 4 modern models (omitSamplingParams: true)
+    expect(isGemini4ModernModel('pg/gemini-helium')).toBe(true);
+    expect(isGemini4ModernModel('paid/gemini-helium')).toBe(true);
+    expect(isGemini4ModernModel('paid/gemini-4-helium')).toBe(true);
+    expect(isGemini4ModernModel('gemini-helium')).toBe(true);
+    expect(isGemini4ModernModel('gemini-4-helium')).toBe(true);
+    expect(isGemini4ModernModel('paid/gemini-4-argon')).toBe(false);
+
+    const heliumArmored = buildM2ArmoredRequest({
+      model: 'gemini-helium',
+      sessionSalt: 'SID_helium01',
+      messages: [
+        { role: 'system', content: '你是白虎姬。' },
+        { role: 'user', content: `抱紧你${W_HOURU}` },
+      ],
+    });
+    expect(heliumArmored.omitSamplingParams).toBe(true);
+    expect(heliumArmored.usedSyntheticInputTool).toBe(false);
+    expect(heliumArmored.tools.map((t) => t.function.name)).toEqual([M2_OUTPUT_TOOL_NAME]);
 
     const armored = buildM2ArmoredRequest({
       model: 'paid/gemini-4-argon',
@@ -742,13 +769,13 @@ describe('AiService 3-tier armorMode routing & #wenai auto-promotion', () => {
         ]);
       });
 
-      // Bare Gemini model name (not paid/ prefix): attempt 1 tries dual-tool, proxy rejects with
-      // HTTP 400 thought_signature, LlmClient auto-downgrades to output-tool-only M2 on attempt 2!
+      // pg/* route: attempt 1 tries dual-tool, simulated gateway rejects with HTTP 400
+      // thought_signature, LlmClient auto-downgrades to output-tool-only M2 on attempt 2!
       const llmClient = new LlmClient(
         {
           baseUrl: 'https://api.example.com/v1',
           apiKey: 'sk-test',
-          model: 'gemini-4-argon',
+          model: 'pg/gemini-4-argon',
           timeoutMs: 30_000,
         },
         { fetchFn: fetchMock as unknown as typeof fetch, sleepFn: async () => {} },

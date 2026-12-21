@@ -10,6 +10,16 @@ import {
 } from '../stPresetConverter.js';
 import type { AiPackStore } from './packs/packDiskStore.js';
 import {
+  diffCards,
+  diffPresets,
+  formatCardDiffMarkdown,
+  formatDiffReportJson,
+  formatPresetDiffMarkdown,
+  type CardDiffResult,
+  type PresetDiffResult,
+} from './packs/packDiff.js';
+import {
+  bumpPatchVersion,
   createBuiltinDefaultCard,
   createBuiltinDefaultPreset,
   DEFAULT_PACK_PRESET_ID,
@@ -48,8 +58,22 @@ type PackOpSet<K extends PackKind> = {
   rollback: (
     store: AiPackStore,
     id: string,
-    file?: string,
-  ) => { ok: true; restored: PackKindMap[K]['pack'] } | { ok: false; error: string };
+    selector?: string,
+  ) =>
+    | {
+        ok: true;
+        restored: PackKindMap[K]['pack'];
+        restoredFrom: PackHistoryEntry;
+        archivedPrevious: boolean;
+      }
+    | { ok: false; error: string };
+  getSnapshot: (
+    store: AiPackStore,
+    id: string,
+    selector?: string,
+  ) =>
+    | { ok: true; entry: PackHistoryEntry; pack: PackKindMap[K]['pack'] }
+    | { ok: false; error: string };
   fromResolved: (binding: ResolvedAiBinding) => PackKindMap[K]['pack'];
 };
 
@@ -63,7 +87,8 @@ const PACK_KIND_OPS: { [K in PackKind]: PackOpSet<K> } = {
     builtinFallback: (id) => (id === DEFAULT_PACK_PRESET_ID ? createBuiltinDefaultPreset() : null),
     importUnknown: importPresetFromUnknownJson,
     save: (store, pack) => store.savePreset(pack),
-    rollback: (store, id, file) => store.rollbackPreset(id, file),
+    rollback: (store, id, selector) => store.rollbackPreset(id, selector),
+    getSnapshot: (store, id, selector) => store.getPresetSnapshot(id, selector),
     fromResolved: (binding) => binding.preset,
   },
   card: {
@@ -75,7 +100,8 @@ const PACK_KIND_OPS: { [K in PackKind]: PackOpSet<K> } = {
     builtinFallback: () => null,
     importUnknown: importCardFromUnknownJson,
     save: (store, pack) => store.saveCard(pack),
-    rollback: (store, id, file) => store.rollbackCard(id, file),
+    rollback: (store, id, selector) => store.rollbackCard(id, selector),
+    getSnapshot: (store, id, selector) => store.getCardSnapshot(id, selector),
     fromResolved: (binding) => binding.card,
   },
 };
@@ -140,13 +166,35 @@ function rollbackPackByKind<K extends PackKind>(
   deps: Pick<AiServiceRuntimeDeps, 'packStore'>,
   kind: K,
   id: string,
-  targetFileName?: string,
-): { ok: true; restored: PackKindMap[K]['pack'] } | { ok: false; error: string } {
+  selector?: string,
+):
+  | {
+      ok: true;
+      restored: PackKindMap[K]['pack'];
+      restoredFrom: PackHistoryEntry;
+      archivedPrevious: boolean;
+    }
+  | { ok: false; error: string } {
   const ops = PACK_KIND_OPS[kind];
   if (!deps.packStore) {
     return { ok: false, error: `当前环境未挂载磁盘${ops.storeLabel}仓库（AiPackStore）。` };
   }
-  return ops.rollback(deps.packStore, id, targetFileName);
+  return ops.rollback(deps.packStore, id, selector);
+}
+
+function getPackSnapshotByKind<K extends PackKind>(
+  deps: Pick<AiServiceRuntimeDeps, 'packStore'>,
+  kind: K,
+  id: string,
+  selector?: string,
+):
+  | { ok: true; entry: PackHistoryEntry; pack: PackKindMap[K]['pack'] }
+  | { ok: false; error: string } {
+  const ops = PACK_KIND_OPS[kind];
+  if (!deps.packStore) {
+    return { ok: false, error: `当前环境未挂载磁盘${ops.storeLabel}仓库（AiPackStore）。` };
+  }
+  return ops.getSnapshot(deps.packStore, id, selector);
 }
 
 function resolvePackCandidate<K extends PackKind>(
@@ -254,17 +302,156 @@ export function exportCardOp(
 export function rollbackPresetOp(
   deps: Pick<AiServiceRuntimeDeps, 'packStore'>,
   id: string,
-  targetFileName?: string,
-): { ok: true; restored: PresetPack } | { ok: false; error: string } {
-  return rollbackPackByKind(deps, 'preset', id, targetFileName);
+  selector?: string,
+):
+  | {
+      ok: true;
+      restored: PresetPack;
+      restoredFrom: PackHistoryEntry;
+      archivedPrevious: boolean;
+    }
+  | { ok: false; error: string } {
+  return rollbackPackByKind(deps, 'preset', id, selector);
 }
 
 export function rollbackCardOp(
   deps: Pick<AiServiceRuntimeDeps, 'packStore'>,
   id: string,
-  targetFileName?: string,
-): { ok: true; restored: CharacterCardPack } | { ok: false; error: string } {
-  return rollbackPackByKind(deps, 'card', id, targetFileName);
+  selector?: string,
+):
+  | {
+      ok: true;
+      restored: CharacterCardPack;
+      restoredFrom: PackHistoryEntry;
+      archivedPrevious: boolean;
+    }
+  | { ok: false; error: string } {
+  return rollbackPackByKind(deps, 'card', id, selector);
+}
+
+export function getPresetSnapshotOp(
+  deps: Pick<AiServiceRuntimeDeps, 'packStore'>,
+  id: string,
+  selector?: string,
+): { ok: true; entry: PackHistoryEntry; pack: PresetPack } | { ok: false; error: string } {
+  return getPackSnapshotByKind(deps, 'preset', id, selector);
+}
+
+export function getCardSnapshotOp(
+  deps: Pick<AiServiceRuntimeDeps, 'packStore'>,
+  id: string,
+  selector?: string,
+): { ok: true; entry: PackHistoryEntry; pack: CharacterCardPack } | { ok: false; error: string } {
+  return getPackSnapshotByKind(deps, 'card', id, selector);
+}
+
+export interface DiffPackOpSuccess<K extends PackKind> {
+  ok: true;
+  baseLabel: string;
+  targetLabel: string;
+  base: PackKindMap[K]['pack'];
+  target: PackKindMap[K]['pack'];
+  diff: K extends 'preset' ? PresetDiffResult : CardDiffResult;
+  markdown: string;
+  reportJson: string;
+}
+
+export function diffPresetsOp(
+  deps: Pick<AiServiceRuntimeDeps, 'packStore'>,
+  id: string,
+  against?: string,
+): DiffPackOpSuccess<'preset'> | { ok: false; error: string } {
+  if (!deps.packStore) {
+    return { ok: false, error: '当前环境未挂载磁盘预设仓库（AiPackStore）。' };
+  }
+  const target = deps.packStore.getPreset(id.trim());
+  if (!target) {
+    return { ok: false, error: `找不到编号为 \`${id.trim()}\` 的破限预设。` };
+  }
+
+  const trimmedAgainst = against?.trim() ?? '';
+  let base: PresetPack;
+  let baseLabel: string;
+
+  const peerPack =
+    trimmedAgainst &&
+    trimmedAgainst !== target.id &&
+    !trimmedAgainst.startsWith('#') &&
+    isValidPackId(trimmedAgainst)
+      ? deps.packStore.getPreset(trimmedAgainst)
+      : null;
+
+  if (peerPack) {
+    base = peerPack;
+    baseLabel = `${peerPack.id}@v${peerPack.version}`;
+  } else {
+    const snap = deps.packStore.getPresetSnapshot(target.id, trimmedAgainst || undefined);
+    if (!snap.ok) {
+      return {
+        ok: false,
+        error: trimmedAgainst
+          ? `找不到对比基线 \`${trimmedAgainst}\`（既不是现有预设 ID，也不匹配 \`${target.id}\` 的历史快照）。`
+          : `预设 \`${target.id}\` 暂无历史快照可供对比，请指定另一个预设 ID 作为对比基线。`,
+      };
+    }
+    base = snap.pack;
+    baseLabel = `${target.id} 快照 v${snap.entry.version} (#${snap.entry.contentHash})`;
+  }
+
+  const diff = diffPresets(base, target);
+  const targetLabel = `${target.id}@v${target.version} (#${diff.targetHash})`;
+  const markdown = formatPresetDiffMarkdown(diff, { baseLabel, targetLabel });
+  const reportJson = formatDiffReportJson(diff, base, target);
+  return { ok: true, baseLabel, targetLabel, base, target, diff, markdown, reportJson };
+}
+
+export function diffCardsOp(
+  deps: Pick<AiServiceRuntimeDeps, 'packStore'>,
+  id: string,
+  against?: string,
+): DiffPackOpSuccess<'card'> | { ok: false; error: string } {
+  if (!deps.packStore) {
+    return { ok: false, error: '当前环境未挂载磁盘角色卡仓库（AiPackStore）。' };
+  }
+  const target = deps.packStore.getCard(id.trim());
+  if (!target) {
+    return { ok: false, error: `找不到编号为 \`${id.trim()}\` 的角色卡。` };
+  }
+
+  const trimmedAgainst = against?.trim() ?? '';
+  let base: CharacterCardPack;
+  let baseLabel: string;
+
+  const peerCard =
+    trimmedAgainst &&
+    trimmedAgainst !== target.id &&
+    !trimmedAgainst.startsWith('#') &&
+    isValidPackId(trimmedAgainst)
+      ? deps.packStore.getCard(trimmedAgainst)
+      : null;
+
+  if (peerCard) {
+    base = peerCard;
+    baseLabel = `${peerCard.id}@v${peerCard.version}`;
+  } else {
+    const snap = deps.packStore.getCardSnapshot(target.id, trimmedAgainst || undefined);
+    if (!snap.ok) {
+      return {
+        ok: false,
+        error: trimmedAgainst
+          ? `找不到对比基线 \`${trimmedAgainst}\`（既不是现有角色卡 ID，也不匹配 \`${target.id}\` 的历史快照）。`
+          : `角色卡 \`${target.id}\` 暂无历史快照可供对比，请指定另一张角色卡 ID 作为对比基线。`,
+      };
+    }
+    base = snap.pack;
+    baseLabel = `${target.id} 快照 v${snap.entry.version} (#${snap.entry.contentHash})`;
+  }
+
+  const diff = diffCards(base, target);
+  const targetLabel = `${target.id}@v${target.version} (#${diff.targetHash})`;
+  const markdown = formatCardDiffMarkdown(diff, { baseLabel, targetLabel });
+  const reportJson = formatDiffReportJson(diff, base, target);
+  return { ok: true, baseLabel, targetLabel, base, target, diff, markdown, reportJson };
 }
 
 export function setGuildActivePresetOp(
@@ -356,12 +543,38 @@ export function saveCustomPersonaOp(
   if (deps.packStore) {
     const customCardId = slugifyPackId(`custom-guild-${guildId.slice(-6)}`, 'custom-card');
     const existing = deps.packStore.getCard(customCardId);
+    const contentChanged = Boolean(
+      existing &&
+        (existing.personaName !== input.personaName ||
+          existing.identityPrompt !== input.identityPrompt ||
+          existing.soulPrompt !== input.soulPrompt ||
+          existing.worldbook !== input.worldbook),
+    );
+    const nextVersion = existing
+      ? contentChanged
+        ? bumpPatchVersion(existing.version)
+        : existing.version
+      : '1.0.0';
+    const todayDate = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
     const saved = deps.packStore.saveCard({
       schemaVersion: 1,
       kind: 'card',
       id: customCardId,
       name: `✍️ ${input.personaName}（自定义人设）`,
-      version: existing?.version ?? '1.0.0',
+      version: nextVersion,
+      ...(existing?.author ? { author: existing.author } : {}),
+      ...(existing?.description ? { description: existing.description } : {}),
+      ...(existing?.parentId ? { parentId: existing.parentId } : {}),
+      ...(existing?.targetModels ? { targetModels: existing.targetModels } : {}),
+      ...(existing?.tags ? { tags: existing.tags } : {}),
+      ...(contentChanged ? { changelog: '后台弹窗更新人设/世界书', updatedAt: todayDate } : {}),
+      ...(!contentChanged && existing?.changelog ? { changelog: existing.changelog } : {}),
+      ...(!contentChanged && existing?.updatedAt ? { updatedAt: existing.updatedAt } : {}),
       personaName: input.personaName,
       identityPrompt: input.identityPrompt,
       soulPrompt: input.soulPrompt,

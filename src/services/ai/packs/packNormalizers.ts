@@ -8,6 +8,7 @@ import {
   VALID_SLOTS,
   type CharacterCardPack,
   type LorebookEntry,
+  type PackVersionMeta,
   type PresetPack,
   type PresetPromptBlock,
   type PresetPromptSlot,
@@ -16,6 +17,48 @@ import {
 function clampOptNumber(val: unknown, min: number, max: number): number | undefined {
   if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
   return Math.max(min, Math.min(max, val));
+}
+
+function normalizeStringList(
+  raw: unknown,
+  maxItems: number,
+  maxItemLen: number,
+): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim().slice(0, maxItemLen);
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+    if (out.length >= maxItems) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function normalizeVersionMeta(raw: Record<string, unknown>, selfId: string): PackVersionMeta {
+  const rawParent = typeof raw['parentId'] === 'string' ? raw['parentId'].trim() : '';
+  const parentId = rawParent && rawParent !== selfId && isValidPackId(rawParent) ? rawParent : undefined;
+  const targetModels = normalizeStringList(raw['targetModels'], 12, 80);
+  const changelog =
+    typeof raw['changelog'] === 'string' && raw['changelog'].trim()
+      ? raw['changelog'].trim().slice(0, 300)
+      : undefined;
+  const tags = normalizeStringList(raw['tags'], 12, 32);
+  const updatedAt =
+    typeof raw['updatedAt'] === 'string' && raw['updatedAt'].trim()
+      ? raw['updatedAt'].trim().slice(0, 32)
+      : undefined;
+
+  return {
+    ...(parentId ? { parentId } : {}),
+    ...(targetModels ? { targetModels } : {}),
+    ...(changelog ? { changelog } : {}),
+    ...(tags ? { tags } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+  };
 }
 
 export function normalizePresetPack(
@@ -123,6 +166,8 @@ export function normalizePresetPack(
   const regexRules =
     sanitizeStoredRegexRules(raw['regexRules'], PACK_AI_REGEX_VALIDATION_OPTIONS) ?? [];
 
+  const versionMeta = normalizeVersionMeta(raw, id);
+
   const pack: PresetPack = {
     schemaVersion: 1,
     kind: 'preset',
@@ -135,6 +180,7 @@ export function normalizePresetPack(
     ...(typeof raw['description'] === 'string' && raw['description'].trim()
       ? { description: raw['description'].trim().slice(0, 300) }
       : {}),
+    ...versionMeta,
     sampling: {
       ...(temperature !== undefined ? { temperature } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
@@ -260,6 +306,8 @@ export function normalizeCharacterCardPack(
   const regexRules =
     sanitizeStoredRegexRules(raw['regexRules'], PACK_AI_REGEX_VALIDATION_OPTIONS) ?? [];
 
+  const versionMeta = normalizeVersionMeta(raw, id);
+
   const pack: CharacterCardPack = {
     schemaVersion: 1,
     kind: 'card',
@@ -272,6 +320,7 @@ export function normalizeCharacterCardPack(
     ...(typeof raw['description'] === 'string' && raw['description'].trim()
       ? { description: raw['description'].trim().slice(0, 300) }
       : {}),
+    ...versionMeta,
     personaName,
     identityPrompt,
     soulPrompt,

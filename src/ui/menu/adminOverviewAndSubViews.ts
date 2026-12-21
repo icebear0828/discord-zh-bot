@@ -113,13 +113,14 @@ export function buildAdminOverviewView(
 
   const buildInfo = getBuildInfo();
   const ocFooterPart = buildInfo.ocPresetsHash ? ` · OC包 ${buildInfo.ocPresetsHash}` : '';
+  const presetsFooterPart = buildInfo.presetsHash ? ` · 预设包 ${buildInfo.presetsHash}` : '';
   const embed = new EmbedBuilder()
     .setColor(resolveColor(COLORS.ERROR, feedback))
     .setAuthor({ name: `${actor.displayName} · 管理员控制中心`, iconURL: actor.avatarUrl })
     .setTitle('⚙️ 管理后台总览')
     .setDescription(withFeedback(description, feedback))
     .setFooter({
-      text: `🔒 仅管理员可见 ｜ 线上版本 ${buildInfo.commitShort}（构建 ${buildInfo.builtAt}${ocFooterPart}）`,
+      text: `🔒 仅管理员可见 ｜ 线上版本 ${buildInfo.commitShort}（构建 ${buildInfo.builtAt}${ocFooterPart}${presetsFooterPart}）`,
     })
     .setTimestamp();
 

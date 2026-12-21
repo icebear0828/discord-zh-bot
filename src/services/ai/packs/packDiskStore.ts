@@ -1,6 +1,10 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  computeCardStats,
+  computePackContentHash,
+  computePresetStats,
   createBuiltinDefaultCard,
   createBuiltinDefaultPreset,
   isValidPackId,
@@ -14,7 +18,7 @@ import {
   normalizePresetPack,
 } from './packNormalizers.js';
 
-type PackKind = 'preset' | 'card';
+export type PackKind = 'preset' | 'card';
 
 interface PackTypeMap {
   preset: PresetPack;
@@ -26,14 +30,21 @@ interface CachedFile<T> {
   pack: T;
 }
 
+interface CachedHistoryMeta {
+  mtimeMs: number;
+  entry: PackHistoryEntry;
+}
+
 interface PackSlotConfig<K extends PackKind> {
   label: string;
   dir: string;
   historyDir: string;
   cache: Map<string, CachedFile<PackTypeMap[K]>>;
+  historyCache: Map<string, CachedHistoryMeta>;
   normalize: (raw: unknown) => { ok: true; pack: PackTypeMap[K] } | { ok: false; error: string };
   createDefault: () => PackTypeMap[K];
   withId: (pack: PackTypeMap[K], id: string) => PackTypeMap[K];
+  getStats: (pack: PackTypeMap[K]) => { blockCount: number; totalChars: number };
 }
 
 const PACK_KINDS: readonly PackKind[] = ['preset', 'card'];
@@ -41,13 +52,48 @@ const PACK_KINDS: readonly PackKind[] = ['preset', 'card'];
 function writeJsonAtomic(filePath: string, data: unknown): void {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
-  const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+  const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   fs.writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
   fs.renameSync(tmpPath, filePath);
 }
 
+function copyFileAtomic(srcPath: string, destPath: string): void {
+  const dir = path.dirname(destPath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmpPath = `${destPath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  fs.copyFileSync(srcPath, tmpPath);
+  fs.renameSync(tmpPath, destPath);
+}
+
 function sanitizeVersionForFile(version: string): string {
   return version.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 32) || '1.0.0';
+}
+
+function parseSnapshotFileName(
+  id: string,
+  fileName: string,
+): { version: string; savedAt: number; fileHashHint: string | null } {
+  const prefix = `${id}@`;
+  const body = fileName.slice(prefix.length, -5);
+  // New format: <version>-<tsMs>-<hash8>[-dupN]
+  const newMatch = /^(.+)-(\d{1,16})-([0-9a-f]{6,16})(?:-\d+)?$/i.exec(body);
+  if (newMatch) {
+    const ts = Number.parseInt(newMatch[2]!, 10);
+    return {
+      version: newMatch[1]!,
+      savedAt: Number.isFinite(ts) ? ts : 0,
+      fileHashHint: newMatch[3]!.toLowerCase(),
+    };
+  }
+  // Legacy format: <version>-<tsMs>
+  const dashIdx = body.lastIndexOf('-');
+  if (dashIdx > 0) {
+    const ts = Number.parseInt(body.slice(dashIdx + 1), 10);
+    if (Number.isFinite(ts)) {
+      return { version: body.slice(0, dashIdx), savedAt: ts, fileHashHint: null };
+    }
+  }
+  return { version: body || '1.0.0', savedAt: 0, fileHashHint: null };
 }
 
 export class AiPackStore {
@@ -61,18 +107,28 @@ export class AiPackStore {
         dir: path.join(baseDir, 'presets'),
         historyDir: path.join(baseDir, '.history', 'presets'),
         cache: new Map<string, CachedFile<PresetPack>>(),
+        historyCache: new Map<string, CachedHistoryMeta>(),
         normalize: normalizePresetPack,
         createDefault: createBuiltinDefaultPreset,
         withId: (pack, id) => ({ ...pack, id }),
+        getStats: (pack) => {
+          const s = computePresetStats(pack);
+          return { blockCount: s.blockCount, totalChars: s.totalChars };
+        },
       },
       card: {
         label: '角色卡',
         dir: path.join(baseDir, 'cards'),
         historyDir: path.join(baseDir, '.history', 'cards'),
         cache: new Map<string, CachedFile<CharacterCardPack>>(),
+        historyCache: new Map<string, CachedHistoryMeta>(),
         normalize: normalizeCharacterCardPack,
         createDefault: createBuiltinDefaultCard,
         withId: (pack, id) => ({ ...pack, id }),
+        getStats: (pack) => {
+          const s = computeCardStats(pack);
+          return { blockCount: s.loreCount, totalChars: s.totalChars };
+        },
       },
     };
   }
@@ -109,7 +165,9 @@ export class AiPackStore {
   reloadAll(): { presets: number; cards: number } {
     this.ensureInitialized();
     this.slots.preset.cache.clear();
+    this.slots.preset.historyCache.clear();
     this.slots.card.cache.clear();
+    this.slots.card.historyCache.clear();
     return {
       presets: this.listByKind('preset').length,
       cards: this.listByKind('card').length,
@@ -159,36 +217,108 @@ export class AiPackStore {
     return list;
   }
 
+  private readHistoryEntryMeta<K extends PackKind>(
+    kind: K,
+    id: string,
+    fileName: string,
+  ): PackHistoryEntry | null {
+    const slot = this.slots[kind];
+    const snapPath = path.join(slot.historyDir, fileName);
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(snapPath);
+    } catch {
+      slot.historyCache.delete(fileName);
+      return null;
+    }
+    const cached = slot.historyCache.get(fileName);
+    if (cached && cached.mtimeMs === stat.mtimeMs) {
+      return cached.entry;
+    }
+
+    const parsedName = parseSnapshotFileName(id, fileName);
+    const savedAt = parsedName.savedAt > 0 ? parsedName.savedAt : Math.floor(stat.mtimeMs);
+    let version = parsedName.version;
+    let contentHash = parsedName.fileHashHint ?? '';
+    let blockCount = 0;
+    let totalChars = 0;
+    let changelog: string | undefined;
+
+    try {
+      const rawText = fs.readFileSync(snapPath, 'utf8');
+      const parsed: unknown = JSON.parse(rawText);
+      const norm = slot.normalize(parsed);
+      if (norm.ok) {
+        const normalized = slot.withId(norm.pack, id);
+        version = normalized.version || version;
+        contentHash = computePackContentHash(normalized);
+        const stats = slot.getStats(normalized);
+        blockCount = stats.blockCount;
+        totalChars = stats.totalChars;
+        changelog = normalized.changelog;
+      } else if (!contentHash) {
+        contentHash = createHash('sha256').update(rawText, 'utf8').digest('hex').slice(0, 8);
+      }
+    } catch {
+      if (!contentHash) contentHash = '00000000';
+    }
+
+    const entry: PackHistoryEntry = {
+      fileName,
+      id,
+      version,
+      savedAt,
+      contentHash,
+      blockCount,
+      totalChars,
+      ...(changelog ? { changelog } : {}),
+    };
+    slot.historyCache.set(fileName, { mtimeMs: stat.mtimeMs, entry });
+    return entry;
+  }
+
   private archiveExistingFile(
     kind: PackKind,
     id: string,
-    existingVersion: string,
+    existing: PresetPack | CharacterCardPack,
     filePath: string,
     nowMs: number,
-  ): void {
-    if (!fs.existsSync(filePath)) return;
-    const histDir = this.slots[kind].historyDir;
+  ): boolean {
+    if (!fs.existsSync(filePath)) return false;
+    const slot = this.slots[kind];
+    const histDir = slot.historyDir;
     fs.mkdirSync(histDir, { recursive: true });
-    const safeVer = sanitizeVersionForFile(existingVersion);
-    const snapName = `${id}@${safeVer}-${nowMs}.json`;
-    fs.copyFileSync(filePath, path.join(histDir, snapName));
 
-    // Prune older snapshots beyond MAX_PACK_HISTORY_PER_ID
-    const prefix = `${id}@`;
-    const allSnaps = fs
-      .readdirSync(histDir)
-      .filter((f) => f.startsWith(prefix) && f.endsWith('.json'))
-      .sort((a, b) => a.localeCompare(b));
-    if (allSnaps.length > MAX_PACK_HISTORY_PER_ID) {
-      const toRemove = allSnaps.slice(0, allSnaps.length - MAX_PACK_HISTORY_PER_ID);
-      for (const oldFile of toRemove) {
+    const existingHash = computePackContentHash(existing);
+    const currentHistory = this.listHistory(kind, id);
+    if (currentHistory.length > 0 && currentHistory[0]!.contentHash === existingHash) {
+      return false;
+    }
+
+    const safeVer = sanitizeVersionForFile(existing.version);
+    const baseName = `${id}@${safeVer}-${nowMs}-${existingHash}`;
+    let snapName = `${baseName}.json`;
+    let suffix = 2;
+    while (fs.existsSync(path.join(histDir, snapName))) {
+      snapName = `${baseName}-${suffix}.json`;
+      suffix++;
+    }
+    copyFileAtomic(filePath, path.join(histDir, snapName));
+
+    // Prune oldest snapshots chronologically (by savedAt ascending, NOT lexicographic filename)
+    const updatedHistory = this.listHistory(kind, id);
+    if (updatedHistory.length > MAX_PACK_HISTORY_PER_ID) {
+      const toRemove = updatedHistory.slice(MAX_PACK_HISTORY_PER_ID);
+      for (const oldEntry of toRemove) {
         try {
-          fs.unlinkSync(path.join(histDir, oldFile));
+          fs.unlinkSync(path.join(histDir, oldEntry.fileName));
+          slot.historyCache.delete(oldEntry.fileName);
         } catch {
           // ignore
         }
       }
     }
+    return true;
   }
 
   private saveByKind<K extends PackKind>(
@@ -210,8 +340,7 @@ export class AiPackStore {
       const prevJson = JSON.stringify(existing);
       const nextJson = JSON.stringify(norm.pack);
       if (prevJson !== nextJson) {
-        this.archiveExistingFile(kind, id, existing.version, filePath, nowMs);
-        archivedPrevious = true;
+        archivedPrevious = this.archiveExistingFile(kind, id, existing, filePath, nowMs);
       }
     }
 
@@ -221,37 +350,97 @@ export class AiPackStore {
     return { ok: true, pack: norm.pack, archivedPrevious };
   }
 
-  private rollbackByKind<K extends PackKind>(
-    kind: K,
+  resolveHistoryEntry(
+    kind: PackKind,
     id: string,
-    targetFileName: string | undefined,
-    nowMs: number,
-  ): { ok: true; restored: PackTypeMap[K] } | { ok: false; error: string } {
+    selector?: string,
+  ): { ok: true; entry: PackHistoryEntry } | { ok: false; error: string } {
     const slot = this.slots[kind];
     const history = this.listHistory(kind, id);
     if (history.length === 0) {
       return { ok: false, error: `${slot.label} \`${id}\` 暂无可回滚的历史快照。` };
     }
-    const chosen = targetFileName
-      ? history.find((h) => h.fileName === targetFileName)
-      : history[0];
-    if (!chosen) {
-      return { ok: false, error: `找不到历史快照 \`${targetFileName}\`。` };
+
+    const trimmed = selector?.trim() ?? '';
+    if (!trimmed) {
+      return { ok: true, entry: history[0]! };
     }
 
-    const snapPath = path.join(slot.historyDir, chosen.fileName);
+    // 1. Exact fileName match
+    const byFile = history.find((h) => h.fileName === trimmed);
+    if (byFile) return { ok: true, entry: byFile };
+
+    // 2. 1-based newest-first index: "#1" or "1" (<= 5 digits so 6+ digit all-numeric content hashes fall through to hash match)
+    const idxMatch = /^#?(\d{1,5})$/.exec(trimmed);
+    if (idxMatch) {
+      const idx = Number.parseInt(idxMatch[1]!, 10);
+      if (idx >= 1 && idx <= history.length) {
+        return { ok: true, entry: history[idx - 1]! };
+      }
+      return {
+        ok: false,
+        error: `历史快照序号 \`#${idx}\` 超出范围（当前共有 ${history.length} 条快照）。`,
+      };
+    }
+
+    // 3. Version match ("v1.0.0" or "1.0.0" -> newest snapshot of that version)
+    const cleanVer = trimmed.replace(/^v/i, '');
+    const byVer = history.find(
+      (h) => h.version === trimmed || h.version.replace(/^v/i, '') === cleanVer,
+    );
+    if (byVer) return { ok: true, entry: byVer };
+
+    // 4. Content hash prefix match ("#abcd1234" or "abcd1234", >= 6 hex chars)
+    const cleanHash = trimmed.replace(/^#/, '').toLowerCase();
+    if (/^[0-9a-f]{6,16}$/.test(cleanHash)) {
+      const byHash = history.find((h) => h.contentHash.startsWith(cleanHash));
+      if (byHash) return { ok: true, entry: byHash };
+    }
+
+    return { ok: false, error: `找不到历史快照 \`${trimmed}\`。` };
+  }
+
+  private getSnapshotByKind<K extends PackKind>(
+    kind: K,
+    id: string,
+    selector?: string,
+  ): { ok: true; entry: PackHistoryEntry; pack: PackTypeMap[K] } | { ok: false; error: string } {
+    const resolved = this.resolveHistoryEntry(kind, id, selector);
+    if (!resolved.ok) return resolved;
+
+    const slot = this.slots[kind];
+    const snapPath = path.join(slot.historyDir, resolved.entry.fileName);
     try {
       const parsed: unknown = JSON.parse(fs.readFileSync(snapPath, 'utf8'));
       const norm = slot.normalize(parsed);
       if (!norm.ok) return norm;
-      const restored = slot.withId(norm.pack, id);
-      const saved = this.saveByKind(kind, restored, nowMs);
-      if (!saved.ok) return saved;
-      return { ok: true, restored: saved.pack };
+      const pack = slot.withId(norm.pack, id);
+      return { ok: true, entry: resolved.entry, pack };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       return { ok: false, error: `读取历史快照失败：${msg}` };
     }
+  }
+
+  private rollbackByKind<K extends PackKind>(
+    kind: K,
+    id: string,
+    selector: string | undefined,
+    nowMs: number,
+  ):
+    | { ok: true; restored: PackTypeMap[K]; restoredFrom: PackHistoryEntry; archivedPrevious: boolean }
+    | { ok: false; error: string } {
+    const snap = this.getSnapshotByKind(kind, id, selector);
+    if (!snap.ok) return snap;
+
+    const saved = this.saveByKind(kind, snap.pack, nowMs);
+    if (!saved.ok) return saved;
+    return {
+      ok: true,
+      restored: saved.pack,
+      restoredFrom: snap.entry,
+      archivedPrevious: saved.archivedPrevious,
+    };
   }
 
   getPreset(id: string): PresetPack | null {
@@ -294,31 +483,50 @@ export class AiPackStore {
     const entries: PackHistoryEntry[] = [];
     for (const fileName of fs.readdirSync(histDir)) {
       if (!fileName.startsWith(prefix) || !fileName.endsWith('.json')) continue;
-      const body = fileName.slice(prefix.length, -5);
-      const dashIdx = body.lastIndexOf('-');
-      const version = dashIdx > 0 ? body.slice(0, dashIdx) : body;
-      const tsRaw = dashIdx > 0 ? Number.parseInt(body.slice(dashIdx + 1), 10) : 0;
-      const savedAt = Number.isFinite(tsRaw) ? tsRaw : 0;
-      entries.push({ fileName, id, version, savedAt });
+      const meta = this.readHistoryEntryMeta(kind, id, fileName);
+      if (meta) entries.push(meta);
     }
 
     entries.sort((a, b) => b.savedAt - a.savedAt || b.fileName.localeCompare(a.fileName));
     return entries;
   }
 
+  getPresetSnapshot(
+    id: string,
+    selector?: string,
+  ): { ok: true; entry: PackHistoryEntry; pack: PresetPack } | { ok: false; error: string } {
+    return this.getSnapshotByKind('preset', id, selector);
+  }
+
+  getCardSnapshot(
+    id: string,
+    selector?: string,
+  ): { ok: true; entry: PackHistoryEntry; pack: CharacterCardPack } | { ok: false; error: string } {
+    return this.getSnapshotByKind('card', id, selector);
+  }
+
   rollbackPreset(
     id: string,
-    targetFileName?: string,
+    selector?: string,
     nowMs = Date.now(),
-  ): { ok: true; restored: PresetPack } | { ok: false; error: string } {
-    return this.rollbackByKind('preset', id, targetFileName, nowMs);
+  ):
+    | { ok: true; restored: PresetPack; restoredFrom: PackHistoryEntry; archivedPrevious: boolean }
+    | { ok: false; error: string } {
+    return this.rollbackByKind('preset', id, selector, nowMs);
   }
 
   rollbackCard(
     id: string,
-    targetFileName?: string,
+    selector?: string,
     nowMs = Date.now(),
-  ): { ok: true; restored: CharacterCardPack } | { ok: false; error: string } {
-    return this.rollbackByKind('card', id, targetFileName, nowMs);
+  ):
+    | {
+        ok: true;
+        restored: CharacterCardPack;
+        restoredFrom: PackHistoryEntry;
+        archivedPrevious: boolean;
+      }
+    | { ok: false; error: string } {
+    return this.rollbackByKind('card', id, selector, nowMs);
   }
 }

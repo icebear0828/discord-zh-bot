@@ -25,9 +25,11 @@ import {
 } from '../services/aiProfiles.js';
 import { MAX_AI_REGEX_RULES, type AiRegexRuleScope } from '../services/aiRegex.js';
 import type { AppContext } from '../core/context.js';
+import { buildAdminAiPacksTab } from './aiAdminPacksTabBuilder.js';
 import { buildAdminAiPeerTab } from './aiAdminPeerTabBuilder.js';
 import { buildAdminAiPluginsTab } from './aiAdminPluginsTabBuilder.js';
 import { buildAdminAiSearchTab } from './aiAdminSearchTabBuilder.js';
+import { computePackContentHash } from '../services/ai/packs/packTypesAndBuiltins.js';
 import { summarizeAiPluginSettings } from '../services/ai/plugins/pluginConfig.js';
 import { COLORS } from './embeds.js';
 import {
@@ -65,24 +67,23 @@ function resolveOutfitPool(outfit: {
   return outfit.ootdPool ?? (outfit.ootdEligible === false ? 'nsfw' : 'sfw');
 }
 
+export type AdminAiTab =
+  | 'basic' | 'channels' | 'regex' | 'usage' | 'profiles'
+  | 'selfie' | 'plugins' | 'peer' | 'search' | 'packs';
+
 export function buildAdminAiView(
   ctx: AppContext,
   guildId: string,
   actor: MenuActor,
   feedback: MenuFeedback | undefined,
-  tab:
-    | 'basic'
-    | 'channels'
-    | 'regex'
-    | 'usage'
-    | 'profiles'
-    | 'selfie'
-    | 'plugins'
-    | 'peer'
-    | 'search' = 'basic',
+  tab: AdminAiTab = 'basic',
   regexPage = 1,
   profilePage = 1,
+  packTargetSnapshot?: string,
 ): BuiltMenuMessage {
+  if (tab === 'packs') {
+    return buildAdminAiPacksTab(ctx, guildId, actor, feedback, packTargetSnapshot);
+  }
   if (tab === 'plugins') {
     return buildAdminAiPluginsTab(ctx, guildId, actor, feedback);
   }
@@ -451,6 +452,7 @@ export function buildAdminAiView(
       ),
       buttonRow(
         makeButton('menu:nav:admin_ai:basic', '🎭 人设与参数', ButtonStyle.Primary),
+        makeButton('menu:nav:admin_ai:packs', '📦 预设与版本', ButtonStyle.Primary),
         makeButton('menu:nav:admin_ai:regex', '🔧 正则与反八股', ButtonStyle.Secondary),
         makeButton('menu:nav:admin', '⬅️ 管理后台', ButtonStyle.Secondary),
         makeButton('menu:nav:home', '🏠 主菜单', ButtonStyle.Secondary),
@@ -608,10 +610,12 @@ export function buildAdminAiView(
   const channelOverrideCount = Object.keys(ai.channelOverrides ?? {}).length;
   const packCards = ctx.services.ai.listCards();
 
+  const presetHash = computePackContentHash(resolvedBinding.preset);
+  const cardHash = computePackContentHash(resolvedBinding.card);
   const description = [
     `🔌 **网关状态**：${llmConfigured ? '✅ 已连接配置' : '⚠️ 未配置网关参数'} ｜ **模块总开关**：${aiEnabled ? '✅ 已开启' : '⛔ 已关闭'}`,
-    `🎭 **当前人格**：**${resolvedBinding.card.personaName}**（卡：\`${resolvedBinding.card.id}@v${resolvedBinding.card.version}\`）`,
-    `🔓 **破限预设**：**${resolvedBinding.preset.name}**（\`${resolvedBinding.preset.id}@v${resolvedBinding.preset.version}\`）${channelOverrideCount > 0 ? ` ｜ 🧪 频道沙盒覆盖：**${channelOverrideCount}** 个` : ''}`,
+    `🎭 **当前人格**：**${resolvedBinding.card.personaName}**（卡：\`${resolvedBinding.card.id}@v${resolvedBinding.card.version}\` \`#${cardHash}\`）`,
+    `🔓 **破限预设**：**${resolvedBinding.preset.name}**（\`${resolvedBinding.preset.id}@v${resolvedBinding.preset.version}\` \`#${presetHash}\`）${channelOverrideCount > 0 ? ` ｜ 🧪 频道沙盒覆盖：**${channelOverrideCount}** 个` : ''}`,
     `🤖 **当前模型**：\`${effectiveModel}\`${ai.modelOverride ? '（后台覆盖）' : '（默认）'} ｜ 🛡️ 兜底：\`${resolvedBinding.effectiveFallbackModel || '无'}\` ｜ 温度 **${ai.temperature}** ｜ MaxTokens **${ai.maxTokens}**`,
     `💬 **上下文与记忆**：滑窗 **${ai.contextWindowMessages}** 条 ｜ 记忆抽取 ${ai.memoryEnabled ? `✅ 开（每域上限 ${ai.maxMemoriesPerScope} 条）` : '⛔ 关'} ｜ 图片识图 ${ai.visionEnabled ? '✅ 开' : '⛔ 关'}`,
     `📸 **聊天自设生图**：${ai.selfie.enabled ? `✅ 开（**${truncateText(activeOc.name, 18)}** · **${truncateText(activeOutfit.name, 18)}** ｜ 冷却 ${ai.selfie.cooldownSec}s）` : '⛔ 已关闭'}`,
@@ -641,18 +645,21 @@ export function buildAdminAiView(
     .setFooter({ text: '🔒 仅管理员可见；修改立即生效，群友可用 /ai 重置 与 /ai 记忆' })
     .setTimestamp();
 
-  const selectOptions = packCards.slice(0, 25).map((card) =>
+  const selectOptions = [
+    ...packCards.slice(0, 24).map((card) =>
+      new StringSelectMenuOptionBuilder()
+        .setLabel(truncateText(`🎭 ${card.name} (v${card.version})`, 100))
+        .setValue(`card:${card.id}`)
+        .setDescription(
+          truncateText(card.description || `${card.personaName} · 词条 ${card.lorebookEntries.length}`, 100),
+        )
+        .setDefault(resolvedBinding.card.id === card.id),
+    ),
     new StringSelectMenuOptionBuilder()
-      .setLabel(truncateText(`🎭 ${card.name} (v${card.version})`, 100))
-      .setValue(`card:${card.id}`)
-      .setDescription(
-        truncateText(
-          card.description || `${card.personaName} · 词条 ${card.lorebookEntries.length}`,
-          100,
-        ),
-      )
-      .setDefault(resolvedBinding.card.id === card.id),
-  );
+      .setLabel('📦 打开预设与版本管理面板（切换预设 / 历史 / 对比 / 回滚）')
+      .setValue('nav:packs')
+      .setDescription('切换全服破限预设、查看版本指纹与历史快照并一键回滚'),
+  ];
 
   const presetRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
     new StringSelectMenuBuilder()

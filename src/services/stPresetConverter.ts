@@ -30,6 +30,7 @@ export {
 
 export interface ImportPackOptions {
   fallbackId?: string;
+  forceId?: string;
   fallbackName?: string;
 }
 
@@ -83,13 +84,16 @@ export function importPresetFromUnknownJson(
   }
 
   if (!isSillyTavernPreset(raw)) {
+    const forcedId = opts.forceId?.trim() ? slugifyPackId(opts.forceId, 'preset') : undefined;
     const candidate = {
       ...raw,
-      ...(typeof raw['id'] === 'string' && raw['id'].trim()
-        ? {}
-        : opts.fallbackId
-          ? { id: slugifyPackId(opts.fallbackId, 'preset') }
-          : {}),
+      ...(forcedId
+        ? { id: forcedId }
+        : typeof raw['id'] === 'string' && raw['id'].trim()
+          ? {}
+          : opts.fallbackId
+            ? { id: slugifyPackId(opts.fallbackId, 'preset') }
+            : {}),
       ...(typeof raw['name'] === 'string' && raw['name'].trim()
         ? {}
         : opts.fallbackName
@@ -231,6 +235,7 @@ export function importPresetFromUnknownJson(
 
   const baseDefault = createBuiltinDefaultPreset();
   const rawId =
+    (opts.forceId?.trim() || '') ||
     (typeof raw['id'] === 'string' && raw['id'].trim()) ||
     opts.fallbackId ||
     'st-imported-preset';
@@ -376,13 +381,16 @@ export function importCardFromUnknownJson(
   }
 
   if (!isSillyTavernCard(raw)) {
+    const forcedId = opts.forceId?.trim() ? slugifyPackId(opts.forceId, 'card') : undefined;
     const candidate = {
       ...raw,
-      ...(typeof raw['id'] === 'string' && raw['id'].trim()
-        ? {}
-        : opts.fallbackId
-          ? { id: slugifyPackId(opts.fallbackId, 'card') }
-          : {}),
+      ...(forcedId
+        ? { id: forcedId }
+        : typeof raw['id'] === 'string' && raw['id'].trim()
+          ? {}
+          : opts.fallbackId
+            ? { id: slugifyPackId(opts.fallbackId, 'card') }
+            : {}),
     };
     const norm = normalizeCharacterCardPack(candidate);
     if (!norm.ok) return norm;
@@ -397,6 +405,7 @@ export function importCardFromUnknownJson(
   }
 
   const rawId =
+    (opts.forceId?.trim() || '') ||
     opts.fallbackId ||
     (typeof raw['id'] === 'string' && raw['id'].trim() ? raw['id'].trim() : '') ||
     personaName;

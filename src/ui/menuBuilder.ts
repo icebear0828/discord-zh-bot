@@ -163,7 +163,16 @@ const MENU_VIEW_BUILDERS: Record<MenuView['page'], MenuViewBuilder> = {
   admin_mod: forPage('admin_mod', (ctx, g, a, _v, fb) => buildAdminModView(ctx, g, a, fb)),
   admin_ops: forPage('admin_ops', (ctx, g, a, _v, fb) => buildAdminOpsView(ctx, g, a, fb)),
   admin_ai: forPage('admin_ai', (ctx, g, a, v, fb) =>
-    buildAdminAiView(ctx, g, a, fb, v.tab ?? 'basic', v.regexPage ?? 1, v.profilePage ?? 1),
+    buildAdminAiView(
+      ctx,
+      g,
+      a,
+      fb,
+      v.tab ?? 'basic',
+      v.regexPage ?? 1,
+      v.profilePage ?? 1,
+      v.packTargetSnapshot,
+    ),
   ),
   admin_image: forPage('admin_image', (ctx, g, a, v, fb) => buildAdminImageView(ctx, g, a, fb, v.tab ?? 'basic')),
   admin_credit_rpg: forPage('admin_credit_rpg', (ctx, g, a, _v, fb) => buildAdminCreditRpgView(ctx, g, a, fb)),

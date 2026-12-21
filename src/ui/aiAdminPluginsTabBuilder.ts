@@ -185,6 +185,7 @@ export function buildAdminAiPluginsTab(
 
   components.push(
     buttonRow(
+      makeButton('menu:nav:admin_ai:packs', '📦 预设与版本', ButtonStyle.Primary),
       makeButton('menu:nav:admin_ai:regex', '🔧 正则与反八股', ButtonStyle.Primary),
       makeButton('menu:nav:admin_ai:basic', '🎭 人设与参数', ButtonStyle.Primary),
       makeButton('menu:nav:admin', '⬅️ 管理后台', ButtonStyle.Secondary),

@@ -55,8 +55,8 @@ if [[ "${DEPLOY_SKIP_PUSH:-0}" != "1" ]]; then
   fi
 fi
 
-echo "📦 [ship] Syncing gitignored private AI packs (preserving remote custom cards & DB)..."
-for pack_file in oc-presets.json oc-poses.json input-sanitizer.json presets/qwen-rp-chat.json presets/starlight-v1.json cards/baimaoji-sister.json; do
+echo "📦 [ship] Syncing gitignored private AI packs (preserving remote custom cards, .history & DB)..."
+for pack_file in oc-presets.json oc-poses.json input-sanitizer.json cards/baimaoji-sister.json; do
   local_pack="data/ai-packs/${pack_file}"
   if [[ -f "$local_pack" ]]; then
     remote_pack_dir="$(dirname "${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}")"
@@ -66,6 +66,51 @@ for pack_file in oc-presets.json oc-poses.json input-sanitizer.json presets/qwen
     echo "   ✓ synced ${pack_file}"
   fi
 done
+
+# Dynamically sync all local presets/*.json and archive changed remote versions into remote .history/presets/
+SYNCED_PRESET_NAMES=()
+LOCAL_PRESETS_MANIFEST=""
+if [[ -d "data/ai-packs/presets" ]]; then
+  ssh "$DEPLOY_SSH_HOST" "mkdir -p '${DEPLOY_REMOTE_DIR}/data/ai-packs/presets' '${DEPLOY_REMOTE_DIR}/data/ai-packs/.history/presets' && chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} '${DEPLOY_REMOTE_DIR}/data/ai-packs/presets' '${DEPLOY_REMOTE_DIR}/data/ai-packs/.history/presets'"
+  while IFS= read -r preset_base; do
+    [[ -z "$preset_base" ]] && continue
+    if [[ ! "$preset_base" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*\.json$ ]]; then
+      echo "   ⚠️ skipped preset with unsafe filename: ${preset_base}"
+      continue
+    fi
+    local_preset="data/ai-packs/presets/${preset_base}"
+    preset_id="${preset_base%.json}"
+    local_preset_sha="$(shasum -a 256 "$local_preset" | awk '{print $1}')"
+    scp -q "$local_preset" "${DEPLOY_SSH_HOST}:${DEPLOY_REMOTE_DIR}/data/ai-packs/presets/${preset_base}.tmp"
+    ssh "$DEPLOY_SSH_HOST" "
+      set -euo pipefail
+      DEST='${DEPLOY_REMOTE_DIR}/data/ai-packs/presets/${preset_base}'
+      TMP='${DEPLOY_REMOTE_DIR}/data/ai-packs/presets/${preset_base}.tmp'
+      HIST_DIR='${DEPLOY_REMOTE_DIR}/data/ai-packs/.history/presets'
+      if [[ -f \"\$DEST\" ]]; then
+        OLD_SHA=\$(sha256sum \"\$DEST\" | awk '{print \$1}')
+        NEW_SHA=\$(sha256sum \"\$TMP\" | awk '{print \$1}')
+        if [[ \"\$OLD_SHA\" != \"\$NEW_SHA\" ]]; then
+          OLD_VER=\$(grep -m1 -oE '\"version\"[[:space:]]*:[[:space:]]*\"[^\"]+\"' \"\$DEST\" | sed -E 's/.*\"([^\"]+)\"\$/\\1/' | tr -cd 'a-zA-Z0-9._-' | cut -c1-32 || true)
+          OLD_VER=\"\${OLD_VER:-1.0.0}\"
+          TS_MS=\$(date +%s%3N 2>/dev/null || true)
+          [[ \"\$TS_MS\" =~ ^[0-9]+$ ]] || TS_MS=\"\$(date +%s)000\"
+          SNAP=\"\${HIST_DIR}/${preset_id}@\${OLD_VER}-\${TS_MS}-\${OLD_SHA:0:8}.json\"
+          cp \"\$DEST\" \"\${SNAP}.tmp\"
+          chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} \"\${SNAP}.tmp\"
+          chmod 644 \"\${SNAP}.tmp\"
+          mv \"\${SNAP}.tmp\" \"\$SNAP\"
+        fi
+      fi
+      chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} \"\$TMP\"
+      chmod 644 \"\$TMP\"
+      mv \"\$TMP\" \"\$DEST\"
+    "
+    SYNCED_PRESET_NAMES+=("$preset_base")
+    LOCAL_PRESETS_MANIFEST+="${preset_base}:${local_preset_sha}"$'\n'
+    echo "   ✓ synced presets/${preset_base} (#${local_preset_sha:0:8})"
+  done < <(LC_ALL=C find data/ai-packs/presets -maxdepth 1 -type f -name '*.json' -exec basename {} \; | LC_ALL=C sort)
+fi
 
 if [[ -f "data/voice-chat.json" ]]; then
   ssh "$DEPLOY_SSH_HOST" "mkdir -p '${DEPLOY_REMOTE_DIR}/data' && chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} '${DEPLOY_REMOTE_DIR}/data'"
@@ -94,9 +139,22 @@ LOCAL_POSES_HASH=""
 if [[ -f "data/ai-packs/oc-poses.json" ]]; then
   LOCAL_POSES_HASH="$(shasum -a 256 data/ai-packs/oc-poses.json | cut -c1-8)"
 fi
+LOCAL_SANITIZER_HASH=""
+if [[ -f "data/ai-packs/input-sanitizer.json" ]]; then
+  LOCAL_SANITIZER_HASH="$(shasum -a 256 data/ai-packs/input-sanitizer.json | cut -c1-8)"
+fi
+LOCAL_PRESETS_HASH=""
+if [[ -n "$LOCAL_PRESETS_MANIFEST" ]]; then
+  LOCAL_PRESETS_HASH="$(printf '%s' "$LOCAL_PRESETS_MANIFEST" | shasum -a 256 | cut -c1-8)"
+fi
 LOCAL_VOICE_HASH=""
 if [[ -f "data/voice-chat.json" ]]; then
   LOCAL_VOICE_HASH="$(shasum -a 256 data/voice-chat.json | cut -c1-8)"
+fi
+
+SYNCED_PRESETS_CSV=""
+if [[ ${#SYNCED_PRESET_NAMES[@]} -gt 0 ]]; then
+  SYNCED_PRESETS_CSV="$(IFS=,; echo "${SYNCED_PRESET_NAMES[*]}")"
 fi
 
 sleep 2
@@ -143,12 +201,30 @@ VERIFY_OUT="$(ssh "$DEPLOY_SSH_HOST" "
   if [[ -f '${DEPLOY_REMOTE_DIR}/data/ai-packs/oc-poses.json' ]]; then
     REMOTE_POSES_HASH=\$(sha256sum '${DEPLOY_REMOTE_DIR}/data/ai-packs/oc-poses.json' | cut -c1-8)
   fi
+  REMOTE_SANITIZER_HASH=''
+  if [[ -f '${DEPLOY_REMOTE_DIR}/data/ai-packs/input-sanitizer.json' ]]; then
+    REMOTE_SANITIZER_HASH=\$(sha256sum '${DEPLOY_REMOTE_DIR}/data/ai-packs/input-sanitizer.json' | cut -c1-8)
+  fi
+  REMOTE_PRESETS_HASH=''
+  if [[ -n '${SYNCED_PRESETS_CSV}' ]]; then
+    REMOTE_MANIFEST=''
+    IFS=',' read -r -a PRESET_LIST <<< '${SYNCED_PRESETS_CSV}'
+    for pf in \"\${PRESET_LIST[@]}\"; do
+      if [[ -f \"${DEPLOY_REMOTE_DIR}/data/ai-packs/presets/\${pf}\" ]]; then
+        ph=\$(sha256sum \"${DEPLOY_REMOTE_DIR}/data/ai-packs/presets/\${pf}\" | awk '{print \$1}')
+        REMOTE_MANIFEST=\"\${REMOTE_MANIFEST}\${pf}:\${ph}\"\$'\n'
+      fi
+    done
+    if [[ -n \"\$REMOTE_MANIFEST\" ]]; then
+      REMOTE_PRESETS_HASH=\$(printf '%s' \"\$REMOTE_MANIFEST\" | sha256sum | cut -c1-8)
+    fi
+  fi
   REMOTE_VOICE_HASH=''
   if [[ -f '${DEPLOY_REMOTE_DIR}/data/voice-chat.json' ]]; then
     REMOTE_VOICE_HASH=\$(sha256sum '${DEPLOY_REMOTE_DIR}/data/voice-chat.json' | cut -c1-8)
   fi
   BOOT_LOG=\$(journalctl -u ${DEPLOY_SERVICE} -n 25 --no-pager | grep -E '\\[boot\\]|\\[bot\\]' | tail -n 2 || true)
-  printf 'STATUS=%s\nEXTRA_STATUSES=%s\nSTT_STATUS=%s\nSEARXNG_STATUS=%s\nREMOTE_SHA=%s\nREMOTE_OC_HASH=%s\nREMOTE_POSES_HASH=%s\nREMOTE_VOICE_HASH=%s\nBUILD_JSON=%s\nBOOT_LOG=%s\n' \"\$STATUS\" \"\${EXTRA_STATUSES:-none}\" \"\$STT_STATUS\" \"\$SEARXNG_STATUS\" \"\$REMOTE_SHA\" \"\$REMOTE_OC_HASH\" \"\$REMOTE_POSES_HASH\" \"\$REMOTE_VOICE_HASH\" \"\$(echo \"\$BUILD_JSON\" | tr -d '\n')\" \"\$BOOT_LOG\"
+  printf 'STATUS=%s\nEXTRA_STATUSES=%s\nSTT_STATUS=%s\nSEARXNG_STATUS=%s\nREMOTE_SHA=%s\nREMOTE_OC_HASH=%s\nREMOTE_POSES_HASH=%s\nREMOTE_SANITIZER_HASH=%s\nREMOTE_PRESETS_HASH=%s\nREMOTE_VOICE_HASH=%s\nBUILD_JSON=%s\nBOOT_LOG=%s\n' \"\$STATUS\" \"\${EXTRA_STATUSES:-none}\" \"\$STT_STATUS\" \"\$SEARXNG_STATUS\" \"\$REMOTE_SHA\" \"\$REMOTE_OC_HASH\" \"\$REMOTE_POSES_HASH\" \"\$REMOTE_SANITIZER_HASH\" \"\$REMOTE_PRESETS_HASH\" \"\$REMOTE_VOICE_HASH\" \"\$(echo \"\$BUILD_JSON\" | tr -d '\n')\" \"\$BOOT_LOG\"
 ")"
 
 echo "$VERIFY_OUT"
@@ -173,6 +249,14 @@ if [[ -n "$LOCAL_POSES_HASH" ]] && ! grep -q "^REMOTE_POSES_HASH=${LOCAL_POSES_H
   echo "❌ [ship] Remote oc-poses.json hash mismatch (expected ${LOCAL_POSES_HASH})!" >&2
   exit 1
 fi
+if [[ -n "$LOCAL_SANITIZER_HASH" ]] && ! grep -q "^REMOTE_SANITIZER_HASH=${LOCAL_SANITIZER_HASH}$" <<<"$VERIFY_OUT"; then
+  echo "❌ [ship] Remote input-sanitizer.json hash mismatch (expected ${LOCAL_SANITIZER_HASH})!" >&2
+  exit 1
+fi
+if [[ -n "$LOCAL_PRESETS_HASH" ]] && ! grep -q "^REMOTE_PRESETS_HASH=${LOCAL_PRESETS_HASH}$" <<<"$VERIFY_OUT"; then
+  echo "❌ [ship] Remote presets hash mismatch (expected ${LOCAL_PRESETS_HASH})!" >&2
+  exit 1
+fi
 if [[ -n "$LOCAL_VOICE_HASH" ]] && ! grep -q "^REMOTE_VOICE_HASH=${LOCAL_VOICE_HASH}$" <<<"$VERIFY_OUT"; then
   echo "❌ [ship] Remote voice-chat.json hash mismatch (expected ${LOCAL_VOICE_HASH})!" >&2
   exit 1
@@ -185,4 +269,4 @@ elif [[ "$SEARXNG_STATUS" == "disabled" ]]; then
   echo "ℹ️ [ship] SearXNG sidecar is disabled in remote .env (skipping health check)"
 fi
 
-echo "✅ [ship] Live in production: commit ${LOCAL_SHORT} (OC hash: ${LOCAL_OC_HASH:-none}, poses hash: ${LOCAL_POSES_HASH:-none}, voice hash: ${LOCAL_VOICE_HASH:-none}, searxng: ${SEARXNG_STATUS:-unknown})"
+echo "✅ [ship] Live in production: commit ${LOCAL_SHORT} (OC: ${LOCAL_OC_HASH:-none}, poses: ${LOCAL_POSES_HASH:-none}, sanitizer: ${LOCAL_SANITIZER_HASH:-none}, presets: ${LOCAL_PRESETS_HASH:-none}, voice: ${LOCAL_VOICE_HASH:-none}, searxng: ${SEARXNG_STATUS:-unknown})"

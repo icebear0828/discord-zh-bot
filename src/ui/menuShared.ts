@@ -92,9 +92,11 @@ export type MenuView =
         | 'selfie'
         | 'plugins'
         | 'peer'
-        | 'search';
+        | 'search'
+        | 'packs';
       regexPage?: number;
       profilePage?: number;
+      packTargetSnapshot?: string;
     }
   | { page: 'admin_image'; tab?: 'basic' | 'channels' }
   | { page: 'admin_credit_rpg' }

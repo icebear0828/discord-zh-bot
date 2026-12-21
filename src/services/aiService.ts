@@ -80,9 +80,13 @@ import {
 } from './ai/plugins/stScriptHost/stScriptStore.js';
 import {
   clearChannelOverrideOp,
+  diffCardsOp,
+  diffPresetsOp,
   downloadTextAttachmentOp,
   exportCardOp,
   exportPresetOp,
+  getCardSnapshotOp,
+  getPresetSnapshotOp,
   importCardJsonOp,
   importPresetJsonOp,
   listCardsOp,
@@ -97,6 +101,7 @@ import {
   setChannelOverrideOp,
   setGuildActiveCardOp,
   setGuildActivePresetOp,
+  type DiffPackOpSuccess,
 } from './ai/aiPackBindingOps.js';
 import { generateAiReplyOp } from './ai/aiReplyGenerator.js';
 import type { AiMemoryExtractor } from './ai/aiMemoryExtractor.js';
@@ -328,16 +333,58 @@ export class AiService {
 
   rollbackPreset(
     id: string,
-    targetFileName?: string,
-  ): { ok: true; restored: PresetPack } | { ok: false; error: string } {
-    return rollbackPresetOp(this.deps, id, targetFileName);
+    selector?: string,
+  ):
+    | {
+        ok: true;
+        restored: PresetPack;
+        restoredFrom: PackHistoryEntry;
+        archivedPrevious: boolean;
+      }
+    | { ok: false; error: string } {
+    return rollbackPresetOp(this.deps, id, selector);
   }
 
   rollbackCard(
     id: string,
-    targetFileName?: string,
-  ): { ok: true; restored: CharacterCardPack } | { ok: false; error: string } {
-    return rollbackCardOp(this.deps, id, targetFileName);
+    selector?: string,
+  ):
+    | {
+        ok: true;
+        restored: CharacterCardPack;
+        restoredFrom: PackHistoryEntry;
+        archivedPrevious: boolean;
+      }
+    | { ok: false; error: string } {
+    return rollbackCardOp(this.deps, id, selector);
+  }
+
+  getPresetSnapshot(
+    id: string,
+    selector?: string,
+  ): { ok: true; entry: PackHistoryEntry; pack: PresetPack } | { ok: false; error: string } {
+    return getPresetSnapshotOp(this.deps, id, selector);
+  }
+
+  getCardSnapshot(
+    id: string,
+    selector?: string,
+  ): { ok: true; entry: PackHistoryEntry; pack: CharacterCardPack } | { ok: false; error: string } {
+    return getCardSnapshotOp(this.deps, id, selector);
+  }
+
+  diffPresets(
+    id: string,
+    against?: string,
+  ): DiffPackOpSuccess<'preset'> | { ok: false; error: string } {
+    return diffPresetsOp(this.deps, id, against);
+  }
+
+  diffCards(
+    id: string,
+    against?: string,
+  ): DiffPackOpSuccess<'card'> | { ok: false; error: string } {
+    return diffCardsOp(this.deps, id, against);
   }
 
   setGuildActivePreset(

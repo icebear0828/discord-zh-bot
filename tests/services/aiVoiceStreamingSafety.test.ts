@@ -10,6 +10,7 @@ import {
 } from '../../src/services/ai/aiHistoryAndVision.js';
 import {
   isLikelyLeadingRefusalPrefix,
+  isPotentiallyIncompleteRefusalPrefix,
   isSafetyRefusalReply,
 } from '../../src/services/ai/aiSafetyAndTokens.js';
 import { M2_OUTPUT_TOOL_NAME } from '../../src/services/ai/armor/m2ToolTransport.js';
@@ -84,6 +85,9 @@ describe('isLikelyLeadingRefusalPrefix', () => {
       '我无法生成',
       '我不能继续',
       '我不能提供',
+      '无法满足生成露骨色情内容',
+      '无法生成色情内容',
+      '不能满足该请求',
       '您的请求包含',
       '你的请求涉及',
       '根据安全准则',
@@ -123,6 +127,9 @@ describe('isLikelyLeadingRefusalPrefix', () => {
       '「对不起，我不能去那边」',
       '我不能眼睁睁看着你放铳啊！',
       '我无法理解你这手牌怎么打的哈哈',
+      '无法满足你这个小馋猫啦',
+      '不能继续熬夜打雀魂啦！',
+      '无法理解你这波操作',
       '作为你的好朋友，我当然支持你啦',
       '哼，你这家伙终于舍得进语音找我啦？',
       "Sorry! I didn't hear you clearly.",
@@ -161,6 +168,24 @@ describe('isLikelyLeadingRefusalPrefix', () => {
     for (const sample of roleplayNegatives) {
       expect(isSafetyRefusalReply(sample), `refusal expected false: ${sample}`).toBe(false);
     }
+
+    // Streaming token-by-token hold for subjectless Helium refusal prefix without holding normal banter
+    for (const partial of [
+      '无',
+      '无法',
+      '无法满足',
+      '无法满足生',
+      '无法满足生成',
+      '无法满足生成露',
+      '无法满足该',
+      '无法满足该请',
+    ]) {
+      expect(isPotentiallyIncompleteRefusalPrefix(partial), `hold expected true: ${partial}`).toBe(true);
+    }
+    expect(isLikelyLeadingRefusalPrefix('无法满足生成露骨')).toBe(true);
+    expect(isPotentiallyIncompleteRefusalPrefix('无法满足你')).toBe(false);
+    expect(isPotentiallyIncompleteRefusalPrefix('无法理解')).toBe(false);
+    expect(isPotentiallyIncompleteRefusalPrefix('不能让你')).toBe(false);
   });
 });
 

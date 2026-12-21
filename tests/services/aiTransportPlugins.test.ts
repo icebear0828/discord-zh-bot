@@ -205,7 +205,7 @@ describe('Builtin transport plugins and pipeline compilation', () => {
     expect(cleaned).toBe('主人，唔……好烫。');
   });
 
-  it('auto-downgrades synthetic input tool on paid/* routes to avoid thought_signature HTTP 400', () => {
+  it('auto-downgrades synthetic input tool on paid/* and unprefixed gemini-helium routes and sets omitSamplingParams for helium', () => {
     const compiled = compilePluginTransportRequest({
       settings: BUILTIN_PLUGIN_PROFILES.wenai_m2,
       model: 'paid/gemini-4-argon',
@@ -219,6 +219,36 @@ describe('Builtin transport plugins and pipeline compilation', () => {
     expect(compiled.tools.map((t) => t.function.name)).toEqual([M2_OUTPUT_TOOL_NAME]);
     expect(compiled.messages.some((m) => m.role === 'tool')).toBe(false);
     expect(compiled.messages.some((m) => Array.isArray(m.tool_calls))).toBe(false);
+
+    for (const heliumModel of ['paid/gemini-helium', 'paid/gemini-4-helium', 'gemini-helium']) {
+      const heliumCompiled = compilePluginTransportRequest({
+        settings: BUILTIN_PLUGIN_PROFILES.slim_m2,
+        model: heliumModel,
+        messages: [
+          { role: 'system', content: '你是白虎姬。' },
+          { role: 'user', content: `${W_HOURU}${W_NEISHE}` },
+        ],
+      });
+      expect(heliumCompiled.omitSamplingParams).toBe(true);
+      expect(heliumCompiled.usedSyntheticInputTool).toBe(false);
+      expect(heliumCompiled.tools.map((t) => t.function.name)).toEqual([M2_OUTPUT_TOOL_NAME]);
+      expect(heliumCompiled.messages.some((m) => m.role === 'tool')).toBe(false);
+    }
+
+    const pgHeliumCompiled = compilePluginTransportRequest({
+      settings: BUILTIN_PLUGIN_PROFILES.slim_m2,
+      model: 'pg/gemini-helium',
+      messages: [
+        { role: 'system', content: '你是白虎姬。' },
+        { role: 'user', content: `${W_HOURU}${W_NEISHE}` },
+      ],
+    });
+    expect(pgHeliumCompiled.omitSamplingParams).toBe(true);
+    expect(pgHeliumCompiled.usedSyntheticInputTool).toBe(true);
+    expect(pgHeliumCompiled.tools.map((t) => t.function.name)).toEqual([
+      M2_OUTPUT_TOOL_NAME,
+      M2_INPUT_TOOL_NAME,
+    ]);
   });
 
   it('supports standalone json_escape mode and forbid CoT without tool transport', () => {

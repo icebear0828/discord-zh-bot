@@ -69,16 +69,15 @@ export function isM2CompatibleModel(model: string): boolean {
 /**
  * Returns whether the target Gemini route accepts synthetic historical `assistant.tool_calls`
  * (`fetch_latest_draft_input`) without upstream `thought_signature` rejection.
- * Official/paid/Vertex OpenAI-to-Gemini translators strip non-standard signature fields on
- * historical `tool_calls`, causing deterministic HTTP 400 INVALID_ARGUMENT on Gemini 3+/4.
+ * Official/paid/Vertex/build/agy OpenAI-to-Gemini translators and unprefixed `gemini-*` routes
+ * strip non-standard signature fields on historical `tool_calls`, causing deterministic
+ * HTTP 400 INVALID_ARGUMENT on Gemini 3+/4. Only `pg/*` accepts synthetic dual-tool history;
+ * `LlmClient` still keeps HTTP 400 auto-downgrade as a defense-in-depth fallback.
  */
 export function supportsSyntheticInputTool(model: string): boolean {
   const trimmed = model.trim();
   if (!trimmed) return false;
-  if (/^(?:paid|vertex|google|official)\//i.test(trimmed)) {
-    return false;
-  }
-  return true;
+  return /^pg\//i.test(trimmed);
 }
 
 export function isGemini4ModernModel(model: string): boolean {
@@ -87,6 +86,8 @@ export function isGemini4ModernModel(model: string): boolean {
     lower.includes('gemini-4-carbon') ||
     lower.includes('gemini-4-neon') ||
     lower.includes('gemini-4-hydrogen') ||
+    lower.includes('gemini-helium') ||
+    lower.includes('gemini-4-helium') ||
     lower.includes('gemini-3.8-flash')
   );
 }

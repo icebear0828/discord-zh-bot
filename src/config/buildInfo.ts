@@ -4,16 +4,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-interface BuildInfo {
+export interface BuildInfo {
   readonly commitShort: string;
   readonly commitFull: string;
   readonly builtAt: string;
   readonly ocPresetsHash: string | null;
+  readonly presetsHash: string | null;
 }
 
 interface ResolveBuildInfoOptions {
   readonly buildInfoPath?: string;
   readonly ocPresetsPath?: string;
+  readonly presetsDir?: string;
   readonly repoDir?: string;
 }
 
@@ -27,6 +29,7 @@ const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(MODULE_DIR, '..', '..');
 const DEFAULT_BUILD_INFO_PATH = path.join(PROJECT_ROOT, 'dist', 'build-info.json');
 const DEFAULT_OC_PRESETS_PATH = path.join(PROJECT_ROOT, 'data', 'ai-packs', 'oc-presets.json');
+const DEFAULT_PRESETS_DIR = path.join(PROJECT_ROOT, 'data', 'ai-packs', 'presets');
 
 let cachedCoreBuildInfo: {
   readonly commitShort: string;
@@ -37,6 +40,12 @@ let cachedCoreBuildInfo: {
 let cachedOcHashState: {
   readonly filePath: string;
   readonly mtimeMs: number;
+  readonly hash: string;
+} | null = null;
+
+let cachedPresetsHashState: {
+  readonly dirPath: string;
+  readonly fingerprintKey: string;
   readonly hash: string;
 } | null = null;
 
@@ -96,9 +105,62 @@ function computeFileHash8(filePath: string): string | null {
   }
 }
 
+export function computePresetsDirHash8(presetsDir: string): string | null {
+  try {
+    if (!fs.existsSync(presetsDir) || !fs.statSync(presetsDir).isDirectory()) {
+      return null;
+    }
+    const jsonFiles = fs
+      .readdirSync(presetsDir)
+      .filter((f) => f.endsWith('.json'))
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    if (jsonFiles.length === 0) return null;
+
+    const keyParts: string[] = [];
+    for (const fileName of jsonFiles) {
+      const stat = fs.statSync(path.join(presetsDir, fileName));
+      if (!stat.isFile()) continue;
+      keyParts.push(`${fileName}:${stat.mtimeMs}:${stat.size}`);
+    }
+    if (keyParts.length === 0) return null;
+    const fingerprintKey = keyParts.join('|');
+    if (
+      cachedPresetsHashState &&
+      cachedPresetsHashState.dirPath === presetsDir &&
+      cachedPresetsHashState.fingerprintKey === fingerprintKey
+    ) {
+      return cachedPresetsHashState.hash;
+    }
+
+    // Matches scripts/ship.sh manifest format: "<basename>:<sha256>\n" sorted LC_ALL=C
+    const manifestLines: string[] = [];
+    for (const fileName of jsonFiles) {
+      const fullPath = path.join(presetsDir, fileName);
+      if (!fs.statSync(fullPath).isFile()) continue;
+      const fileHash = createHash('sha256').update(fs.readFileSync(fullPath)).digest('hex');
+      manifestLines.push(`${fileName}:${fileHash}\n`);
+    }
+    if (manifestLines.length === 0) return null;
+
+    const hash = createHash('sha256')
+      .update(manifestLines.join(''), 'utf8')
+      .digest('hex')
+      .slice(0, 8);
+    cachedPresetsHashState = { dirPath: presetsDir, fingerprintKey, hash };
+    return hash;
+  } catch {
+    return null;
+  }
+}
+
 export function resolveBuildInfo(options?: ResolveBuildInfoOptions): BuildInfo {
   const buildInfoPath = options?.buildInfoPath ?? DEFAULT_BUILD_INFO_PATH;
   const ocPresetsPath = options?.ocPresetsPath ?? DEFAULT_OC_PRESETS_PATH;
+  const presetsDir =
+    options?.presetsDir ??
+    (options?.ocPresetsPath
+      ? path.join(path.dirname(options.ocPresetsPath), 'presets')
+      : DEFAULT_PRESETS_DIR);
   const repoDir = options?.repoDir ?? PROJECT_ROOT;
   const isDefaultPaths = !options;
 
@@ -106,6 +168,7 @@ export function resolveBuildInfo(options?: ResolveBuildInfoOptions): BuildInfo {
     return {
       ...cachedCoreBuildInfo,
       ocPresetsHash: computeFileHash8(ocPresetsPath),
+      presetsHash: computePresetsDirHash8(presetsDir),
     };
   }
 
@@ -147,6 +210,7 @@ export function resolveBuildInfo(options?: ResolveBuildInfoOptions): BuildInfo {
   return {
     ...core,
     ocPresetsHash: computeFileHash8(ocPresetsPath),
+    presetsHash: computePresetsDirHash8(presetsDir),
   };
 }
 
@@ -156,5 +220,6 @@ export function getBuildInfo(): BuildInfo {
 
 export function formatBuildBadge(info: BuildInfo = getBuildInfo()): string {
   const ocSuffix = info.ocPresetsHash ? ` ｜ OC包: ${info.ocPresetsHash}` : '';
-  return `Commit: ${info.commitShort} ｜ 构建: ${info.builtAt}${ocSuffix}`;
+  const presetsSuffix = info.presetsHash ? ` ｜ 预设包: ${info.presetsHash}` : '';
+  return `Commit: ${info.commitShort} ｜ 构建: ${info.builtAt}${ocSuffix}${presetsSuffix}`;
 }

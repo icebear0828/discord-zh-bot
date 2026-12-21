@@ -18,6 +18,7 @@ import { cloneDefaultAiRegexRules } from '../../services/aiRegex.js';
 import { buildMenuMessage } from '../../ui/menuBuilder.js';
 import type { MenuActor } from '../../ui/menuShared.js';
 import { ADMIN_DENIED_FEEDBACK } from '../menuHelpers.js';
+import { tryHandleAiPacksButton } from './aiPacksMenuActions.js';
 import { tryHandleAiPluginButton } from './aiPluginMenuActions.js';
 import {
   buildAiParamsModal,
@@ -55,7 +56,8 @@ export async function tryHandleAiMenuButton(
       | 'selfie'
       | 'plugins'
       | 'peer'
-      | 'search' =
+      | 'search'
+      | 'packs' =
       tabRaw === 'channels'
         ? 'channels'
         : tabRaw === 'regex'
@@ -72,7 +74,9 @@ export async function tryHandleAiMenuButton(
                     ? 'peer'
                     : tabRaw === 'search'
                       ? 'search'
-                      : 'basic';
+                      : tabRaw === 'packs'
+                        ? 'packs'
+                        : 'basic';
     const parsedPage = parts[4] ? Number.parseInt(parts[4], 10) : 1;
     const safePage = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
     await interaction.update(
@@ -146,6 +150,9 @@ export async function tryHandleAiMenuButton(
   if (section === 'admin') {
     const action = parts[2];
     if (action && (await tryHandleAiPluginButton(interaction, ctx, guildId, actor, action))) {
+      return true;
+    }
+    if (await tryHandleAiPacksButton(interaction, ctx, guildId, actor, parts)) {
       return true;
     }
     const handled = new Set([
