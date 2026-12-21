@@ -49,6 +49,9 @@ describe('deployment automation & git hook guardrails', () => {
     expect(shipContent).toContain('.history/presets');
     expect(shipContent).not.toContain("TMP='\\${DEST}.tmp'");
     expect(shipContent).toContain('[[ \\"\\$TS_MS\\" =~ ^[0-9]+$ ]]');
+    expect(shipContent).toContain('LOCAL_PRESET_FILES=()');
+    expect(shipContent).toContain('for preset_base in "${LOCAL_PRESET_FILES[@]}"; do');
+    expect(shipContent).toContain('ssh -n "$DEPLOY_SSH_HOST"');
     expect(shipContent).toContain('LOCAL_POSES_HASH');
     expect(shipContent).toContain('REMOTE_POSES_HASH');
     expect(shipContent).toContain('LOCAL_PRESETS_HASH');

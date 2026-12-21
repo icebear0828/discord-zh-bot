@@ -71,45 +71,51 @@ done
 SYNCED_PRESET_NAMES=()
 LOCAL_PRESETS_MANIFEST=""
 if [[ -d "data/ai-packs/presets" ]]; then
-  ssh "$DEPLOY_SSH_HOST" "mkdir -p '${DEPLOY_REMOTE_DIR}/data/ai-packs/presets' '${DEPLOY_REMOTE_DIR}/data/ai-packs/.history/presets' && chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} '${DEPLOY_REMOTE_DIR}/data/ai-packs/presets' '${DEPLOY_REMOTE_DIR}/data/ai-packs/.history/presets'"
+  LOCAL_PRESET_FILES=()
   while IFS= read -r preset_base; do
-    [[ -z "$preset_base" ]] && continue
-    if [[ ! "$preset_base" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*\.json$ ]]; then
-      echo "   ⚠️ skipped preset with unsafe filename: ${preset_base}"
-      continue
-    fi
-    local_preset="data/ai-packs/presets/${preset_base}"
-    preset_id="${preset_base%.json}"
-    local_preset_sha="$(shasum -a 256 "$local_preset" | awk '{print $1}')"
-    scp -q "$local_preset" "${DEPLOY_SSH_HOST}:${DEPLOY_REMOTE_DIR}/data/ai-packs/presets/${preset_base}.tmp"
-    ssh "$DEPLOY_SSH_HOST" "
-      set -euo pipefail
-      DEST='${DEPLOY_REMOTE_DIR}/data/ai-packs/presets/${preset_base}'
-      TMP='${DEPLOY_REMOTE_DIR}/data/ai-packs/presets/${preset_base}.tmp'
-      HIST_DIR='${DEPLOY_REMOTE_DIR}/data/ai-packs/.history/presets'
-      if [[ -f \"\$DEST\" ]]; then
-        OLD_SHA=\$(sha256sum \"\$DEST\" | awk '{print \$1}')
-        NEW_SHA=\$(sha256sum \"\$TMP\" | awk '{print \$1}')
-        if [[ \"\$OLD_SHA\" != \"\$NEW_SHA\" ]]; then
-          OLD_VER=\$(grep -m1 -oE '\"version\"[[:space:]]*:[[:space:]]*\"[^\"]+\"' \"\$DEST\" | sed -E 's/.*\"([^\"]+)\"\$/\\1/' | tr -cd 'a-zA-Z0-9._-' | cut -c1-32 || true)
-          OLD_VER=\"\${OLD_VER:-1.0.0}\"
-          TS_MS=\$(date +%s%3N 2>/dev/null || true)
-          [[ \"\$TS_MS\" =~ ^[0-9]+$ ]] || TS_MS=\"\$(date +%s)000\"
-          SNAP=\"\${HIST_DIR}/${preset_id}@\${OLD_VER}-\${TS_MS}-\${OLD_SHA:0:8}.json\"
-          cp \"\$DEST\" \"\${SNAP}.tmp\"
-          chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} \"\${SNAP}.tmp\"
-          chmod 644 \"\${SNAP}.tmp\"
-          mv \"\${SNAP}.tmp\" \"\$SNAP\"
-        fi
-      fi
-      chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} \"\$TMP\"
-      chmod 644 \"\$TMP\"
-      mv \"\$TMP\" \"\$DEST\"
-    "
-    SYNCED_PRESET_NAMES+=("$preset_base")
-    LOCAL_PRESETS_MANIFEST+="${preset_base}:${local_preset_sha}"$'\n'
-    echo "   ✓ synced presets/${preset_base} (#${local_preset_sha:0:8})"
+    [[ -n "$preset_base" ]] && LOCAL_PRESET_FILES+=("$preset_base")
   done < <(LC_ALL=C find data/ai-packs/presets -maxdepth 1 -type f -name '*.json' -exec basename {} \; | LC_ALL=C sort)
+
+  if [[ ${#LOCAL_PRESET_FILES[@]} -gt 0 ]]; then
+    ssh -n "$DEPLOY_SSH_HOST" "mkdir -p '${DEPLOY_REMOTE_DIR}/data/ai-packs/presets' '${DEPLOY_REMOTE_DIR}/data/ai-packs/.history/presets' && chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} '${DEPLOY_REMOTE_DIR}/data/ai-packs/presets' '${DEPLOY_REMOTE_DIR}/data/ai-packs/.history/presets'"
+    for preset_base in "${LOCAL_PRESET_FILES[@]}"; do
+      if [[ ! "$preset_base" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*\.json$ ]]; then
+        echo "   ⚠️ skipped preset with unsafe filename: ${preset_base}"
+        continue
+      fi
+      local_preset="data/ai-packs/presets/${preset_base}"
+      preset_id="${preset_base%.json}"
+      local_preset_sha="$(shasum -a 256 "$local_preset" | awk '{print $1}')"
+      scp -q "$local_preset" "${DEPLOY_SSH_HOST}:${DEPLOY_REMOTE_DIR}/data/ai-packs/presets/${preset_base}.tmp"
+      ssh -n "$DEPLOY_SSH_HOST" "
+        set -euo pipefail
+        DEST='${DEPLOY_REMOTE_DIR}/data/ai-packs/presets/${preset_base}'
+        TMP='${DEPLOY_REMOTE_DIR}/data/ai-packs/presets/${preset_base}.tmp'
+        HIST_DIR='${DEPLOY_REMOTE_DIR}/data/ai-packs/.history/presets'
+        if [[ -f \"\$DEST\" ]]; then
+          OLD_SHA=\$(sha256sum \"\$DEST\" | awk '{print \$1}')
+          NEW_SHA=\$(sha256sum \"\$TMP\" | awk '{print \$1}')
+          if [[ \"\$OLD_SHA\" != \"\$NEW_SHA\" ]]; then
+            OLD_VER=\$(grep -m1 -oE '\"version\"[[:space:]]*:[[:space:]]*\"[^\"]+\"' \"\$DEST\" | sed -E 's/.*\"([^\"]+)\"\$/\\1/' | tr -cd 'a-zA-Z0-9._-' | cut -c1-32 || true)
+            OLD_VER=\"\${OLD_VER:-1.0.0}\"
+            TS_MS=\$(date +%s%3N 2>/dev/null || true)
+            [[ \"\$TS_MS\" =~ ^[0-9]+$ ]] || TS_MS=\"\$(date +%s)000\"
+            SNAP=\"\${HIST_DIR}/${preset_id}@\${OLD_VER}-\${TS_MS}-\${OLD_SHA:0:8}.json\"
+            cp \"\$DEST\" \"\${SNAP}.tmp\"
+            chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} \"\${SNAP}.tmp\"
+            chmod 644 \"\${SNAP}.tmp\"
+            mv \"\${SNAP}.tmp\" \"\$SNAP\"
+          fi
+        fi
+        chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} \"\$TMP\"
+        chmod 644 \"\$TMP\"
+        mv \"\$TMP\" \"\$DEST\"
+      "
+      SYNCED_PRESET_NAMES+=("$preset_base")
+      LOCAL_PRESETS_MANIFEST+="${preset_base}:${local_preset_sha}"$'\n'
+      echo "   ✓ synced presets/${preset_base} (#${local_preset_sha:0:8})"
+    done
+  fi
 fi
 
 if [[ -f "data/voice-chat.json" ]]; then
