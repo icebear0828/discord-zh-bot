@@ -43,6 +43,7 @@ import {
 } from '../services/aiService.js';
 import type { AppContext } from '../core/context.js';
 import { buildWorldBossCard, buildWorldChestCard } from '../ui/worldEventMenuBuilder.js';
+import { getChatEmojiIntent, handleChatEmojiMessage } from './chatEmojiHandler.js';
 import { handleChatMusicMessage } from './chatMusicHandler.js';
 import { handleChatVoiceMessage, hasChatVoiceIntent } from './chatVoiceHandler.js';
 import { sendLevelUpNotice, syncLevelRewardRoles } from './timers/levelUpNotifier.js';
@@ -1308,7 +1309,25 @@ export async function handleMessageCreate(
     return;
   }
 
-  // 5. AI chat (isolated)
+  // 5. Mention-triggered "turn this into a server emoji" (skips AI chat when matched)
+  const emojiIntent = getChatEmojiIntent(client, message, ctx);
+  if (emojiIntent) {
+    try {
+      await handleChatEmojiMessage(message, emojiIntent, ctx);
+    } catch (err) {
+      console.error('[emoji] 处理聊天添加表情失败:', err);
+      await message
+        .reply({
+          content: '⚠️ 添加表情失败，请稍后再试。',
+          allowedMentions: { parse: [], repliedUser: true },
+          failIfNotExists: false,
+        })
+        .catch(() => undefined);
+    }
+    return;
+  }
+
+  // 6. AI chat (isolated)
   try {
     await handleAiMessage(client, message, ctx);
   } catch (err) {

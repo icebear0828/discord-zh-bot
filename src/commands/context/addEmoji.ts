@@ -4,56 +4,19 @@ import {
   InteractionContextType,
   MessageFlags,
   ModalBuilder,
-  PermissionFlagsBits,
-  type Message,
   type MessageContextMenuCommandInteraction,
-  type PermissionsBitField,
 } from 'discord.js';
 import type { AppContext, MessageContextCommandDefinition } from '../../core/context.js';
 import { prefilledField } from '../../interactions/menuHelpers.js';
 import {
-  collectEmojiSources,
-  suggestEmojiName,
-  type EmojiSource,
-} from '../../services/emoji/emojiConvertService.js';
+  canCreateEmoji,
+  EMOJI_PERMISSION_DENIED,
+  extractEmojiSources,
+} from '../../interactions/sharedActions/emojiActions.js';
+import { suggestEmojiName } from '../../services/emoji/emojiConvertService.js';
 import { createErrorEmbed } from '../../ui/embeds.js';
 import { applyZh } from '../../ui/localization.js';
 import { requireModuleEnabled } from '../guards.js';
-
-export const EMOJI_PERMISSION_DENIED = '需要 Discord 的「创建表情」或「管理表情」权限才能添加服务器表情。';
-
-export function canCreateEmoji(permissions: Readonly<PermissionsBitField> | null): boolean {
-  return (
-    permissions?.any([
-      PermissionFlagsBits.CreateGuildExpressions,
-      PermissionFlagsBits.ManageGuildExpressions,
-    ]) ?? false
-  );
-}
-
-export function extractEmojiSources(message: Message): EmojiSource[] {
-  const messages = [message, ...message.messageSnapshots.values()];
-  return collectEmojiSources({
-    attachments: messages.flatMap((m) =>
-      [...m.attachments.values()].map((a) => ({
-        url: a.url,
-        name: a.name,
-        contentType: a.contentType,
-      })),
-    ),
-    embeds: messages.flatMap((m) =>
-      m.embeds.map((e) => ({
-        type: e.data.type ?? null,
-        imageUrl: e.image?.proxyURL ?? e.image?.url ?? null,
-        videoUrl: e.video?.proxyURL ?? null,
-        thumbnailUrl: e.thumbnail?.proxyURL ?? null,
-      })),
-    ),
-    stickers: messages.flatMap((m) =>
-      [...m.stickers.values()].map((s) => ({ url: s.url, name: s.name, format: s.format })),
-    ),
-  });
-}
 
 export const addEmojiCommand: MessageContextCommandDefinition = {
   kind: 'message',

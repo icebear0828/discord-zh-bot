@@ -1,45 +1,18 @@
 import { MessageFlags, type ModalSubmitInteraction } from 'discord.js';
-import {
-  canCreateEmoji,
-  EMOJI_PERMISSION_DENIED,
-  extractEmojiSources,
-} from '../commands/context/addEmoji.js';
 import type { AppContext } from '../core/context.js';
-import {
-  EMOJI_MAX_DURATION_SEC,
-  isValidEmojiName,
-  type EmojiFailureReason,
-} from '../services/emoji/emojiConvertService.js';
+import { isValidEmojiName } from '../services/emoji/emojiConvertService.js';
 import { createErrorEmbed, createSuccessEmbed } from '../ui/embeds.js';
 import {
   checkModuleDisabled,
-  extractDiscordErrorCode,
   parseIntInRange,
   readOptionalModalField,
 } from './menuHelpers.js';
-
-/** discord.js silently queues rate-limited requests, so tell the user instead of hanging. */
-const CREATE_NOTICE_TIMEOUT_MS = 30_000;
-
-const FAILURE_TEXT: Readonly<Record<EmojiFailureReason, string>> = {
-  download_failed: '原图下载失败，可能已被删除或链接过期，请稍后再试。',
-  input_too_large: '原文件超过 25 MB，请换个小一点的文件。',
-  unsupported: '不支持该文件格式，目前支持 PNG / JPG / WebP / GIF / MP4 / MOV / WebM。',
-  convert_failed: '转换失败，文件可能已损坏，或是暂不支持的动态 WebP。',
-  output_too_large: `压缩后仍超过 Discord 的 256 KB 表情上限，请换个更短的动图（最多取前 ${EMOJI_MAX_DURATION_SEC} 秒）。`,
-};
-
-function describeCreateError(err: unknown): string | null {
-  switch (Number(extractDiscordErrorCode(err))) {
-    case 30008:
-    case 30018:
-      return '服务器表情名额已满，请先删除一些旧表情。';
-    case 50013:
-      return '机器人缺少「创建表情」权限，请在服务器身份组设置中开启。';
-    default:
-      return null;
-  }
-}
+import {
+  canCreateEmoji,
+  createServerEmoji,
+  EMOJI_PERMISSION_DENIED,
+  extractEmojiSources,
+} from './sharedActions/emojiActions.js';
 
 export async function handleEmojiModal(
   interaction: ModalSubmitInteraction,
@@ -93,34 +66,25 @@ export async function handleEmojiModal(
     const source = index === null ? undefined : sources[index - 1];
     if (!source) return await editError(`图片序号无效，请填 1~${sources.length}。`);
 
-    const converted = await emojiSvc.convert(source);
-    if (!converted.ok) return await editError(FAILURE_TEXT[converted.reason]);
-
-    const creation = interaction.guild.emojis.create({
-      attachment: converted.image,
+    const res = await createServerEmoji({
+      emojiSvc,
+      guild: interaction.guild,
+      source,
       name,
-      reason: `Added by ${interaction.user.username} (${interaction.user.id})`,
+      user: interaction.user,
+      onRateLimited: () => {
+        void interaction
+          .editReply({ content: '⏳ Discord 正在限制添加表情的频率，已排队，稍后会自动完成，请勿重复提交。' })
+          .catch(() => undefined);
+      },
     });
-    const notice = setTimeout(() => {
-      void interaction
-        .editReply({ content: '⏳ Discord 正在限制添加表情的频率，已排队，稍后会自动完成，请勿重复提交。' })
-        .catch(() => undefined);
-    }, CREATE_NOTICE_TIMEOUT_MS);
-    try {
-      const emoji = await creation;
-      await interaction.editReply({
-        content: emoji.toString(),
-        embeds: [
-          createSuccessEmbed('✅ 已加入服务器表情', `在表情面板里就能找到，或直接输入 \`:${name}:\`。`),
-        ],
-      });
-    } catch (err) {
-      const text = describeCreateError(err);
-      if (!text) throw err;
-      await editError(text);
-    } finally {
-      clearTimeout(notice);
-    }
+    if (!res.ok) return await editError(res.text);
+    await interaction.editReply({
+      content: res.emoji.toString(),
+      embeds: [
+        createSuccessEmbed('✅ 已加入服务器表情', `在表情面板里就能找到，或直接输入 \`:${name}:\`。`),
+      ],
+    });
   } finally {
     slot.release();
   }
