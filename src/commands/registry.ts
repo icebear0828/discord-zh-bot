@@ -20,7 +20,7 @@ import { drawCommand } from './ai/draw.js';
 import { img2imgCommand } from './ai/img2img.js';
 import { musicCommand } from './music/music.js';
 import { voiceCommand } from './voice/voice.js';
-import { convertGifCommand } from './context/convertGif.js';
+import { addEmojiCommand } from './context/addEmoji.js';
 import { getAvatarCommand } from './context/getAvatar.js';
 
 export const commands: readonly CommandDefinition[] = [
@@ -52,6 +52,6 @@ export const commandMap: ReadonlyMap<string, CommandDefinition> = new Map(
 );
 
 export const contextCommands: readonly ContextCommandDefinition[] = [
-  convertGifCommand,
+  addEmojiCommand,
   getAvatarCommand,
 ];

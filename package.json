@@ -18,7 +18,7 @@
     "e2e:image": "tsx scripts/e2e/e2e-image.ts",
     "e2e:img2img": "tsx scripts/e2e/e2e-img2img.ts",
     "e2e:selfie": "tsx scripts/e2e/e2e-selfie.ts",
-    "e2e:gif": "tsx scripts/e2e/e2e-gif.ts",
+    "e2e:emoji": "tsx scripts/e2e/e2e-emoji.ts",
     "e2e:music": "tsx scripts/e2e/e2e-music.ts",
     "e2e:stt": "tsx scripts/e2e/e2e-stt.ts",
     "e2e:tts": "tsx scripts/e2e/e2e-tts.ts",

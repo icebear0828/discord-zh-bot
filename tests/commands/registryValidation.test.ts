@@ -76,7 +76,7 @@ function validateNode(node: JsonOptionLike, path: string): void {
 describe('command registry localization & Discord constraints', () => {
   it('registers message and user context menus with zh-CN names, guild only', () => {
     expect(contextCommands.map((c) => c.data.toJSON())).toMatchObject([
-      { name: 'Convert to GIF', type: 3, contexts: [0], name_localizations: { 'zh-CN': '转为 GIF 表情' } },
+      { name: 'Add as Emoji', type: 3, contexts: [0], name_localizations: { 'zh-CN': '加为服务器表情' } },
       { name: 'Get Avatar', type: 2, contexts: [0], name_localizations: { 'zh-CN': '获取头像' } },
     ]);
   });

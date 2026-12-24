@@ -5,49 +5,52 @@ import path from 'node:path';
 import { StickerFormatType } from 'discord.js';
 import { detectImageMimeFromBuffer, extractLowerUrlPathname } from '../../utils/imageSniffer.js';
 
-export const GIF_MAX_INPUT_BYTES = 25 * 1024 * 1024;
-/** Upload limit of an unboosted guild is 10 MiB; keep headroom for multipart overhead. */
-export const GIF_MAX_OUTPUT_BYTES = 9.5 * 1024 * 1024;
-export const GIF_MAX_DURATION_SEC = 10;
-const GIF_MAX_SOURCES = 4;
-const GIF_MAX_INPUT_PIXELS = 50_000_000;
+export const EMOJI_MAX_INPUT_BYTES = 25 * 1024 * 1024;
+/** Discord's hard limit for custom emoji uploads. */
+export const EMOJI_MAX_OUTPUT_BYTES = 256 * 1024;
+export const EMOJI_MAX_DURATION_SEC = 10;
+const EMOJI_MAX_SOURCES = 10;
+const EMOJI_MAX_INPUT_PIXELS = 50_000_000;
 const MAX_CONCURRENT_JOBS = 2;
 const USER_COOLDOWN_MS = 5_000;
 const DOWNLOAD_TIMEOUT_MS = 20_000;
 const FFMPEG_TIMEOUT_MS = 45_000;
 
-const STILL_PROFILES: readonly GifProfile[] = [
-  { maxSide: 640, fps: 12 },
-  { maxSide: 320, fps: 12 },
+const STILL_PROFILES: readonly EmojiProfile[] = [
+  { maxSide: 128, fps: 1, colors: 256 },
+  { maxSide: 64, fps: 1, colors: 256 },
 ];
-const ANIMATED_PROFILES: readonly GifProfile[] = [
-  { maxSide: 480, fps: 12 },
-  { maxSide: 320, fps: 10 },
-  { maxSide: 240, fps: 8 },
+/** Tried in order until the GIF fits; smoothness and color go before size (emojis render at <=48px). */
+const ANIMATED_PROFILES: readonly EmojiProfile[] = [
+  { maxSide: 128, fps: 15, colors: 256 },
+  { maxSide: 128, fps: 10, colors: 128 },
+  { maxSide: 96, fps: 10, colors: 64 },
+  { maxSide: 64, fps: 10, colors: 64 },
+  { maxSide: 64, fps: 6, colors: 32 },
+  { maxSide: 48, fps: 5, colors: 16 },
 ];
 
-interface GifProfile {
+interface EmojiProfile {
   readonly maxSide: number;
   readonly fps: number;
+  readonly colors: number;
 }
 
-export interface GifInputKind {
+export interface EmojiInputKind {
   readonly demuxer: 'png_pipe' | 'apng' | 'jpeg_pipe' | 'webp_pipe' | 'gif' | 'mov' | 'matroska';
   readonly animated: boolean;
 }
 
-export interface GifSource {
+export interface EmojiSource {
   readonly url: string;
-  readonly spoiler: boolean;
+  readonly name: string | null;
 }
 
-export interface GifSourceMessage {
+export interface EmojiSourceMessage {
   readonly attachments: ReadonlyArray<{
     readonly url: string;
     readonly name: string | null;
     readonly contentType: string | null;
-    readonly size: number;
-    readonly spoiler: boolean;
   }>;
   readonly embeds: ReadonlyArray<{
     readonly type: string | null;
@@ -55,27 +58,31 @@ export interface GifSourceMessage {
     readonly videoUrl: string | null;
     readonly thumbnailUrl: string | null;
   }>;
-  readonly stickers: ReadonlyArray<{ readonly url: string; readonly format: StickerFormatType }>;
+  readonly stickers: ReadonlyArray<{
+    readonly url: string;
+    readonly name: string;
+    readonly format: StickerFormatType;
+  }>;
 }
 
-export type GifFailureReason =
+export type EmojiFailureReason =
   | 'download_failed'
   | 'input_too_large'
   | 'unsupported'
   | 'convert_failed'
   | 'output_too_large';
 
-export type GifConvertResult =
-  | { readonly ok: true; readonly gif: Buffer }
-  | { readonly ok: false; readonly reason: GifFailureReason };
+export type EmojiConvertResult =
+  | { readonly ok: true; readonly image: Buffer; readonly animated: boolean }
+  | { readonly ok: false; readonly reason: EmojiFailureReason };
 
-export type GifSlotResult =
+export type EmojiSlotResult =
   | { readonly ok: true; readonly release: () => void }
   | { readonly ok: false; readonly reason: 'busy' | 'cooldown' };
 
 type RunFfmpegFn = (ffmpegPath: string, args: readonly string[]) => Promise<Buffer>;
 
-export interface GifConvertServiceOptions {
+export interface EmojiConvertServiceOptions {
   readonly ffmpegPath?: string;
   readonly fetchFn?: (url: string, init: RequestInit) => Promise<Response>;
   readonly runFfmpeg?: RunFfmpegFn;
@@ -95,36 +102,24 @@ export function isDiscordMediaUrl(rawUrl: string): boolean {
   }
 }
 
-export function collectGifSources(message: GifSourceMessage): {
-  sources: GifSource[];
-  hasGif: boolean;
-} {
-  const sources: GifSource[] = [];
-  let hasGif = false;
+export function collectEmojiSources(message: EmojiSourceMessage): EmojiSource[] {
+  const sources: EmojiSource[] = [];
 
   for (const att of message.attachments) {
     const mime = att.contentType?.split(';')[0]?.trim().toLowerCase() ?? '';
     const pathname = extractLowerUrlPathname(att.name ?? att.url);
-    if (mime === 'image/gif' || pathname.endsWith('.gif')) {
-      hasGif = true;
-    } else if (/^(?:image|video)\//.test(mime) || /\.(?:png|jpe?g|webp|mp4|mov|webm)$/.test(pathname)) {
-      sources.push({ url: att.url, spoiler: att.spoiler });
+    if (/^(?:image|video)\//.test(mime) || /\.(?:png|jpe?g|webp|gif|mp4|mov|webm)$/.test(pathname)) {
+      sources.push({ url: att.url, name: att.name });
     }
   }
 
   for (const sticker of message.stickers) {
-    if (sticker.format === StickerFormatType.GIF) {
-      hasGif = true;
-    } else if (sticker.format !== StickerFormatType.Lottie) {
-      sources.push({ url: sticker.url, spoiler: false });
+    if (sticker.format !== StickerFormatType.Lottie) {
+      sources.push({ url: sticker.url, name: sticker.name });
     }
   }
 
   for (const embed of message.embeds) {
-    if (embed.type === 'gifv') {
-      hasGif = true;
-      continue;
-    }
     // Rich-card thumbnails are usually avatars or icons, not the content the user wants.
     const candidates = [
       embed.videoUrl,
@@ -132,22 +127,31 @@ export function collectGifSources(message: GifSourceMessage): {
       embed.type === 'rich' ? null : embed.thumbnailUrl,
     ];
     const url = candidates.find((c): c is string => c !== null && isDiscordMediaUrl(c));
-    if (!url) continue;
-    if (extractLowerUrlPathname(url).endsWith('.gif')) {
-      hasGif = true;
-    } else {
-      sources.push({ url, spoiler: false });
-    }
+    if (url) sources.push({ url, name: null });
   }
 
-  return { sources: sources.slice(0, GIF_MAX_SOURCES), hasGif };
+  return sources.slice(0, EMOJI_MAX_SOURCES);
+}
+
+/** Discord only accepts 2-32 ASCII letters, digits and underscores. */
+export function isValidEmojiName(name: string): boolean {
+  return /^\w{2,32}$/.test(name);
+}
+
+export function suggestEmojiName(sourceName: string | null, fallbackId: string): string {
+  const cleaned = (sourceName ?? '')
+    .replace(/\.[a-z0-9]+$/i, '')
+    .replace(/\W+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
+  return isValidEmojiName(cleaned) ? cleaned : `emoji_${fallbackId.slice(-6)}`;
 }
 
 /**
  * The demuxer is chosen from magic bytes and forced on ffmpeg, so uploads disguised as media
  * (e.g. HLS playlists that reference local files) are never probed.
  */
-export function detectGifInput(buf: Buffer): GifInputKind | null {
+export function detectEmojiInput(buf: Buffer): EmojiInputKind | null {
   switch (detectImageMimeFromBuffer(buf)) {
     case 'image/png':
       return buf.includes('acTL')
@@ -171,16 +175,23 @@ export function detectGifInput(buf: Buffer): GifInputKind | null {
   return null;
 }
 
-export function buildGifFfmpegArgs(
+export function buildEmojiFfmpegArgs(
   inputPath: string,
-  input: GifInputKind,
-  profile: GifProfile,
+  input: EmojiInputKind,
+  profile: EmojiProfile,
 ): string[] {
   const side = profile.maxSide;
-  const filters = [
-    ...(input.animated ? [`fps=${profile.fps}`] : []),
-    `scale='min(${side},iw)':'min(${side},ih)':force_original_aspect_ratio=decrease:flags=lanczos`,
-  ].join(',');
+  const scale = `scale='min(${side},iw)':'min(${side},ih)':force_original_aspect_ratio=decrease:flags=lanczos`;
+  const output = input.animated
+    ? [
+        '-filter_complex',
+        `[0:v:0]fps=${profile.fps},${scale},split[a][b];[a]palettegen=max_colors=${profile.colors}:reserve_transparent=1[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:alpha_threshold=128`,
+        '-loop',
+        '0',
+        '-f',
+        'gif',
+      ]
+    : ['-map', '0:v:0', '-frames:v', '1', '-vf', `${scale},format=rgba`, '-c:v', 'png', '-f', 'image2pipe'];
   return [
     '-hide_banner',
     '-loglevel',
@@ -189,20 +200,14 @@ export function buildGifFfmpegArgs(
     '-protocol_whitelist',
     'file',
     '-max_pixels',
-    String(GIF_MAX_INPUT_PIXELS),
+    String(EMOJI_MAX_INPUT_PIXELS),
     '-f',
     input.demuxer,
-    ...(input.animated ? ['-t', String(GIF_MAX_DURATION_SEC)] : []),
+    ...(input.animated ? ['-t', String(EMOJI_MAX_DURATION_SEC)] : []),
     '-i',
     inputPath,
     '-an',
-    ...(input.animated ? [] : ['-frames:v', '1']),
-    '-filter_complex',
-    `[0:v:0]${filters},split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse=dither=sierra2_4a:alpha_threshold=128`,
-    '-loop',
-    '0',
-    '-f',
-    'gif',
+    ...output,
     'pipe:1',
   ];
 }
@@ -247,7 +252,7 @@ async function readBodyLimited(res: Response, maxBytes: number): Promise<Buffer 
   }
 }
 
-export class GifConvertService {
+export class EmojiConvertService {
   private readonly ffmpegPath: string;
   private readonly fetchFn: (url: string, init: RequestInit) => Promise<Response>;
   private readonly runFfmpeg: RunFfmpegFn;
@@ -255,14 +260,14 @@ export class GifConvertService {
   private readonly lastUsedAt = new Map<string, number>();
   private activeJobs = 0;
 
-  constructor(options: GifConvertServiceOptions = {}) {
+  constructor(options: EmojiConvertServiceOptions = {}) {
     this.ffmpegPath = options.ffmpegPath?.trim() || 'ffmpeg';
     this.fetchFn = options.fetchFn ?? ((url, init) => fetch(url, init));
     this.runFfmpeg = options.runFfmpeg ?? runFfmpegProcess;
     this.nowFn = options.nowFn ?? Date.now;
   }
 
-  acquire(userId: string): GifSlotResult {
+  acquire(userId: string): EmojiSlotResult {
     const now = this.nowFn();
     for (const [id, at] of this.lastUsedAt) {
       if (now - at >= USER_COOLDOWN_MS) this.lastUsedAt.delete(id);
@@ -283,7 +288,7 @@ export class GifConvertService {
     };
   }
 
-  async convert(source: GifSource): Promise<GifConvertResult> {
+  async convert(source: EmojiSource): Promise<EmojiConvertResult> {
     if (!isDiscordMediaUrl(source.url)) return { ok: false, reason: 'download_failed' };
 
     let data: Buffer | null;
@@ -293,36 +298,38 @@ export class GifConvertService {
         signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
       });
       if (!res.ok) {
-        console.warn(`[gif:download] status=${res.status}`);
+        console.warn(`[emoji:download] status=${res.status}`);
         return { ok: false, reason: 'download_failed' };
       }
-      data = await readBodyLimited(res, GIF_MAX_INPUT_BYTES);
+      data = await readBodyLimited(res, EMOJI_MAX_INPUT_BYTES);
     } catch (err) {
-      console.warn(`[gif:download] ${err instanceof Error ? err.message : String(err)}`);
+      console.warn(`[emoji:download] ${err instanceof Error ? err.message : String(err)}`);
       return { ok: false, reason: 'download_failed' };
     }
     if (!data) return { ok: false, reason: 'input_too_large' };
 
-    const input = detectGifInput(data);
+    const input = detectEmojiInput(data);
     if (!input) return { ok: false, reason: 'unsupported' };
 
     let dir: string | null = null;
     try {
       // MP4 files may keep their index at the end, so ffmpeg needs a seekable file.
-      dir = await mkdtemp(path.join(tmpdir(), 'zhbot-gif-'));
+      dir = await mkdtemp(path.join(tmpdir(), 'zhbot-emoji-'));
       const inputPath = path.join(dir, 'input');
       await writeFile(inputPath, data);
       for (const profile of input.animated ? ANIMATED_PROFILES : STILL_PROFILES) {
-        const gif = await this.runFfmpeg(
+        const image = await this.runFfmpeg(
           this.ffmpegPath,
-          buildGifFfmpegArgs(inputPath, input, profile),
+          buildEmojiFfmpegArgs(inputPath, input, profile),
         );
-        if (gif.length === 0) return { ok: false, reason: 'convert_failed' };
-        if (gif.length <= GIF_MAX_OUTPUT_BYTES) return { ok: true, gif };
+        if (image.length === 0) return { ok: false, reason: 'convert_failed' };
+        if (image.length <= EMOJI_MAX_OUTPUT_BYTES) {
+          return { ok: true, image, animated: input.animated };
+        }
       }
       return { ok: false, reason: 'output_too_large' };
     } catch (err) {
-      console.warn(`[gif:ffmpeg] ${err instanceof Error ? err.message : String(err)}`);
+      console.warn(`[emoji:ffmpeg] ${err instanceof Error ? err.message : String(err)}`);
       return { ok: false, reason: 'convert_failed' };
     } finally {
       if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined);

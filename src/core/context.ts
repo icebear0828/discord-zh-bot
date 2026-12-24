@@ -41,7 +41,7 @@ import type { ImageService } from '../services/imageService.js';
 import type { CreditLoanService } from '../services/creditLoanService.js';
 import type { RpgService } from '../services/rpgService.js';
 import type { MusicService } from '../services/music/musicService.js';
-import type { GifConvertService } from '../services/gif/gifConvertService.js';
+import type { EmojiConvertService } from '../services/emoji/emojiConvertService.js';
 import type { VoiceChatService } from '../services/voice/voiceChatService.js';
 
 /**
@@ -92,7 +92,7 @@ export interface AppContext {
     rpg: RpgService;
     music?: MusicService;
     voiceChat?: VoiceChatService;
-    gif?: GifConvertService;
+    emojiConvert?: EmojiConvertService;
   };
 }
 

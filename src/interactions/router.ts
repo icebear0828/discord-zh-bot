@@ -30,6 +30,7 @@ import {
 } from './rpgHandler.js';
 import { handleImageButton, handleImageStringSelect } from './image/imageUserButtonsAndSelects.js';
 import { handleImageModal } from './image/imageUserModalSubmits.js';
+import { handleEmojiModal } from './emojiHandler.js';
 import { handleMusicButton, handleMusicStringSelect } from './musicHandler.js';
 
 import { extractDiscordErrorCode } from './menuHelpers.js';
@@ -295,6 +296,8 @@ export async function routeInteraction(
         await handleRpgModal(interaction, ctx);
       } else if (prefix === 'img') {
         await handleImageModal(interaction, ctx);
+      } else if (prefix === 'emoji') {
+        await handleEmojiModal(interaction, ctx);
       }
     } else if (interaction.isContextMenuCommand()) {
       const cmd = contextCommands.find((c) => c.name === interaction.commandName);
