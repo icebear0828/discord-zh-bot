@@ -2,6 +2,7 @@ import {
   MessageFlags,
   PermissionFlagsBits,
   type ChatInputCommandInteraction,
+  type CommandInteraction,
   type GuildMember,
 } from 'discord.js';
 import {
@@ -38,7 +39,7 @@ export async function requireGuildMember(
 }
 
 export async function requireModuleEnabled(
-  interaction: ChatInputCommandInteraction,
+  interaction: CommandInteraction,
   ctx: AppContext,
   moduleKey: ModuleKey,
   customLabel?: string,

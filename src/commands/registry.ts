@@ -1,4 +1,4 @@
-import type { CommandDefinition } from '../core/context.js';
+import type { CommandDefinition, ContextCommandDefinition } from '../core/context.js';
 import { helpCommand } from './general/help.js';
 import { menuCommand } from './general/menu.js';
 import { configCommand } from './general/config.js';
@@ -20,6 +20,8 @@ import { drawCommand } from './ai/draw.js';
 import { img2imgCommand } from './ai/img2img.js';
 import { musicCommand } from './music/music.js';
 import { voiceCommand } from './voice/voice.js';
+import { convertGifCommand } from './context/convertGif.js';
+import { getAvatarCommand } from './context/getAvatar.js';
 
 export const commands: readonly CommandDefinition[] = [
   helpCommand,
@@ -48,3 +50,8 @@ export const commands: readonly CommandDefinition[] = [
 export const commandMap: ReadonlyMap<string, CommandDefinition> = new Map(
   commands.map((cmd) => [cmd.name, cmd]),
 );
+
+export const contextCommands: readonly ContextCommandDefinition[] = [
+  convertGifCommand,
+  getAvatarCommand,
+];

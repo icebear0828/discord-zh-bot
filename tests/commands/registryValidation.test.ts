@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commands } from '../../src/commands/registry.js';
+import { commands, contextCommands } from '../../src/commands/registry.js';
 
 const DISCORD_NAME_REGEX = /^[-_\u02BC\p{L}\p{N}\p{sc=Deva}\p{sc=Thai}]{1,32}$/u;
 
@@ -74,6 +74,13 @@ function validateNode(node: JsonOptionLike, path: string): void {
 }
 
 describe('command registry localization & Discord constraints', () => {
+  it('registers message and user context menus with zh-CN names, guild only', () => {
+    expect(contextCommands.map((c) => c.data.toJSON())).toMatchObject([
+      { name: 'Convert to GIF', type: 3, contexts: [0], name_localizations: { 'zh-CN': '转为 GIF 表情' } },
+      { name: 'Get Avatar', type: 2, contexts: [0], name_localizations: { 'zh-CN': '获取头像' } },
+    ]);
+  });
+
   it('registers 21 unique commands with valid names, zh-CN localizations, and descriptions', () => {
     expect(commands).toHaveLength(21);
 

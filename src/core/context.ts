@@ -1,4 +1,8 @@
-import type { ChatInputCommandInteraction } from 'discord.js';
+import type {
+  ChatInputCommandInteraction,
+  MessageContextMenuCommandInteraction,
+  UserContextMenuCommandInteraction,
+} from 'discord.js';
 import type Database from 'better-sqlite3';
 import type { AiPeerChatEnvConfig, SearchEnvConfig } from '../config/env.js';
 import type { GuildConfigRepo } from '../db/repositories/guildConfigRepo.js';
@@ -37,6 +41,7 @@ import type { ImageService } from '../services/imageService.js';
 import type { CreditLoanService } from '../services/creditLoanService.js';
 import type { RpgService } from '../services/rpgService.js';
 import type { MusicService } from '../services/music/musicService.js';
+import type { GifConvertService } from '../services/gif/gifConvertService.js';
 import type { VoiceChatService } from '../services/voice/voiceChatService.js';
 
 /**
@@ -87,6 +92,7 @@ export interface AppContext {
     rpg: RpgService;
     music?: MusicService;
     voiceChat?: VoiceChatService;
+    gif?: GifConvertService;
   };
 }
 
@@ -100,3 +106,28 @@ export interface CommandDefinition {
   };
   execute(interaction: ChatInputCommandInteraction, ctx: AppContext): Promise<void>;
 }
+
+/**
+ * Right-click (Apps menu) command contracts for messages and users.
+ */
+export interface MessageContextCommandDefinition {
+  kind: 'message';
+  name: string;
+  data: {
+    toJSON(): unknown;
+  };
+  execute(interaction: MessageContextMenuCommandInteraction, ctx: AppContext): Promise<void>;
+}
+
+export interface UserContextCommandDefinition {
+  kind: 'user';
+  name: string;
+  data: {
+    toJSON(): unknown;
+  };
+  execute(interaction: UserContextMenuCommandInteraction, ctx: AppContext): Promise<void>;
+}
+
+export type ContextCommandDefinition =
+  | MessageContextCommandDefinition
+  | UserContextCommandDefinition;

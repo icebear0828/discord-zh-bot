@@ -50,6 +50,7 @@ import { DefaultImagePromptProcessor } from './services/imagePromptProcessor.js'
 import { ImageService } from './services/imageService.js';
 import { CreditLoanService } from './services/creditLoanService.js';
 import { RpgService } from './services/rpgService.js';
+import { GifConvertService } from './services/gif/gifConvertService.js';
 import { MusicService } from './services/music/musicService.js';
 import { FishTtsClient } from './services/voice/fishTtsClient.js';
 import { GuildVoiceManager } from './services/voice/guildVoiceManager.js';
@@ -313,6 +314,7 @@ function main(): void {
       rpg: rpgService,
       music: musicService,
       voiceChat: voiceChatService,
+      gif: new GifConvertService({ ffmpegPath: env.music?.ffmpegPath }),
     },
   };
 

@@ -1,5 +1,5 @@
 import { DiscordAPIError, MessageFlags, type Interaction } from 'discord.js';
-import { commandMap } from '../commands/registry.js';
+import { commandMap, contextCommands } from '../commands/registry.js';
 import {
   MonitorRepo,
   type InteractionKind,
@@ -88,6 +88,9 @@ function getInteractionMeta(interaction: Interaction): {
   }
   if (interaction.isModalSubmit()) {
     return { interactionType: 'modal', interactionKey: interaction.customId };
+  }
+  if (interaction.isContextMenuCommand()) {
+    return { interactionType: 'command', interactionKey: `[右键] ${interaction.commandName}` };
   }
   return { interactionType: 'other', interactionKey: 'unknown' };
 }
@@ -292,6 +295,13 @@ export async function routeInteraction(
         await handleRpgModal(interaction, ctx);
       } else if (prefix === 'img') {
         await handleImageModal(interaction, ctx);
+      }
+    } else if (interaction.isContextMenuCommand()) {
+      const cmd = contextCommands.find((c) => c.name === interaction.commandName);
+      if (cmd?.kind === 'message' && interaction.isMessageContextMenuCommand()) {
+        await cmd.execute(interaction, ctx);
+      } else if (cmd?.kind === 'user' && interaction.isUserContextMenuCommand()) {
+        await cmd.execute(interaction, ctx);
       }
     }
 
