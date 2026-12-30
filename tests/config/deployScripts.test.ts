@@ -75,6 +75,19 @@ describe('deployment automation & git hook guardrails', () => {
     expect(prePushContent).toContain('data/voice-chat.json');
   });
 
+  it('supports non-root sudo SSH hosts and SSH ControlMaster multiplexing in ship.sh', () => {
+    const shipContent = fs.readFileSync(path.join(ROOT, 'scripts/ship.sh'), 'utf-8');
+
+    expect(shipContent).toContain('ControlMaster=auto');
+    expect(shipContent).toContain('ControlPath=');
+    expect(shipContent).toContain('trap cleanup_ship_mux EXIT');
+    expect(shipContent).toContain('run_as_app()');
+    expect(shipContent).toContain('run_priv()');
+    expect(shipContent).toContain('sudo "$@"');
+    expect(shipContent).toContain('run_priv systemctl restart');
+    expect(shipContent).toContain('run_priv journalctl');
+  });
+
   it('keeps setup-stt-service.sh executable, syntax-valid, and streaming int8-only extraction via staging dir', () => {
     const abs = path.join(ROOT, 'scripts/setup-stt-service.sh');
     const stat = fs.statSync(abs);

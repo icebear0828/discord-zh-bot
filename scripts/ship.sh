@@ -14,6 +14,55 @@ if [[ -z "$DEPLOY_SSH_HOST" ]]; then
   exit 1
 fi
 
+SSH_CTL_DIR="/tmp/zh-bot-ship-mux.$$"
+mkdir -p "$SSH_CTL_DIR"
+chmod 700 "$SSH_CTL_DIR"
+SSH_CTL_PATH="${SSH_CTL_DIR}/s"
+cleanup_ship_mux() {
+  command ssh -o ControlPath="$SSH_CTL_PATH" -O exit "$DEPLOY_SSH_HOST" >/dev/null 2>&1 || true
+  rm -rf "$SSH_CTL_DIR"
+}
+trap cleanup_ship_mux EXIT
+
+ssh() {
+  command ssh -o ControlMaster=auto -o ControlPath="$SSH_CTL_PATH" -o ControlPersist=120 "$@"
+}
+
+scp() {
+  command scp -o ControlMaster=auto -o ControlPath="$SSH_CTL_PATH" -o ControlPersist=120 "$@"
+}
+
+REMOTE_ROLE_HELPERS="$(cat <<'EOF'
+run_priv() {
+  if [[ "$(id -u)" -eq 0 ]]; then
+    "$@"
+  else
+    sudo "$@"
+  fi
+}
+ensure_owner() {
+  local target_user="$1"
+  shift
+  if [[ "$(id -u)" -eq 0 ]]; then
+    chown "${target_user}:${target_user}" "$@"
+  elif [[ "$(id -un)" != "$target_user" ]]; then
+    sudo chown "${target_user}:${target_user}" "$@"
+  fi
+}
+run_as_app() {
+  local target_user="$1"
+  local cmd="$2"
+  if [[ "$(id -un)" == "$target_user" ]]; then
+    bash -lc "$cmd"
+  elif [[ "$(id -u)" -eq 0 ]]; then
+    su - "$target_user" -c "$cmd"
+  else
+    sudo -u "$target_user" -H bash -lc "$cmd"
+  fi
+}
+EOF
+)"
+
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 if [[ "$BRANCH" != "main" ]]; then
   echo "❌ [ship] Current branch is '$BRANCH' (expected 'main'). Aborting." >&2
@@ -60,9 +109,11 @@ for pack_file in oc-presets.json oc-poses.json input-sanitizer.json cards/baimao
   local_pack="data/ai-packs/${pack_file}"
   if [[ -f "$local_pack" ]]; then
     remote_pack_dir="$(dirname "${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}")"
-    ssh "$DEPLOY_SSH_HOST" "mkdir -p '${remote_pack_dir}' && chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} '${remote_pack_dir}'"
+    ssh "$DEPLOY_SSH_HOST" "${REMOTE_ROLE_HELPERS}
+mkdir -p '${remote_pack_dir}' && ensure_owner '${DEPLOY_REMOTE_USER}' '${remote_pack_dir}'"
     scp -q "$local_pack" "${DEPLOY_SSH_HOST}:${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}.tmp"
-    ssh "$DEPLOY_SSH_HOST" "chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}.tmp' && chmod 644 '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}.tmp' && mv '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}.tmp' '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}'"
+    ssh "$DEPLOY_SSH_HOST" "${REMOTE_ROLE_HELPERS}
+ensure_owner '${DEPLOY_REMOTE_USER}' '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}.tmp' && chmod 644 '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}.tmp' && mv '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}.tmp' '${DEPLOY_REMOTE_DIR}/data/ai-packs/${pack_file}'"
     echo "   ✓ synced ${pack_file}"
   fi
 done
@@ -77,7 +128,8 @@ if [[ -d "data/ai-packs/presets" ]]; then
   done < <(LC_ALL=C find data/ai-packs/presets -maxdepth 1 -type f -name '*.json' -exec basename {} \; | LC_ALL=C sort)
 
   if [[ ${#LOCAL_PRESET_FILES[@]} -gt 0 ]]; then
-    ssh -n "$DEPLOY_SSH_HOST" "mkdir -p '${DEPLOY_REMOTE_DIR}/data/ai-packs/presets' '${DEPLOY_REMOTE_DIR}/data/ai-packs/.history/presets' && chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} '${DEPLOY_REMOTE_DIR}/data/ai-packs/presets' '${DEPLOY_REMOTE_DIR}/data/ai-packs/.history/presets'"
+    ssh -n "$DEPLOY_SSH_HOST" "${REMOTE_ROLE_HELPERS}
+mkdir -p '${DEPLOY_REMOTE_DIR}/data/ai-packs/presets' '${DEPLOY_REMOTE_DIR}/data/ai-packs/.history/presets' && ensure_owner '${DEPLOY_REMOTE_USER}' '${DEPLOY_REMOTE_DIR}/data/ai-packs/presets' '${DEPLOY_REMOTE_DIR}/data/ai-packs/.history/presets'"
     for preset_base in "${LOCAL_PRESET_FILES[@]}"; do
       if [[ ! "$preset_base" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*\.json$ ]]; then
         echo "   ⚠️ skipped preset with unsafe filename: ${preset_base}"
@@ -89,6 +141,7 @@ if [[ -d "data/ai-packs/presets" ]]; then
       scp -q "$local_preset" "${DEPLOY_SSH_HOST}:${DEPLOY_REMOTE_DIR}/data/ai-packs/presets/${preset_base}.tmp"
       ssh -n "$DEPLOY_SSH_HOST" "
         set -euo pipefail
+        ${REMOTE_ROLE_HELPERS}
         DEST='${DEPLOY_REMOTE_DIR}/data/ai-packs/presets/${preset_base}'
         TMP='${DEPLOY_REMOTE_DIR}/data/ai-packs/presets/${preset_base}.tmp'
         HIST_DIR='${DEPLOY_REMOTE_DIR}/data/ai-packs/.history/presets'
@@ -102,12 +155,12 @@ if [[ -d "data/ai-packs/presets" ]]; then
             [[ \"\$TS_MS\" =~ ^[0-9]+$ ]] || TS_MS=\"\$(date +%s)000\"
             SNAP=\"\${HIST_DIR}/${preset_id}@\${OLD_VER}-\${TS_MS}-\${OLD_SHA:0:8}.json\"
             cp \"\$DEST\" \"\${SNAP}.tmp\"
-            chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} \"\${SNAP}.tmp\"
+            ensure_owner '${DEPLOY_REMOTE_USER}' \"\${SNAP}.tmp\"
             chmod 644 \"\${SNAP}.tmp\"
             mv \"\${SNAP}.tmp\" \"\$SNAP\"
           fi
         fi
-        chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} \"\$TMP\"
+        ensure_owner '${DEPLOY_REMOTE_USER}' \"\$TMP\"
         chmod 644 \"\$TMP\"
         mv \"\$TMP\" \"\$DEST\"
       "
@@ -119,20 +172,23 @@ if [[ -d "data/ai-packs/presets" ]]; then
 fi
 
 if [[ -f "data/voice-chat.json" ]]; then
-  ssh "$DEPLOY_SSH_HOST" "mkdir -p '${DEPLOY_REMOTE_DIR}/data' && chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} '${DEPLOY_REMOTE_DIR}/data'"
+  ssh "$DEPLOY_SSH_HOST" "${REMOTE_ROLE_HELPERS}
+mkdir -p '${DEPLOY_REMOTE_DIR}/data' && ensure_owner '${DEPLOY_REMOTE_USER}' '${DEPLOY_REMOTE_DIR}/data'"
   scp -q "data/voice-chat.json" "${DEPLOY_SSH_HOST}:${DEPLOY_REMOTE_DIR}/data/voice-chat.json.tmp"
-  ssh "$DEPLOY_SSH_HOST" "chown ${DEPLOY_REMOTE_USER}:${DEPLOY_REMOTE_USER} '${DEPLOY_REMOTE_DIR}/data/voice-chat.json.tmp' && chmod 600 '${DEPLOY_REMOTE_DIR}/data/voice-chat.json.tmp' && mv '${DEPLOY_REMOTE_DIR}/data/voice-chat.json.tmp' '${DEPLOY_REMOTE_DIR}/data/voice-chat.json'"
+  ssh "$DEPLOY_SSH_HOST" "${REMOTE_ROLE_HELPERS}
+ensure_owner '${DEPLOY_REMOTE_USER}' '${DEPLOY_REMOTE_DIR}/data/voice-chat.json.tmp' && chmod 600 '${DEPLOY_REMOTE_DIR}/data/voice-chat.json.tmp' && mv '${DEPLOY_REMOTE_DIR}/data/voice-chat.json.tmp' '${DEPLOY_REMOTE_DIR}/data/voice-chat.json'"
   echo "   ✓ synced data/voice-chat.json"
 fi
 
 echo "🔧 [ship] Pulling ${LOCAL_SHORT}, building dist + build-info.json, and restarting ${DEPLOY_SERVICE} (plus any enabled companion services)..."
 ssh "$DEPLOY_SSH_HOST" "
   set -euo pipefail
-  su - ${DEPLOY_REMOTE_USER} -c 'cd ${DEPLOY_REMOTE_DIR} && git fetch origin main && git checkout main && git reset --hard ${LOCAL_SHA} && pnpm install --frozen-lockfile && pnpm run build'
-  systemctl restart ${DEPLOY_SERVICE}
+  ${REMOTE_ROLE_HELPERS}
+  run_as_app '${DEPLOY_REMOTE_USER}' 'cd ${DEPLOY_REMOTE_DIR} && git fetch origin main && git checkout main && git reset --hard ${LOCAL_SHA} && pnpm install --frozen-lockfile && pnpm run build'
+  run_priv systemctl restart ${DEPLOY_SERVICE}
   for extra_svc in \$(systemctl list-unit-files 'zh-discord-bot-*.service' --state=enabled --no-legend --no-pager | awk '{print \$1}'); do
     echo \"   ↻ restarting companion service: \${extra_svc}\"
-    systemctl restart \"\${extra_svc}\"
+    run_priv systemctl restart \"\${extra_svc}\"
   done
 "
 
@@ -166,6 +222,7 @@ fi
 sleep 2
 VERIFY_OUT="$(ssh "$DEPLOY_SSH_HOST" "
   set -euo pipefail
+  ${REMOTE_ROLE_HELPERS}
   STATUS=\$(systemctl is-active ${DEPLOY_SERVICE})
   EXTRA_STATUSES=''
   for extra_svc in \$(systemctl list-unit-files 'zh-discord-bot-*.service' --state=enabled --no-legend --no-pager | awk '{print \$1}'); do
@@ -197,7 +254,7 @@ VERIFY_OUT="$(ssh "$DEPLOY_SSH_HOST" "
       fi
     fi
   fi
-  REMOTE_SHA=\$(su - ${DEPLOY_REMOTE_USER} -c 'git -C ${DEPLOY_REMOTE_DIR} rev-parse HEAD')
+  REMOTE_SHA=\$(run_as_app '${DEPLOY_REMOTE_USER}' 'git -C ${DEPLOY_REMOTE_DIR} rev-parse HEAD')
   BUILD_JSON=\$(cat ${DEPLOY_REMOTE_DIR}/dist/build-info.json)
   REMOTE_OC_HASH=''
   if [[ -f '${DEPLOY_REMOTE_DIR}/data/ai-packs/oc-presets.json' ]]; then
@@ -229,7 +286,7 @@ VERIFY_OUT="$(ssh "$DEPLOY_SSH_HOST" "
   if [[ -f '${DEPLOY_REMOTE_DIR}/data/voice-chat.json' ]]; then
     REMOTE_VOICE_HASH=\$(sha256sum '${DEPLOY_REMOTE_DIR}/data/voice-chat.json' | cut -c1-8)
   fi
-  BOOT_LOG=\$(journalctl -u ${DEPLOY_SERVICE} -n 25 --no-pager | grep -E '\\[boot\\]|\\[bot\\]' | tail -n 2 || true)
+  BOOT_LOG=\$(run_priv journalctl -u ${DEPLOY_SERVICE} -n 25 --no-pager | grep -E '\\[boot\\]|\\[bot\\]' | tail -n 2 || true)
   printf 'STATUS=%s\nEXTRA_STATUSES=%s\nSTT_STATUS=%s\nSEARXNG_STATUS=%s\nREMOTE_SHA=%s\nREMOTE_OC_HASH=%s\nREMOTE_POSES_HASH=%s\nREMOTE_SANITIZER_HASH=%s\nREMOTE_PRESETS_HASH=%s\nREMOTE_VOICE_HASH=%s\nBUILD_JSON=%s\nBOOT_LOG=%s\n' \"\$STATUS\" \"\${EXTRA_STATUSES:-none}\" \"\$STT_STATUS\" \"\$SEARXNG_STATUS\" \"\$REMOTE_SHA\" \"\$REMOTE_OC_HASH\" \"\$REMOTE_POSES_HASH\" \"\$REMOTE_SANITIZER_HASH\" \"\$REMOTE_PRESETS_HASH\" \"\$REMOTE_VOICE_HASH\" \"\$(echo \"\$BUILD_JSON\" | tr -d '\n')\" \"\$BOOT_LOG\"
 ")"
 
